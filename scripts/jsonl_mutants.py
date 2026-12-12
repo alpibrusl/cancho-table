@@ -111,7 +111,7 @@ MUTANTS = [
     # the refusals (finish.cho)
     ("a missing field offers no repair", "finish.cho", "    if c.abort == 52 {\n        let at = cli.value_index(parsed, table, \"absent\");", "    if c.abort == 99 {\n        let at = cli.value_index(parsed, table, \"absent\");"),
     ("a refusal does not name the column", "finish.cho", "    if column {\n        w = fail.detail_text(heap, w, \"column\", name_of(names, hends, c.err_col));\n    }", "    if false {\n        w = fail.detail_text(heap, w, \"column\", name_of(names, hends, c.err_col));\n    }"),
-    ("the near bytes are not quoted", "finish.cho", "json.error_message(c.err_fn));\n        w = fail.detail_text(heap, w, \"near\", buffer.bytes(kept));", "json.error_message(c.err_fn));\n        w = fail.detail_text(heap, w, \"near\", \"\");"),
+    ("the near bytes are not quoted", "finish.cho", "        w = fail.detail_text(heap, w, \"near\", buffer.bytes(kept));", "        w = fail.detail_text(heap, w, \"near\", \"\");"),
     ("looks_like is said for every line", "finish.cho", "    if (c.abort == 50 || c.abort == 51) && c.err_cond == 1 {", "    if (c.abort == 50 || c.abort == 51) {"),
     ("a null is called missing", "finish.cho", "        if c.err_fn == 1 {\n            reason = \"null\";", "        if c.err_fn == 9 {\n            reason = \"null\";"),
     ("the json code names are shifted", "finish.cho", "    if code == 3 {\n        return \"control\";", "    if code == 3 {\n        return \"escape\";"),

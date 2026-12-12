@@ -21,7 +21,6 @@ import dtparse;
 import explainor;
 import finish;
 import frame;
-import eprec;
 import jfields;
 import jnpwords;
 import query;
@@ -1052,7 +1051,7 @@ pub fn settle[&h, &g, &p, &s](heap: &!h Heap, args: &g Args, parsed: &p cli.Pars
         let Head { names, ends, got, abort, abort_line, long_length, errno, consumed, bytes_read } = head;
         buffer.drop(heap, names);
         vec.drop(heap, ends);
-        let jfields.Fields { fnames, fends, fsbytes, ftable, fstatus, fat } = jfields.parse(heap, eprec.declared(args, parsed, table));
+        let jfields.Fields { fnames, fends, fsbytes, ftable, fstatus, fat } = jfields.parse(heap, cli.text(args, parsed, table, "fields"));
         buffer.drop(heap, fsbytes);
         unbox_slice(heap, ftable);
         head = Head { names: fnames, ends: fends, got: true, abort: 0, abort_line: 0, long_length: 0, errno: 0, consumed: 0, bytes_read: 0 };
