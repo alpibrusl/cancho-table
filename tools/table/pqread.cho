@@ -1,0 +1,545 @@
+edition 5;
+
+module pqread;
+
+// The Parquet reader (docs/parquet.md): a file's rows into the same engine as the CSV and the JSON-lines loops (engine.cho's reader contract), through the package
+// `parquet.reader` (cancho-parquet), which decodes it. It is one loop of its own beside them, and no `if format` is in any of them:
+//
+//   * the header is the footer's: the names of the columns, in the file's order; the plan is resolved against it before a page is read, and only the columns it names are;
+//   * a record is a row of a batch: the bytes are the batch's text, and the three ints of a field are where its cell is in it, or 0, 0, 0 for a column the plan does not name;
+//   * a null is refused, or with `--absent empty` the empty cell, as a declared path with no value is in JSON lines;
+//   * the shape is the footer's: no page is read for it. A file is read on one core, and standard input is not read (the footer is at the end of a file).
+
+import std.buffer;
+import std.bytes;
+import std.vec;
+import agg;
+import engine;
+import finish;
+import frame;
+import jrec;
+import parquet.column;
+import parquet.fault;
+import parquet.meta;
+import parquet.reader;
+import query;
+import sorter;
+import spec;
+import toolbox.cli;
+import toolbox.fail;
+
+// Whether `--input-format` says Parquet. Asked when the input is known not to be CSV.
+pub fn is_it[&g, &p](args: &g Args, parsed: &p cli.Parsed) -> [args] bool {
+    return bytes.equal(cli.text(args, parsed, spec.flag_table(), "input-format"), "parquet");
+}
+
+// The names of the columns and where each ends, as frame.cho takes a header.
+pub fn header[&h, &m](heap: &!h Heap, m: &m meta.Meta) -> [heap] (buffer.Buffer, vec.Vec[int]) {
+    var names = buffer.empty(heap, 64);
+    var ends = vec.empty(heap, 8, 0);
+    var size = 0;
+    var c = 0;
+    while c < meta.count(m) {
+        let name = meta.name(m, c);
+        names = buffer.append(heap, names, name);
+        size = size + len(name);
+        ends = vec.push(heap, ends, size);
+        c = c + 1;
+    }
+    return (names, ends);
+}
+
+// The bytes of the footer, its length and the mark after it; what there is of a file that has none is 0.
+fn footer_bytes[&h, &f](heap: &!h Heap, file: &!f File) -> [heap, file_read] int {
+    var size = 0;
+    match file_size(file) {
+        Done::Ok(n) => {
+            size = n;
+        }
+        Done::Failed(reason) => {
+            size = 0;
+        }
+    }
+    if size < 12 {
+        return 0;
+    }
+    let (b, all) = column.bytes_at(heap, file, buffer.empty(heap, 8), size - 8, 8);
+    var n = 0 - 1;
+    borrow b as &br in {
+        if all {
+            n = meta.footer_size(buffer.bytes(br), size);
+        }
+    }
+    buffer.drop(heap, b);
+    if n < 0 {
+        return 8;
+    }
+    return 8 + n;
+}
+
+// What `--explain` reads of a file: the header, the bytes of the footer, and 0 or the fault.
+pub res struct Looked {
+    lnames: buffer.Buffer,
+    lends: vec.Vec[int],
+    lfoot: int,
+    lwhy: int,
+}
+
+pub fn look[&h, &f](heap: &!h Heap, file: &!f File) -> [heap, file_read] Looked {
+    let (m, why) = reader.footer(heap, file);
+    var names = buffer.empty(heap, 1);
+    var ends = vec.empty(heap, 1, 0);
+    borrow m as &mr in {
+        let (n1, e1) = header(heap, mr);
+        buffer.drop(heap, names);
+        vec.drop(heap, ends);
+        names = n1;
+        ends = e1;
+    }
+    meta.drop(heap, m);
+    return Looked { lnames: names, lends: ends, lfoot: footer_bytes(heap, file), lwhy: why };
+}
+
+// The abort code of a fault of `parquet.reader`: 70 the file is damaged, 71 it is made in a way that is not read, 72 it is past a bound of the reader.
+pub fn abort_of(why: int) -> [] int {
+    if why == fault.too_large() {
+        return 72;
+    }
+    if why == fault.encrypted() || why == fault.elsewhere() || why == fault.repeated() || why == fault.kind() || why == fault.codec() || why == fault.encoding() {
+        return 71;
+    }
+    return 70;
+}
+
+// The columns the plan names, each once, in the file's order, into `which`: how many. `cols` are the plan's names resolved, `sel` the columns of a selection.
+fn named[&q, &c, &s, &w](tree: &q query.Query, mode: int, cols: &c [int], sel: &s [int], picked: int, which: &!w [int], all: int) -> [] int {
+    var c = 0;
+    while c < all {
+        which[c] = 0;
+        c = c + 1;
+    }
+    var k = 0;
+    while k < query.name_count(tree) {
+        which[cols[k]] = 1;
+        k = k + 1;
+    }
+    if mode == 1 {
+        k = 0;
+        while k < picked {
+            which[sel[k]] = 1;
+            k = k + 1;
+        }
+    }
+    var n = 0;
+    c = 0;
+    while c < all {
+        if which[c] == 1 {
+            which[n] = c;
+            n = n + 1;
+        }
+        c = c + 1;
+    }
+    return n;
+}
+
+// Read the open input. The same answer as `table.read_file`: what was counted, the page and the groups' buffers, the names of the columns (the declaration) and where each
+// ends, and the errors.
+pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
+    let table = spec.flag_table();
+    let cap = cli.nat(args, parsed, table, "max-line-bytes");
+    let most = cli.nat(args, parsed, table, "max-rows");
+    var max_groups = cli.nat(args, parsed, table, "max-groups");
+    let max_distinct = cli.nat(args, parsed, table, "max-distinct");
+    let max_state = cli.nat(args, parsed, table, "max-state-bytes");
+    var sort = "";
+    if cli.has(parsed, table, "sort") {
+        sort = cli.text(args, parsed, table, "sort");
+    }
+    var absent = 0;
+    if bytes.equal(cli.text(args, parsed, table, "absent"), "empty") {
+        absent = 1;
+    }
+    let (held, broken) = reader.footer(heap, file);
+    let filtering = query.count_of(tree, 1) > 0;
+    let fast_ok = engine.fast_ok(tree);
+    let ordering = query.count_of(tree, 4) > 0;
+    let max_sort_rows = cli.nat(args, parsed, table, "max-sort-rows");
+    var row_mode = mode;
+    if ordering {
+        row_mode = 2;
+        max_groups = max_sort_rows;
+    }
+    var wanted = 0;
+    if ordering {
+        if limit < 100000000 {
+            wanted = from + limit + 1;
+        }
+        if top > 0 && (wanted == 0 || top < wanted) {
+            wanted = top;
+        }
+        if wanted > 0 && 2 * wanted + 1 > max_sort_rows {
+            wanted = 0;
+        }
+    }
+    var row_from = from;
+    if mode == 2 || ordering {
+        row_from = 0;
+    }
+    var e = errs;
+    var names = buffer.empty(heap, 1);
+    var hends = vec.empty(heap, 1, 0);
+    var head = buffer.empty(heap, 1);
+    var rows = buffer.empty(heap, 1);
+    var scratch = buffer.empty(heap, 1);
+    var escr = buffer.empty(heap, 16);
+    var kept = buffer.empty(heap, 64);
+    var groups = agg.start(heap, tree);
+    var rec = buffer.empty(heap, 256);
+    let sorting = ordering && !query.reporting(tree);
+    var cols = box_slice(heap, 1, 0);
+    var cells = box_slice(heap, 3, 0);
+    var sel = box_slice(heap, 1, 0);
+    var labels = buffer.empty(heap, 1);
+    var lends = vec.empty(heap, 1, 0);
+    var tally = box_slice(heap, engine.k_size(), 0);
+    borrow mut tally as &!hq in {
+        contents(hq)[engine.k_hold()] = query.hold_of(tree);
+    }
+    var out_rows = buffer.empty(heap, 1);
+    var out_kept = buffer.empty(heap, 1);
+    var picked = 0;
+    var going = true;
+    var c = finish.Counts { columns: 0, records: 0, ragged: 0, first_row: 0, first_line: 0, first_found: 0, capped: false, abort: 0, abort_line: 0, long_length: 0, emitted: 0, more: false, next: 0, bad_name: 0, err_col: 0, err_fn: 0, err_row: 0, err_line: 0, err_cond: 0, err_digits: 0, groups: 0, skipped: -1, skipped_join: -1 };
+    // The header is the footer's.
+    buffer.drop(heap, names);
+    vec.drop(heap, hends);
+    borrow held as &m in {
+        let (n1, e1) = header(heap, m);
+        names = n1;
+        hends = e1;
+    }
+    var nfields = 0;
+    borrow hends as &der in {
+        nfields = vec.size(der);
+    }
+    unbox_slice(heap, cells);
+    cells = box_slice(heap, 3 * (nfields + 1), 0);
+    var which = box_slice(heap, nfields + 1, 0);
+    borrow mut tally as &!tw in {
+        let a = contents(tw);
+        a[engine.k_columns()] = nfields;
+        if broken != 0 {
+            a[engine.k_abort()] = abort_of(broken);
+            a[engine.k_err_fn()] = broken;
+            a[engine.k_err_col()] = 0 - 1;
+            going = false;
+        } else if mode == 0 {
+            borrow held as &m in {
+                var g = 0;
+                while g < meta.group_count(m) {
+                    a[engine.k_records()] = a[engine.k_records()] + meta.rows(m, g);
+                    g = g + 1;
+                }
+            }
+            if a[engine.k_records()] > most {
+                a[engine.k_records()] = most;
+                a[engine.k_capped()] = 1;
+            }
+            going = false;
+        } else {
+            var made = frame.none(heap);
+            frame.drop(heap, made);
+            borrow names as &nr in {
+                borrow hends as &er in {
+                    made = frame.prepare(heap, tree, nr, er, nfields, mode, delim, sort);
+                }
+            }
+            let frame.Frame { fcols, fsel, fcells, fhead, flead, flabels, flends, fpicked, fabort, fbad, fsort_field, fsort_slot, fdesc } = made;
+            unbox_slice(heap, cols);
+            unbox_slice(heap, sel);
+            unbox_slice(heap, fcells);
+            buffer.drop(heap, head);
+            buffer.drop(heap, labels);
+            vec.drop(heap, lends);
+            cols = fcols;
+            sel = fsel;
+            head = finish.report_head(heap, query.report_kind(tree), fhead);
+            labels = flabels;
+            lends = flends;
+            picked = fpicked;
+            a[engine.k_sort_field()] = fsort_field;
+            a[engine.k_sort_slot()] = fsort_slot;
+            a[engine.k_sort_desc()] = fdesc;
+            if ordering && !query.reporting(tree) && fabort == 0 {
+                let nk = query.order_count(tree);
+                var okeys = box_slice(heap, 3 * nk + 1, 0);
+                borrow mut okeys as &!ow in {
+                    borrow cols as &cr in {
+                        var j = 0;
+                        while j < nk {
+                            contents(ow)[3 * j] = contents(cr)[query.order_name(tree, j)];
+                            contents(ow)[3 * j + 1] = query.order_flags(tree, j) % 2;
+                            contents(ow)[3 * j + 2] = query.order_flags(tree, j) / 2;
+                            j = j + 1;
+                        }
+                    }
+                }
+                borrow okeys as &okr in {
+                    groups = sorter.configure(groups, nk, wanted, max_sort_rows, max_state, contents(okr));
+                }
+                unbox_slice(heap, okeys);
+            }
+            if fabort != 0 {
+                a[engine.k_abort()] = fabort;
+                a[engine.k_bad_name()] = fbad;
+                going = false;
+            }
+            if as_csv && fabort == 0 {
+                rows = finish.start_output(heap, rows, finish.report_lead(heap, query.report_kind(tree), flead, delim));
+            } else {
+                buffer.drop(heap, flead);
+            }
+        }
+        if going {
+            borrow held as &m in {
+                var n = 0;
+                borrow mut which as &!ww in {
+                    borrow cols as &kr in {
+                        borrow sel as &sr in {
+                            n = named(tree, mode, contents(kr), contents(sr), picked, contents(ww), nfields);
+                        }
+                    }
+                }
+                borrow which as &wr in {
+                    let wanted_columns = contents(wr)[0..n];
+                    // a column that cannot be read is refused before a page is
+                    var i = 0;
+                    while going && i < n {
+                        let why = reader.readable(m, wanted_columns[i]);
+                        if why != 0 {
+                            a[engine.k_abort()] = abort_of(why);
+                            a[engine.k_err_fn()] = why;
+                            a[engine.k_err_col()] = wanted_columns[i];
+                            going = false;
+                        }
+                        i = i + 1;
+                    }
+                    var rd = reader.open(heap, m, wanted_columns);
+                    while going {
+                        let (rd2, count, why) = reader.next(heap, file, m, rd);
+                        rd = rd2;
+                        if why != 0 {
+                            a[engine.k_abort()] = abort_of(why);
+                            a[engine.k_err_fn()] = why;
+                            a[engine.k_err_row()] = a[engine.k_records()] + 1;
+                            borrow rd as &rr in {
+                                a[engine.k_err_col()] = reader.fault_column(rr);
+                            }
+                            going = false;
+                        } else if count == 0 {
+                            going = false;
+                        }
+                        borrow rd as &rr in {
+                            let batch = buffer.bytes(rr.text);
+                            let at = contents(rr.cells);
+                            var row = 0;
+                            while going && row < count {
+                                if a[engine.k_records()] >= most {
+                                    a[engine.k_capped()] = 1;
+                                    going = false;
+                                } else if mode == 1 && !filtering && a[engine.k_records()] >= from && a[engine.k_emitted()] >= limit {
+                                    a[engine.k_more()] = 1;
+                                    a[engine.k_next()] = a[engine.k_records()];
+                                    going = false;
+                                } else {
+                                    let number = a[engine.k_records()] + 1;
+                                    // 0: the cells are in the batch as they are; 1: they are in `rec`, a CSV record
+                                    var shape = 0;
+                                    borrow mut cells as &!cw in {
+                                        let cell = contents(cw);
+                                        let first = 3 * row * n;
+                                        var size = 0;
+                                        var k = 0;
+                                        while k < n {
+                                            let c = 3 * wanted_columns[k];
+                                            let b = at[first + 3 * k];
+                                            let e1 = at[first + 3 * k + 1];
+                                            cell[c] = b;
+                                            cell[c + 1] = e1;
+                                            cell[c + 2] = 0;
+                                            size = size + e1 - b;
+                                            if at[first + 3 * k + 2] == 1 && absent == 0 && shape < 70 {
+                                                shape = 73;
+                                                a[engine.k_err_col()] = wanted_columns[k];
+                                            }
+                                            // (the CSV writer takes a plain cell for one with no delimiter and no line feed in it)
+                                            if as_csv && shape == 0 && meta.of(m, wanted_columns[k], 6) == meta.bytes() {
+                                                let text = batch[b..e1];
+                                                if index_of_byte(text, byte_of(delim)) >= 0 || index_of_byte(text, byte_of(10)) >= 0 {
+                                                    shape = 1;
+                                                }
+                                            }
+                                            k = k + 1;
+                                        }
+                                        if shape < 70 && size > cap {
+                                            shape = 7;
+                                        } else if shape < 70 && (sorting || shape == 1) {
+                                            // (a held row is split again by the CSV reader when it is written: jrec.csv_record)
+                                            rec = jrec.csv_record(heap, rec, batch, cell, nfields, delim);
+                                            shape = 1;
+                                        }
+                                    }
+                                    if shape > 1 {
+                                        a[engine.k_abort()] = shape;
+                                        a[engine.k_abort_line()] = number;
+                                        a[engine.k_err_line()] = number;
+                                        a[engine.k_err_row()] = number;
+                                        going = false;
+                                    } else if engine.count_row(a, nfields, number, row_from) {
+                                        borrow cells as &cr in {
+                                            borrow sel as &sr in {
+                                                borrow cols as &kr in {
+                                                    borrow rec as &rcr in {
+                                                        var record = buffer.bytes(rcr);
+                                                        if shape == 0 {
+                                                            record = batch;
+                                                        }
+                                                        if row_mode == 1 {
+                                                            let (r2, s2, e2, k2) = engine.process_rows(heap, io, rows, scratch, escr, kept, tree, contents(kr), record, contents(cr), contents(sr), picked, delim, as_csv, budget, number, limit, a);
+                                                            rows = r2;
+                                                            scratch = s2;
+                                                            escr = e2;
+                                                            kept = k2;
+                                                        } else {
+                                                            var hot = 1;
+                                                            if !fast_ok {
+                                                                // a distinct count is not added in place: `process_groups`
+                                                            } else if !filtering {
+                                                                var got = 1;
+                                                                borrow mut groups as &!gw in {
+                                                                    got = engine.group_plain(gw, tree, contents(kr), record, contents(cr));
+                                                                }
+                                                                if got >= 16 {
+                                                                    kept = engine.group_refused(heap, kept, tree, contents(kr), record, contents(cr), number, got, a);
+                                                                    hot = 0;
+                                                                } else {
+                                                                    hot = got;
+                                                                }
+                                                            } else {
+                                                                borrow mut groups as &!gw in {
+                                                                    let (f2, e2, k2) = engine.group_fast(heap, gw, escr, kept, tree, contents(kr), record, contents(cr), number, a);
+                                                                    hot = f2;
+                                                                    escr = e2;
+                                                                    kept = k2;
+                                                                }
+                                                            }
+                                                            if hot == 1 || hot == 3 {
+                                                                let (g2, e2, k2) = engine.process_groups(heap, groups, escr, kept, tree, contents(kr), record, contents(cr), number, max_groups, max_distinct, max_state, hot == 3, a);
+                                                                groups = g2;
+                                                                escr = e2;
+                                                                kept = k2;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if a[engine.k_stop()] == 1 {
+                                    going = false;
+                                }
+                                row = row + 1;
+                            }
+                        }
+                    }
+                    reader.drop(heap, rd);
+                }
+            }
+        }
+        var finished = rows;
+        var spare = scratch;
+        if mode == 2 && a[engine.k_abort()] == 0 && a[engine.k_done()] == 0 {
+            borrow cols as &kr in {
+                let (g2, k2) = finish.settle_groups(heap, groups, kept, tree, contents(kr), a);
+                groups = g2;
+                kept = k2;
+            }
+            if a[engine.k_abort()] == 0 {
+                borrow groups as &gr in {
+                    borrow sel as &sr0 in {
+                        let (r2, s2) = finish.finish_groups(heap, io, finished, spare, gr, tree, contents(sr0), as_csv, delim, from, limit, top, budget, a);
+                        finished = r2;
+                        spare = s2;
+                    }
+                    if a[engine.k_total()] > 0 {
+                        a[engine.k_groups()] = a[engine.k_total()];
+                    }
+                }
+            }
+        }
+        if query.reporting(tree) && a[engine.k_abort()] == 0 {
+            borrow names as &nr in {
+                borrow hends as &er3 in {
+                    borrow cols as &kr in {
+                        let (r2, s2, g2) = finish.finish_report(heap, io, finished, spare, groups, tree, nr, er3, contents(kr), max_state, as_csv, delim, from, limit, budget, a);
+                        finished = r2;
+                        spare = s2;
+                        groups = g2;
+                    }
+                }
+            }
+        } else if ordering && a[engine.k_abort()] == 0 && a[engine.k_psorted()] == 0 {
+            borrow groups as &hr in {
+                borrow mut cells as &!cw in {
+                    borrow sel as &sr in {
+                        let (r2, s2) = finish.finish_sort(heap, io, finished, spare, hr, contents(sr), contents(cw), picked, as_csv, delim, from, limit, top, budget, a);
+                        finished = r2;
+                        spare = s2;
+                    }
+                }
+            }
+        }
+        agg.drop(heap, groups);
+        buffer.drop(heap, escr);
+        buffer.drop(heap, spare);
+        buffer.drop(heap, out_rows);
+        buffer.drop(heap, out_kept);
+        out_rows = finished;
+        out_kept = kept;
+        c = finish.Counts { columns: a[engine.k_columns()], records: a[engine.k_records()], ragged: a[engine.k_ragged()], first_row: a[engine.k_first_row()], first_line: a[engine.k_first_line()], first_found: a[engine.k_first_found()], capped: a[engine.k_capped()] == 1, abort: a[engine.k_abort()], abort_line: a[engine.k_abort_line()], long_length: a[engine.k_long()], emitted: a[engine.k_emitted()], more: a[engine.k_more()] == 1, next: a[engine.k_next()], bad_name: a[engine.k_bad_name()], err_col: a[engine.k_err_col()], err_fn: a[engine.k_err_fn()], err_row: a[engine.k_err_row()], err_line: a[engine.k_err_line()], err_cond: a[engine.k_err_cond()], err_digits: a[engine.k_err_digits()], groups: a[engine.k_groups()], skipped: -1, skipped_join: -1 };
+    }
+    unbox_slice(heap, tally);
+    unbox_slice(heap, cells);
+    unbox_slice(heap, sel);
+    unbox_slice(heap, cols);
+    unbox_slice(heap, which);
+    meta.drop(heap, held);
+    buffer.drop(heap, rec);
+    if as_csv && c.abort != 9 {
+        let (after, ok) = engine.flush_last(io, out_rows, query.hold_of(tree));
+        out_rows = after;
+        if !ok {
+            c = finish.Counts { columns: c.columns, records: c.records, ragged: c.ragged, first_row: c.first_row, first_line: c.first_line, first_found: c.first_found, capped: c.capped, abort: 9, abort_line: 0, long_length: 0, emitted: c.emitted, more: c.more, next: c.next, bad_name: c.bad_name, err_col: 0, err_fn: 0, err_row: 0, err_line: 0, err_cond: 0, err_digits: 0, groups: c.groups, skipped: -1, skipped_join: -1 };
+        }
+    }
+    borrow names as &nr in {
+        borrow hends as &er3 in {
+            borrow labels as &lr in {
+                borrow lends as &le in {
+                    borrow out_kept as &kr in {
+                        if c.abort >= 70 && c.abort <= 73 {
+                            e = finish.parquet_refusal(heap, e, args, parsed, nr, er3, c, shown);
+                        } else {
+                            e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, shown, names_at, 0, as_csv, budget, e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    buffer.drop(heap, labels);
+    vec.drop(heap, lends);
+    buffer.drop(heap, out_kept);
+    return (c, head, out_rows, names, hends, e);
+}

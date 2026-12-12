@@ -377,7 +377,8 @@
                     "format": {
                       "enum": [
                         "csv",
-                        "jsonl"
+                        "jsonl",
+                        "parquet"
                       ]
                     },
                     "delimiter": {

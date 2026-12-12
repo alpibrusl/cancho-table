@@ -56,6 +56,28 @@ git = "https://github.com/alpibrusl/cancho-tools"
 rev = "c7131fded4518b6a7782b9f97b90b5c2618c7a6d"
 path = ".cancho-vcs/toolbox.text"
 
+# the reader of --input-format parquet (docs/parquet.md)
+
+[dependencies.parquet]
+git = "https://github.com/alpibrusl/cancho-parquet"
+rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+path = ".cancho-vcs/parquet.reader"
+
+[dependencies.column]
+git = "https://github.com/alpibrusl/cancho-parquet"
+rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+path = ".cancho-vcs/parquet.column"
+
+[dependencies.fault]
+git = "https://github.com/alpibrusl/cancho-parquet"
+rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+path = ".cancho-vcs/parquet.fault"
+
+[dependencies.meta]
+git = "https://github.com/alpibrusl/cancho-parquet"
+rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+path = ".cancho-vcs/parquet.meta"
+
 [[bin]]
 name = "table"
 sources = ["tools/table", "generated/table"]

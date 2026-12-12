@@ -11,6 +11,7 @@ import std.vec;
 import finish;
 import flags;
 import jfields;
+import pqread;
 import spec;
 import toolbox.cli;
 import toolbox.fail;
@@ -75,6 +76,12 @@ pub fn check[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, j
         }
         return e;
     }
+    if pqread.is_it(args, parsed) {
+        if has_fields || has_nodes || has_discover || has_lines || has_paths {
+            e = flags.problem(heap, e, "args.conflict", "a Parquet file names its own columns: --fields, --max-json-nodes, --discover, --discover-lines and --max-fields are for JSON lines", "drop them; the file alone answers its columns, and --report types what is in them", "--input-format --fields --max-json-nodes --discover --discover-lines --max-fields");
+        }
+        return e;
+    }
     if has_nodes {
         let n = cli.nat(args, parsed, table, "max-json-nodes");
         if n < 1 || n > most_nodes() {
@@ -113,6 +120,24 @@ pub fn check[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, j
     unbox_slice(heap, ftable);
     if fstatus != 0 {
         e = bad_fields(heap, e, given, fat, fstatus);
+    }
+    return e;
+}
+
+// What a Parquet file is not read with, whatever else the call has: standard input (its footer is at its end), a join and a --compute stage.
+pub fn parquet[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, stdin: bool, joining: bool, computing: bool, errs: fail.Errors) -> [heap, args] fail.Errors {
+    var e = errs;
+    if !pqread.is_it(args, parsed) {
+        return e;
+    }
+    if stdin {
+        e = flags.problem(heap, e, "args.conflict", "a Parquet file is read from its end, so it cannot be standard input", "write it to a file and name that", "--input-format FILE");
+    }
+    if joining {
+        e = flags.problem(heap, e, "args.conflict", "--join does not read a Parquet file", "write the columns it needs with --format csv --out FILE, and join that", "--input-format --join");
+    }
+    if computing {
+        e = flags.problem(heap, e, "args.conflict", "--compute does not read a Parquet file", "write the columns it needs with --format csv --out FILE, and compute over that", "--input-format --compute");
     }
     return e;
 }

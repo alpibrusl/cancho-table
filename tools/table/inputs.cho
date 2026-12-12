@@ -137,6 +137,8 @@ pub fn from_flags[&g, &p](args: &g Args, parsed: &p cli.Parsed, table: &static [
     if jmention {
         let form = cli.text(args, parsed, table, "input-format");
         jsonl = bytes.equal(form, "jsonl") || bytes.equal(form, "ndjson");
+        // (a Parquet file is not CSV either: what is not CSV is read beside it, and `pqread.is_it` says which of the two it is)
+        jsonl = jsonl || bytes.equal(form, "parquet");
         discover = cli.has(parsed, table, "discover");
     }
     let has_join = join_mention && cli.has(parsed, table, "join");

@@ -23,6 +23,7 @@ import finish;
 import frame;
 import jfields;
 import jnpwords;
+import pqread;
 import query;
 import reader;
 import relfail;
@@ -450,6 +451,8 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
             why = "the --compute stage runs on one core";
         } else if query.syn_of(tree) != 0 || query.nam_of(tree) >= 0 {
             why = "--decimal, --thousands and --na are read on one core";
+        } else if as_json && pqread.is_it(args, parsed) {
+            why = "a Parquet file is read on one core";
         } else if mode == 0 {
             why = "the shape is counted on one core";
         } else if ordering && !reporting && !psortable {
@@ -556,7 +559,12 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
         o = text.append_json(heap, o, shown);
         o = buffer.append(heap, o, ",\"reader\":\"file\"");
     }
-    if as_json {
+    if as_json && pqread.is_it(args, parsed) {
+        // Parquet (docs/parquet.md): the columns are the footer's, which is what `bytes_read` counts
+        o = buffer.append(heap, o, ",\"block_bytes\":65536,\"format\":\"parquet\",\"delimiter\":null,\"absent\":\"");
+        o = buffer.append(heap, o, cli.text(args, parsed, table, "absent"));
+        o = buffer.append(heap, o, "\"");
+    } else if as_json {
         // JSON lines (docs/readers.md section 12): the header is the declaration, nothing of the input is read for it
         o = buffer.append(heap, o, ",\"block_bytes\":65536,\"format\":\"jsonl\",\"delimiter\":null,\"fields\":[");
         k = 0;
@@ -827,7 +835,17 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
     }
     // the refusals the data could still raise
     o = buffer.append(heap, o, "}},\"refusals\":{\"possible\":[\"io.read-failed\"");
-    if as_json {
+    if as_json && pqread.is_it(args, parsed) {
+        o = rule(heap, o, "parse.parquet-damaged");
+        o = rule(heap, o, "parse.parquet-unsupported");
+        o = rule(heap, o, "limit.parquet-too-large");
+        if mode != 0 {
+            if !bytes.equal(cli.text(args, parsed, table, "absent"), "empty") {
+                o = rule(heap, o, "parse.parquet-null");
+            }
+            o = rule(heap, o, "limit.record-too-large");
+        }
+    } else if as_json {
         o = rule(heap, o, "parse.jsonl-syntax");
         o = rule(heap, o, "parse.jsonl-not-object");
         if !bytes.equal(cli.text(args, parsed, table, "absent"), "empty") {
@@ -1051,10 +1069,28 @@ pub fn settle[&h, &g, &p, &s](heap: &!h Heap, args: &g Args, parsed: &p cli.Pars
         let Head { names, ends, got, abort, abort_line, long_length, errno, consumed, bytes_read } = head;
         buffer.drop(heap, names);
         vec.drop(heap, ends);
-        let jfields.Fields { fnames, fends, fsbytes, ftable, fstatus, fat } = jfields.parse(heap, cli.text(args, parsed, table, "fields"));
-        buffer.drop(heap, fsbytes);
-        unbox_slice(heap, ftable);
-        head = Head { names: fnames, ends: fends, got: true, abort: 0, abort_line: 0, long_length: 0, errno: 0, consumed: 0, bytes_read: 0 };
+        if pqread.is_it(args, parsed) {
+            // Parquet: the header is the footer's, which is read as the run reads it
+            var why = 0;
+            borrow mut file as &!handle in {
+                let pqread.Looked { lnames, lends, lfoot, lwhy } = pqread.look(heap, handle);
+                why = lwhy;
+                if why != 0 {
+                    let none = finish.Counts { columns: 0, records: 0, ragged: 0, first_row: 0, first_line: 0, first_found: 0, capped: false, abort: pqread.abort_of(why), abort_line: 0, long_length: 0, emitted: 0, more: false, next: 0, bad_name: 0, err_col: 0 - 1, err_fn: why, err_row: 0, err_line: 0, err_cond: 0, err_digits: 0, groups: 0, skipped: -1, skipped_join: -1 };
+                    borrow lnames as &nr in {
+                        borrow lends as &er in {
+                            e = finish.parquet_refusal(heap, e, args, parsed, nr, er, none, shown);
+                        }
+                    }
+                }
+                head = Head { names: lnames, ends: lends, got: why == 0, abort: 0, abort_line: 0, long_length: 0, errno: 0, consumed: 0, bytes_read: lfoot };
+            }
+        } else {
+            let jfields.Fields { fnames, fends, fsbytes, ftable, fstatus, fat } = jfields.parse(heap, cli.text(args, parsed, table, "fields"));
+            buffer.drop(heap, fsbytes);
+            unbox_slice(heap, ftable);
+            head = Head { names: fnames, ends: fends, got: true, abort: 0, abort_line: 0, long_length: 0, errno: 0, consumed: 0, bytes_read: 0 };
+        }
         if !stdin {
             borrow mut file as &!handle in {
                 match file_size(handle) {

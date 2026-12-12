@@ -123,7 +123,7 @@ def explain_document():
             "path": TB,
             "reader": {"enum": ["file", "blocks"]},
             "block_bytes": NAT,
-            "format": {"enum": ["csv", "jsonl"]},
+            "format": {"enum": ["csv", "jsonl", "parquet"]},
             "delimiter": {"enum": [",", "\t", ";", None]},
             # `--skip-lines` and `--skip-prefix` (docs/reader-options.md), present only when given, CSV only
             "skip_lines": NAT,
