@@ -1,0 +1,239 @@
+edition 5;
+
+module eprec;
+
+// An episode of cancho-robot's arm, as a table (docs/episode.md): the file `EPISODE.ELF` or `REACH.ELF` writes on cancho-os (TRAIN/EP/<name>), read with
+// `--input-format episode`. Its columns are fixed (`columns`), so nothing is declared and nothing is guessed: a line is cut at single spaces, and each word is a cell
+// as it is written, a slice of the line (flag 0), which the engine reads as it reads a CSV cell.
+//
+//   episode 1 plan P1.PLN sha256 <64 hex> requests 100 cycles 125          the first line (or `reach 1 weights W.TXT sha256 <64 hex> targets ...`): kind, source, sha256
+//   box ... / spans ... / rest ... / target ... / end ...                      not rows
+//   <request> <a1..a5> cycle <ms> <read1..5> ok <goal1..5>                     a row
+//   <request> <a1..a5> cycle <ms> <read1..5> refused <rule> <joint>            a row, goals empty
+//   <request> <a1..a5> cycle <ms> no-answer <joint> <error...>                 a row, reads and goals empty; the error is the rest of the line
+//
+// The first line's three words are put after every row's line in the record (`hdr`), so `kind`, `source` and `sha256` are columns of every row.
+//
+// `extract` answers 1 (the record is `rec`), 40 (the line is not a row) or 56, the abort code of `parse.episode-line`, with err_fn the reason (`reason_of`).
+
+import std.buffer;
+import std.bytes;
+import engine;
+import toolbox.cli;
+
+pub fn columns() -> [] &static [byte] {
+    return "kind,source,sha256,request,a1,a2,a3,a4,a5,ms,read1,read2,read3,read4,read5,status,goal1,goal2,goal3,goal4,goal5,rule,joint,error";
+}
+
+// The columns a JSON-lines-shaped reader declares: the episode's own with `--input-format episode`, else `--fields`.
+pub fn declared[&g, &p](args: &g Args, parsed: &p cli.Parsed, table: &static [byte]) -> [args] &static [byte] {
+    if bytes.equal(cli.text(args, parsed, table, "input-format"), "episode") {
+        return columns();
+    }
+    return cli.text(args, parsed, table, "fields");
+}
+
+pub fn width() -> [] int {
+    return 24;
+}
+
+pub fn not_row() -> [] int {
+    return 40;
+}
+
+pub fn a_line() -> [] int {
+    return 56;
+}
+
+// The most words a line is cut into; a cycle line has at most 19, a first line more (its words past the sixth are not read).
+fn most_words() -> [] int {
+    return 32;
+}
+
+// `toks`: two ints a word, then where the first line's three words are in `hdr` (six ints) and whether there was one.
+pub fn toks_size() -> [] int {
+    return 2 * most_words() + 8;
+}
+
+fn h_at() -> [] int {
+    return 2 * most_words();
+}
+
+fn h_seen() -> [] int {
+    return 2 * most_words() + 6;
+}
+
+pub fn reason_of(code: int) -> [] &static [byte] {
+    if code == 1 {
+        return "first-line";
+    }
+    if code == 2 {
+        return "unknown-line";
+    }
+    if code == 3 {
+        return "cycle-shape";
+    }
+    if code == 4 {
+        return "too-many-words";
+    }
+    return "cycle-shape";
+}
+
+fn refuse[&a](a: &!a [int], reason: int) -> [] int {
+    a[engine.k_abort()] = a_line();
+    a[engine.k_stop()] = 1;
+    a[engine.k_err_row()] = a[engine.k_records()] + 1;
+    a[engine.k_err_fn()] = reason;
+    return a_line();
+}
+
+fn word_is[&l, &t](line: &l [byte], toks: &t [int], i: int, text: &static [byte]) -> [] bool {
+    return bytes.equal(line[toks[2 * i]..toks[2 * i + 1]], text);
+}
+
+fn cell[&c, &t](cells: &!c [int], f: int, toks: &t [int], i: int) -> [] int {
+    cells[3 * f] = toks[2 * i];
+    cells[3 * f + 1] = toks[2 * i + 1];
+    cells[3 * f + 2] = 0;
+    return 0;
+}
+
+// Cut `line` at each space into `toks`; how many words, or most_words() + 1 when there are more.
+fn cut[&l, &t](line: &l [byte], toks: &!t [int]) -> [] int {
+    var n = 0;
+    var start = 0;
+    var i = 0;
+    while i <= len(line) {
+        if i == len(line) || int_of(line[i]) == ' ' {
+            if n == most_words() {
+                return most_words() + 1;
+            }
+            toks[2 * n] = start;
+            toks[2 * n + 1] = i;
+            n = n + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+pub fn extract[&h, &s, &t, &c, &a](heap: &!h Heap, line: &s [byte], toks: &!t [int], hdr0: buffer.Buffer, cells: &!c [int], rec0: buffer.Buffer, a: &!a [int]) -> [heap] (int, buffer.Buffer, buffer.Buffer) {
+    var rec = rec0;
+    var hdr = hdr0;
+    let n = cut(line, toks);
+    let first = int_of(line[0]);
+    if first < '0' || first > '9' {
+        if word_is(line, toks, 0, "episode") || word_is(line, toks, 0, "reach") {
+            if n > most_words() || n < 6 || !word_is(line, toks, 4, "sha256") {
+                return (refuse(a, 1), rec, hdr);
+            }
+            borrow mut hdr as &!hw in {
+                buffer.clear(hw);
+            }
+            let k0 = toks[0];
+            let k1 = toks[1];
+            let s0 = toks[6];
+            let s1 = toks[7];
+            let h0 = toks[10];
+            let h1 = toks[11];
+            hdr = buffer.append(heap, hdr, line[k0..k1]);
+            hdr = buffer.append(heap, hdr, line[s0..s1]);
+            hdr = buffer.append(heap, hdr, line[h0..h1]);
+            let at = h_at();
+            toks[at] = 0;
+            toks[at + 1] = k1 - k0;
+            toks[at + 2] = k1 - k0;
+            toks[at + 3] = k1 - k0 + s1 - s0;
+            toks[at + 4] = k1 - k0 + s1 - s0;
+            toks[at + 5] = k1 - k0 + s1 - s0 + h1 - h0;
+            toks[h_seen()] = 1;
+            return (not_row(), rec, hdr);
+        }
+        if word_is(line, toks, 0, "box") || word_is(line, toks, 0, "spans") || word_is(line, toks, 0, "rest") || word_is(line, toks, 0, "target") || word_is(line, toks, 0, "end") {
+            return (not_row(), rec, hdr);
+        }
+        return (refuse(a, 2), rec, hdr);
+    }
+    if n > most_words() {
+        return (refuse(a, 4), rec, hdr);
+    }
+    if n < 9 || !word_is(line, toks, 6, "cycle") {
+        return (refuse(a, 3), rec, hdr);
+    }
+    var i = 0;
+    while i < n {
+        if toks[2 * i] == toks[2 * i + 1] {
+            return (refuse(a, 3), rec, hdr);
+        }
+        i = i + 1;
+    }
+    var shape = 0;
+    if word_is(line, toks, 8, "no-answer") {
+        if n < 11 {
+            return (refuse(a, 3), rec, hdr);
+        }
+        shape = 3;
+    } else if n == 19 && word_is(line, toks, 13, "ok") {
+        shape = 1;
+    } else if n == 16 && word_is(line, toks, 13, "refused") {
+        shape = 2;
+    } else {
+        return (refuse(a, 3), rec, hdr);
+    }
+    // the record: the line, then the first line's three words
+    borrow mut rec as &!rw in {
+        buffer.clear(rw);
+    }
+    rec = buffer.append(heap, rec, line);
+    borrow hdr as &hr in {
+        rec = buffer.append(heap, rec, buffer.bytes(hr));
+    }
+    var f = 0;
+    while f < width() {
+        cells[3 * f] = 0;
+        cells[3 * f + 1] = 0;
+        cells[3 * f + 2] = 0;
+        f = f + 1;
+    }
+    if toks[h_seen()] == 1 {
+        let base = len(line);
+        var k = 0;
+        while k < 3 {
+            cells[3 * k] = base + toks[h_at() + 2 * k];
+            cells[3 * k + 1] = base + toks[h_at() + 2 * k + 1];
+            k = k + 1;
+        }
+    }
+    // request, a1..a5
+    var w = 0;
+    while w < 6 {
+        cell(cells, 3 + w, toks, w);
+        w = w + 1;
+    }
+    cell(cells, 9, toks, 7);
+    if shape == 3 {
+        cell(cells, 15, toks, 8);
+        cell(cells, 22, toks, 9);
+        cells[3 * 23] = toks[20];
+        cells[3 * 23 + 1] = len(line);
+        return (1, rec, hdr);
+    }
+    var r = 0;
+    while r < 5 {
+        cell(cells, 10 + r, toks, 8 + r);
+        r = r + 1;
+    }
+    cell(cells, 15, toks, 13);
+    if shape == 1 {
+        var g = 0;
+        while g < 5 {
+            cell(cells, 16 + g, toks, 14 + g);
+            g = g + 1;
+        }
+    } else {
+        cell(cells, 21, toks, 14);
+        cell(cells, 22, toks, 15);
+    }
+    return (1, rec, hdr);
+}

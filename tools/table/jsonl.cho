@@ -16,6 +16,7 @@ import std.vec;
 import agg;
 import bulk;
 import engine;
+import eprec;
 import finish;
 import frame;
 import jfields;
@@ -65,7 +66,9 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
     if as_csv {
         qdelim = delim;
     }
-    let jfields.Fields { fnames, fends, fsbytes, ftable, fstatus, fat } = jfields.parse(heap, cli.text(args, parsed, table, "fields"));
+    // (`--input-format episode`: the columns are the episode's own, eprec.cho)
+    let episode = bytes.equal(cli.text(args, parsed, table, "input-format"), "episode");
+    let jfields.Fields { fnames, fends, fsbytes, ftable, fstatus, fat } = jfields.parse(heap, eprec.declared(args, parsed, table));
     let filtering = query.count_of(tree, 1) > 0;
     let fast_ok = engine.fast_ok(tree);
     let ordering = query.count_of(tree, 4) > 0;
@@ -117,6 +120,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
     var out_kept = buffer.empty(heap, 1);
     var tape = box_slice(heap, 3 * nodes, 0);
     var st = box_slice(heap, 2, 0);
+    var etoks = box_slice(heap, eprec.toks_size(), 0);
+    var ehdr = buffer.empty(heap, 64);
     var picked = 0;
     var r = lines.start(heap, cap);
     var going = true;
@@ -200,7 +205,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
             }
         }
         // A file, by several threads, when that is asked for and worth it (par.cho, through jscan.cho): the whole file is data, there is no header to skip.
-        if going && mode != 0 && !stdin && threads > 1 && (!ordering || query.reporting(tree) || psortable) && (mode == 2 || row_from == 0) {
+        if going && !episode && mode != 0 && !stdin && threads > 1 && (!ordering || query.reporting(tree) || psortable) && (mode == 2 || row_from == 0) {
             var size = 0;
             match file_size(file) {
                 Done::Ok(n) => {
@@ -317,11 +322,20 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                     } else {
                                         var shape = 0;
                                         borrow mut cells as &!cw in {
-                                            let (code, rec2) = jrec.extract(heap, line, contents(tpw), contents(sw), contents(tbr), buffer.bytes(sbr), nfields, flat, nodes, absent, qdelim, contents(cw), rec, a);
-                                            rec = rec2;
-                                            shape = code;
+                                            if episode {
+                                                borrow mut etoks as &!ew in {
+                                                    let (code, rec2, hdr2) = eprec.extract(heap, line, contents(ew), ehdr, contents(cw), rec, a);
+                                                    rec = rec2;
+                                                    ehdr = hdr2;
+                                                    shape = code;
+                                                }
+                                            } else {
+                                                let (code, rec2) = jrec.extract(heap, line, contents(tpw), contents(sw), contents(tbr), buffer.bytes(sbr), nfields, flat, nodes, absent, qdelim, contents(cw), rec, a);
+                                                rec = rec2;
+                                                shape = code;
+                                            }
                                         }
-                                        if shape < 50 && sorting {
+                                        if shape < 40 && sorting {
                                             // a held row is split again by the CSV reader when it is written (jrec.csv_record)
                                             borrow rec as &rcr in {
                                                 var record = buffer.bytes(rcr);
@@ -337,7 +351,9 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                             crec = swap;
                                             shape = 1;
                                         }
-                                        if shape >= 50 {
+                                        if shape == 40 {
+                                            // (a line of an episode that is not a row: its first line, the box, a target, the end)
+                                        } else if shape >= 50 {
                                             a[engine.k_abort_line()] = number;
                                             a[engine.k_err_line()] = number;
                                             kept = jrec.keep_facts(heap, kept, shape, line, contents(tbr), buffer.bytes(sbr), nfields, a);
@@ -461,6 +477,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
     unbox_slice(heap, cols);
     unbox_slice(heap, tape);
     unbox_slice(heap, st);
+    unbox_slice(heap, etoks);
+    buffer.drop(heap, ehdr);
     buffer.drop(heap, rec);
     buffer.drop(heap, crec);
     buffer.drop(heap, fsbytes);
@@ -482,7 +500,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
             borrow labels as &lr in {
                 borrow lends as &le in {
                     borrow out_kept as &kr in {
-                        if c.abort >= 50 && c.abort <= 55 {
+                        if c.abort >= 50 && c.abort <= 56 {
                             e = finish.jsonl_refusal(heap, e, args, parsed, nr, er3, kr, c, shown, "");
                         } else {
                             e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, shown, names_at, errno, as_csv, budget, e);

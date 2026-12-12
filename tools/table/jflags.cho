@@ -6,6 +6,7 @@ module jflags;
 // `--max-json-nodes`, `--discover` and its bounds, and the flags that do not go with CSV. Looked up only when an argument could be one of them (`Inputs.jmention`).
 
 import std.buffer;
+import std.bytes;
 import std.json;
 import std.vec;
 import finish;
@@ -75,6 +76,16 @@ pub fn check[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, j
         }
         return e;
     }
+    if bytes.equal(cli.text(args, parsed, table, "input-format"), "episode") {
+        // an episode's columns are its own (eprec.cho): nothing is declared, and it is read by one loop on one core
+        if has_discover || has_lines || has_paths || has_fields || has_absent || has_nodes {
+            e = flags.problem(heap, e, "args.conflict", "an episode file's columns are fixed, so --fields, --absent, --max-json-nodes, --discover, --discover-lines and --max-fields do not apply to it", "drop them", "--input-format --fields --absent --max-json-nodes --discover");
+        }
+        if cli.has(parsed, table, "compute") {
+            e = flags.problem(heap, e, "args.conflict", "--input-format episode is not read by --compute", "write the episode as --format csv, and give that file to a second call", "--input-format --join --compute");
+        }
+        return e;
+    }
     if has_nodes {
         let n = cli.nat(args, parsed, table, "max-json-nodes");
         if n < 1 || n > most_nodes() {
@@ -115,4 +126,13 @@ pub fn check[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, j
         e = bad_fields(heap, e, given, fat, fstatus);
     }
     return e;
+}
+
+// `--join` with `--input-format episode`: an episode file is not read by a join (the checks of `check` are not run for a join, whose flags jnflags.cho checks).
+pub fn episode_join[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, errs: fail.Errors) -> [heap, args] fail.Errors {
+    let table = spec.flag_table();
+    if bytes.equal(cli.text(args, parsed, table, "input-format"), "episode") {
+        return flags.problem(heap, errs, "args.conflict", "--input-format episode is not read by --join", "write the episode as --format csv, and give that file to a second call", "--input-format --join");
+    }
+    return errs;
 }
