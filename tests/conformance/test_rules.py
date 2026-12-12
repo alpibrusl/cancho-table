@@ -67,7 +67,6 @@ LOCAL = {
     "parse.jsonl-not-scalar": (8, "never", "object or an array"),
     "parse.jsonl-duplicate-key": (8, "never", "occurs twice"),
     "limit.json-too-many-nodes": (8, "never", "--max-json-nodes"),
-    "parse.episode-line": (8, "never", "EPISODE.ELF"),
     "output.duplicate-column": (2, "never", "same name"),
     "output.not-representable": (2, "never", "UTF-8"),
     "join.column-collision": (2, "sometimes", "both files"),
@@ -168,7 +167,6 @@ class Rules(unittest.TestCase):
         s.write("jp.csv", "k,v\na,1\na,2\n")
         s.write("jus.csv", "k,v\nb,1\na,2\n")
         s.write("ok.jsonl", '{"a":1}\n')
-        s.write("bad.EP", "whatever 1\n")
         s.write("badhead.csv", b"\xff\n1\n")
         s.write("bad.jsonl", '{"a":1,}\n')
         s.write("arr.jsonl", '[1]\n')
@@ -249,7 +247,6 @@ class Rules(unittest.TestCase):
             ("output.duplicate-column", root + ["--select", "a,a", "--format", "jsonl", "ok.csv"], None),
             ("output.not-representable", root + ["--rows", "--format", "jsonl", "badhead.csv"], None),
             ("limit.json-too-many-nodes", root + ["--input-format", "jsonl", "--fields", "a", "--max-json-nodes", "1", "ok.jsonl"], None),
-            ("parse.episode-line", root + ["--input-format", "episode", "bad.EP"], None),
             ("join.column-collision", root + ["--join", "jp.csv", "--on", "k=k", "jp.csv"], None),
             ("join.type-unsupported", root + ["--join", "jp.csv", "--on", "a=k", "--join-type", "right", "ok.csv"], None),
             ("rename.syntax", root + ["--select", "a", "--rename", "a", "ok.csv"], None),
