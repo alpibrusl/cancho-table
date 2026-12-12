@@ -506,6 +506,14 @@ pub fn keep_facts[&h, &l, &p, &b, &a](heap: &!h Heap, kept: buffer.Buffer, code:
         }
         return engine.keep_value(heap, kept, line, lo, hi);
     }
+    if code == 56 {
+        // an episode's line (eprec.cho): its first 64 bytes
+        var hi = len(line);
+        if hi > 64 {
+            hi = 64;
+        }
+        return engine.keep_value(heap, kept, line, 0, hi);
+    }
     if code == 54 {
         let sg = 2 * nfields + 3 * a[k_err_digits()];
         return engine.keep_value(heap, kept, sbytes, table[sg], table[sg + 1]);
