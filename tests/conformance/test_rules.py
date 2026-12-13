@@ -12,6 +12,9 @@ import os
 import re
 import unittest
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
 from harness import Scratch, introspect, package_catalogue, run, run_argv, binary
 
 # The tool's own rules: tag -> (exit code, repairable, a word of the summary).
@@ -66,6 +69,10 @@ LOCAL = {
     "parse.jsonl-missing-field": (8, "sometimes", "has no value"),
     "parse.jsonl-not-scalar": (8, "never", "object or an array"),
     "parse.jsonl-duplicate-key": (8, "never", "occurs twice"),
+    "parse.parquet-damaged": (8, "never", "cut or damaged"),
+    "parse.parquet-unsupported": (8, "never", "a list or a map"),
+    "parse.parquet-null": (8, "sometimes", "has a null"),
+    "limit.parquet-too-large": (8, "never", "1 GiB together"),
     "limit.json-too-many-nodes": (8, "never", "--max-json-nodes"),
     "output.duplicate-column": (2, "never", "same name"),
     "output.not-representable": (2, "never", "UTF-8"),
@@ -137,6 +144,12 @@ class Rules(unittest.TestCase):
     def fixtures(self, s):
         """(rule, argv, preexec) for every rule."""
         s.write("ok.csv", "a,b\n1,2\n")
+        pq.write_table(pa.table({"a": [1, None], "l": [[1], [2]]}), str(s.dir / "ok.parquet"))
+        with open(s.dir / "foot.parquet", "wb") as f:
+            # a footer that says it has 65 MiB, in a file of holes
+            f.truncate(66 << 20)
+            f.seek(0, 2)
+            f.write((65 << 20).to_bytes(4, "little") + b"PAR1")
         (s.dir / "adir").mkdir()
         s.write("rec.csv", 'a,b\n1,"' + "x\n" * 600 + '"\n')
         s.write("many.csv", "a\n1\n2\n3\n")
@@ -246,6 +259,10 @@ class Rules(unittest.TestCase):
             ("parse.jsonl-duplicate-key", root + ["--input-format", "jsonl", "--fields", "a", "twice.jsonl"], None),
             ("output.duplicate-column", root + ["--select", "a,a", "--format", "jsonl", "ok.csv"], None),
             ("output.not-representable", root + ["--rows", "--format", "jsonl", "badhead.csv"], None),
+            ("parse.parquet-damaged", root + ["--input-format", "parquet", "ok.csv"], None),
+            ("parse.parquet-unsupported", root + ["--input-format", "parquet", "--select", "l.list.element", "ok.parquet"], None),
+            ("parse.parquet-null", root + ["--input-format", "parquet", "--select", "a", "ok.parquet"], None),
+            ("limit.parquet-too-large", root + ["--input-format", "parquet", "foot.parquet"], None),
             ("limit.json-too-many-nodes", root + ["--input-format", "jsonl", "--fields", "a", "--max-json-nodes", "1", "ok.jsonl"], None),
             ("join.column-collision", root + ["--join", "jp.csv", "--on", "k=k", "jp.csv"], None),
             ("join.type-unsupported", root + ["--join", "jp.csv", "--on", "a=k", "--join-type", "right", "ok.csv"], None),

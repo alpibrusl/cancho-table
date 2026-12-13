@@ -28,7 +28,7 @@ detection. Start-up of `duckdb -c "select 1"` is 0.013 s, so it does not explain
   (cancho `docs/parallelism.md` §3.3).
 
 **What DuckDB has that `table` is far from:** SQL with a planner (`table --query` is a subset, `docs/query.md`),
-window functions, spill-to-disk for large sorts and aggregations, vectorised execution, nested types, Parquet,
+window functions, spill-to-disk for large sorts and aggregations, vectorised execution, nested types, Parquet with lists, zstd or threads,
 silent CSV type inference, a storage format with transactions, extensions.
 
 **Corrected (2026-10-22).** This paragraph used to list joins, date and timestamp types and a JSON reader as things
@@ -164,9 +164,8 @@ otherwise said to be inferred.
    **Designed; eight slices are built, and what remains is J6 (the threaded probe) (status table: docs/joins.md section 19, as of J3b; J5 is section 21, J7 section 22, J9 section 23, J8 section 24) (J1: text keys, inner, rows out, one core; J2: left, semi and anti, typed keys, composite keys, the shared-name key, padding; J3: `--join-where`, the split of `--where`, groups, sorts and pages over the joined row with one `--max-state-bytes`, the guard of an empty typed key; J3b: the join in `--query`, `from 'a.csv' as a join 'b.csv' as b on a.k = b.k`; J5: JSON lines on either side, `--join-input-format jsonl --join-fields PATHS` for the `--join` file and `--input-format jsonl --fields PATHS` for FILE, and `--join-delimiter` for a csv `--join` file with a delimiter of its own; J7: the build holds only the columns the plan names, and `limit.state-too-large` of the build offers the call with the two files exchanged when that gives the same rows and the other file fits; J9: `--join-sorted`, the merge join over two files declared sorted by the key, which holds one key of the `--join` file at a time and refuses the first key out of order, `join.not-sorted`; J8: with `--threads` at least 2 a csv `--join` file of at least `--parallel-min-bytes` of data is built by threads in partitions and put together into the one table, with the same bytes): [docs/joins.md](joins.md)** (the surface, the key equality, the accounted bytes of the build side against
    `--max-state-bytes`, the defined output order, the threads question, the gates and the slices J0 to J9, a measured baseline against
    DuckDB and csvtk on the Mac; its open questions are in section 13).
-10. **Parquet, a read-only subset**: plain, dictionary and run-length encodings, uncompressed and snappy only; every
-    other encoding or codec a tagged refusal. Not before a user has a file they need: it needs a Thrift decoder, none
-    of snappy/zstd/gzip is in cancho's `std`, and its gain over CSV (column pruning) implies a column-wise engine.
+10. ~~**Parquet, a read-only subset**~~ **Built** (`docs/parquet.md`): plain, dictionary and run-length encodings, Snappy, gzip and none, each other one a tagged refusal. The decoder is a package of its own
+    (cancho-parquet) and the engine is the row engine: the gain is that only the plan's columns are decoded. Not built: zstd, lists, joins and `--compute` over it, threads.
 11. **Cheap paging**: `--from N` re-reads the file from the start, so paging a huge file is quadratic. An index file
     or a seekable cursor would fix it and is out of scope until someone pages a large file.
 12. **Externally comparable named benchmarks** (the H2O/DuckDB-Labs `db-benchmark` groupby and join, the 1 Billion Row Challenge, ClickBench, taxi-style queries,

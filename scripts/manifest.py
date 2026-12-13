@@ -40,6 +40,7 @@ import json
 import os
 import pathlib
 import procs as subprocess  # every child in a group that is reaped: tests/conformance/procs.py
+import re
 import sys
 import tomllib
 
@@ -210,7 +211,9 @@ def main():
             if second != first:
                 problems.append("%s: no fixed point -- embedding the manifest changed the authority" % tool)
         if against is not None:
-            tree = derive(sources(entry) + sorted(str(x) for x in against.glob("*.cho")))
+            # (the sources are cancho-tools': the modules of another package are the installed ones)
+            others = [x for x in deps if re.search(r"^module (?!toolbox\.)", pathlib.Path(x).read_text(), re.M)]
+            tree = derive(sources(entry) + others + sorted(str(x) for x in against.glob("*.cho")))
             if tree != first:
                 problems.append("%s: the authority from %s differs from the installed package's" % (tool, against))
             else:

@@ -1,6 +1,6 @@
 # table
 
-> A deterministic data primitive for AI agents: query CSV, TSV and JSON lines files with explicit types, bounded resources and structured refusals that say how to fix the request. Written in cancho.
+> A deterministic data primitive for AI agents: query CSV, TSV, JSON lines and Parquet files with explicit types, bounded resources and structured refusals that say how to fix the request. Written in cancho.
 
 Run `table skill` for a guide and `table introspect` for the flags, limits, rules and authority as one JSON document. Answers and refusals are one JSON line, schema `table.v2`; match on `error.rule`.
 
