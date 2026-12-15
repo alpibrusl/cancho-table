@@ -203,6 +203,10 @@ fn read_typed[&d](data: &d [byte], kind: int) -> [] (int, int) {
 // 6 not a decimal, 7 more fractional digits than the scale, 8 too wide (`query.parse_typed`).
 fn typed_cell[&h, &d](heap: &!h Heap, scratch: buffer.Buffer, record: &d [byte], first: int, last: int, quoted: int, kind: int) -> [heap] (int, int, buffer.Buffer) {
     var scr = scratch;
+    // a bare value of a Parquet column (pqread.bare_of): its integer is where the text would begin
+    if quoted == 2 {
+        return (first, 0, scr);
+    }
     if quoted == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
         borrow mut scr as &!sw in {
             buffer.clear(sw);
@@ -470,7 +474,14 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
             return (0 - 1, 0);
         }
         let gk = query.gkind_raw_at(tree, j);
-        if gk != 0 {
+        if gk != 0 && cells[3 * column + 2] == 2 {
+            // a bare value (pqread.bare_of): the integer itself
+            if j >= typed_stash() {
+                return (0 - 1, 0);
+            }
+            contents(g.memo)[memo_size() + 7 + j] = first;
+            need = need + 12;
+        } else if gk != 0 {
             // a typed key is its value's 8 bytes; a cell that is not of its type is `add`'s to refuse
             let (v, bad) = read_typed(record[first..last], gk);
             if bad != 0 || j >= typed_stash() {
@@ -521,8 +532,13 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
             let column = cols[base + j];
             let first = cells[3 * column];
             let n = cells[3 * column + 1] - first;
-            look = wrapping_add(wrapping_mul(look, 31), n);
-            if n > 0 {
+            if cells[3 * column + 2] == 2 {
+                // a bare value: the integer is the look (it has no text)
+                look = wrapping_add(wrapping_mul(look, 31), first);
+            } else {
+                look = wrapping_add(wrapping_mul(look, 31), n);
+            }
+            if n > 0 && cells[3 * column + 2] != 2 {
                 look = wrapping_add(wrapping_mul(wrapping_add(wrapping_mul(look, 31), int_of(record[first])), 31), int_of(record[first + n - 1]));
             }
             j = j + 1;
@@ -646,7 +662,11 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
             let now = vec.get(g.acc, slot + 1 + k);
             if column != seen_column {
                 seen_column = column;
-                if query.agg_at(tree, k, 2) >= 2 {
+                if cells[3 * column + 2] == 2 {
+                    // a bare value (pqread.bare_of): the integer itself, of the type the aggregate has
+                    v = cells[3 * column];
+                    bad = 0;
+                } else if query.agg_at(tree, k, 2) >= 2 {
                     let (v2, bad2) = query.parse_typed(record[cells[3 * column]..cells[3 * column + 1]], query.agg_at(tree, k, 2));
                     v = v2;
                     bad = bad2;

@@ -236,6 +236,67 @@ class Parquet(unittest.TestCase):
         self.assertIn("empty", r.error()["repair"]["argv"])
         self.assertEqual(self.go("--select", "a,b", "--absent", "empty", "f.parquet").data()["rows"], [["1", "x"], ["2", ""], ["3", ""]])
 
+    def test_an_integer_read_without_its_text_answers_what_its_text_answers(self):
+        # a plan of groups reads a key or an aggregate of the file's own type as the integer, with no text (docs/parquet.md section 3): every
+        # width, signed and not, and a decimal stored as INT32, INT64 or bytes, held to the CSV of the same cells. A column a plan gives another type, a
+        # `distinct` and a `--where` read the text; a UINT64 is text.
+        import decimal
+        rng = random.Random(20261215)
+        rows = 700
+        def ints(lo, hi, edges):
+            return [rng.choice(edges) if rng.random() < 0.1 else rng.randrange(lo, hi) for _ in range(rows)]
+        cols = {
+            "g": (pa.int8(), ints(-3, 3, [-128, 127]), ":int"), "h": (pa.int16(), ints(-2, 2, [-32768, 32767]), ":int"), "i": (pa.int32(), ints(-9, 9, [-2 ** 31, 2 ** 31 - 1]), ":int"),
+            "j": (pa.int64(), ints(-50, 50, [-2 ** 62, 2 ** 62, -2 ** 63 + 1]), ":int"), "u": (pa.uint8(), ints(0, 4, [255]), ":int"), "w": (pa.uint32(), ints(0, 4, [2 ** 32 - 1]), ":int"),
+            "x": (pa.uint64(), ints(0, 4, [2 ** 64 - 1]), ""), "p": (pa.decimal128(9, 2), ints(-300, 300, [-999999999, 999999999]), ":dec(2)"),
+            "q": (pa.decimal128(18, 4), ints(-9, 9, [-10 ** 18 + 1, 10 ** 18 - 1]), ":dec(4)")}
+        arrays, cells = {}, []
+        for name, (t, vs, _) in cols.items():
+            if pa.types.is_decimal(t):
+                arrays[name] = pa.array([decimal.Decimal(v).scaleb(-t.scale) for v in vs], t)
+            else:
+                arrays[name] = pa.array(vs, t)
+        # a text with a comma or a line feed makes the row a CSV record again (jrec.csv_record), and the integers have to be there after
+        arrays["t"] = pa.array([rng.choice(["a", "b,c", "two\nlines", 'say "x"']) for _ in range(rows)])
+        table = pa.table(arrays)
+        names = list(arrays)
+        for r in range(rows):
+            cells.append([str(arrays[n][r].as_py()) for n in names])
+        self.s.write("f.csv", as_csv(names, cells))
+        typed = {n: c[2] for n, c in cols.items()}
+        typed["t"] = ""
+        plans = [["--group", k, "--agg", "count"] for k in names] + [
+            ["--group", "g", "--agg", "count,sum:j,min:j,max:j,mean:i@2,sum:p,mean:q,min:u,max:w"], ["--group", "g,h,u", "--agg", "count,sum:i,max:p"],
+            ["--group", "p,q", "--agg", "count,sum:g"], ["--group", "j", "--agg", "count,sum:j", "--sort", "-count", "--top", "4"], ["--group", "u,x", "--agg", "count,sum:w"],
+            ["--group", "g:dec(1)", "--agg", "count,sum:g:dec(1),sum:p:dec(3)"], ["--group", "h:dec(2),p:dec(3)", "--agg", "count,sum:i"], ["--group", "h", "--agg", "sum:i:dec(2),max:g:dec(1),min:p:dec(3)"], ["--group", "h", "--agg", "count,distinct:g,sum:g"], ["--group", "i", "--agg", "sum:j", "--where", "g > 0"],
+            ["--agg", "count,sum:i,min:q,max:p,mean:j@1"], ["--group", "t", "--agg", "count,sum:j,max:p"], ["--group", "t,g", "--agg", "count,min:q"], ["--group", "g,h,i,u,w,p,q,j", "--agg", "count", "--top", "5"]]
+        for how in (dict(compression="snappy", store_decimal_as_integer=True), dict(compression="none", use_dictionary=False, data_page_size=600, row_group_size=200, store_decimal_as_integer=True),
+                    dict(compression="gzip", data_page_version="2.0", row_group_size=333)):
+            self.write("f.parquet", table, **how)
+            for plan in plans:
+                want = list(plan)
+                for k in range(1, len(plan)):
+                    items = plan[k].split(",")
+                    if plan[k - 1] == "--group":
+                        items = [x + typed[x] if x in typed else x for x in items]
+                    elif plan[k - 1] == "--agg":
+                        items = [x + typed[x.split(":")[1]] if x.count(":") == 1 and "@" not in x and x.split(":")[1] in typed else x for x in items]
+                    elif plan[k - 1] == "--where":
+                        items = [re.sub(r"^(\w+) ", lambda m: m.group(1) + typed[m.group(1)] + " ", x) for x in items]
+                    want[k] = ",".join(items)
+                with self.subTest(how=how, plan=plan):
+                    for shape in (["--format", "csv"], ["--format", "jsonl"]):
+                        a = self.go(*plan, *shape, "f.parquet")
+                        b = run(*self.root, *want, *shape, "f.csv")
+                        self.assertEqual(same(a), same(b), want)
+                        self.assertEqual(a.status, 0, a)
+        # a null in a column read so is the refusal it is in the text
+        self.write("n.parquet", pa.table({"g": pa.array([1, None, 2], pa.int32()), "v": pa.array([5, 6, None], pa.int64())}))
+        for plan, column, row in ((["--group", "g", "--agg", "count"], "g", 2), (["--group", "g", "--agg", "sum:v"], "g", 2), (["--agg", "count,sum:v"], "v", 3)):
+            with self.subTest(plan):
+                r = self.go(*plan, "n.parquet")
+                self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": row, "column": column}))
+
     def test_only_the_columns_of_the_plan_are_read(self):
         table = pa.table({"a": list(range(500)), "b": ["v%d" % i for i in range(500)]})
         self.write("f.parquet", table, compression="none", write_page_checksum=True)
