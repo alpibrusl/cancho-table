@@ -27,6 +27,7 @@ import sorter;
 import spec;
 import toolbox.cli;
 import toolbox.fail;
+import toolbox.place;
 
 // Whether `--input-format` says Parquet. Asked when the input is known not to be CSV.
 pub fn is_it[&g, &p](args: &g Args, parsed: &p cli.Parsed) -> [args] bool {
@@ -333,13 +334,508 @@ fn named[&q, &c, &s, &w](tree: &q query.Query, mode: int, cols: &c [int], sel: &
 
 // Read the open input. The same answer as `table.read_file`: what was counted, the page and the groups' buffers, the names of the columns (the declaration) and where each
 // ends, and the errors.
-pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
+// A row's cells, from its batch: a column read is where its text is in the batch, or a bare value (`bare_of`), the integer where the text's beginning was and 2 (agg.add_fast).
+// Answers the row's shape (0 its cells are in the batch as they are; 1 CSV is written and a cell of text has the delimiter or a line feed in it, which the CSV writer
+// does not take as a plain cell; 73 a null where `--absent` is not empty), the bytes of its text, and the column of the null.
+fn fill_row[&c, &a, &v, &w, &m, &b](cell: &!c [int], at: &a [int], vals: &v [int], row: int, n: int, wanted_columns: &w [int], absent: int, as_csv: bool, m: &m meta.Meta, batch: &b [byte], delim: int) -> [] (int, int, int) {
+    let first = 3 * row * n;
+    var shape = 0;
+    var size = 0;
+    var null_at = 0;
+    var k = 0;
+    while k < n {
+        let c = 3 * wanted_columns[k];
+        let b = at[first + 3 * k];
+        let e1 = at[first + 3 * k + 1];
+        cell[c] = b;
+        cell[c + 1] = e1;
+        cell[c + 2] = 0;
+        size = size + e1 - b;
+        if at[first + 3 * k + 2] == 2 {
+            cell[c] = vals[row * n + k];
+            cell[c + 1] = 0;
+            cell[c + 2] = 2;
+        }
+        if at[first + 3 * k + 2] == 1 && absent == 0 && shape < 70 {
+            shape = 73;
+            null_at = wanted_columns[k];
+        }
+        if as_csv && shape == 0 && meta.of(m, wanted_columns[k], 6) == meta.bytes() {
+            let text = batch[b..e1];
+            if index_of_byte(text, byte_of(delim)) >= 0 || index_of_byte(text, byte_of(10)) >= 0 {
+                shape = 1;
+            }
+        }
+        k = k + 1;
+    }
+    return (shape, size, null_at);
+}
+
+// The row made a CSV record in `rec` (`jrec.csv_record`), which a held row is split again by when it is written. A bare value has no text, so it is an empty field there and
+// is put back after.
+fn remade[&h, &c, &a, &v, &w, &b](heap: &!h Heap, rec: buffer.Buffer, cell: &!c [int], at: &a [int], vals: &v [int], row: int, n: int, wanted_columns: &w [int], batch: &b [byte], nfields: int, delim: int) -> [heap] buffer.Buffer {
+    let first = 3 * row * n;
+    var q = 0;
+    while q < n {
+        if at[first + 3 * q + 2] == 2 {
+            cell[3 * wanted_columns[q]] = 0;
+        }
+        q = q + 1;
+    }
+    let made = jrec.csv_record(heap, rec, batch, cell, nfields, delim);
+    q = 0;
+    while q < n {
+        if at[first + 3 * q + 2] == 2 {
+            let c = 3 * wanted_columns[q];
+            cell[c] = vals[row * n + q];
+            cell[c + 1] = 0;
+            cell[c + 2] = 2;
+        }
+        q = q + 1;
+    }
+    return made;
+}
+
+// A row of a grouping added to its group: in place where it can be (`engine.group_plain`, `engine.group_fast`), else by `engine.process_groups`.
+fn group_row[&h, &q, &c, &d, &e, &a](heap: &!h Heap, groups: agg.Groups, escr: buffer.Buffer, kept: buffer.Buffer, tree: &q query.Query, cols: &c [int], record: &d [byte], cells: &e [int], number: int, fast_ok: bool, filtering: bool, max_groups: int, max_distinct: int, max_state: int, a: &!a [int]) -> [heap] (agg.Groups, buffer.Buffer, buffer.Buffer) {
+    var g = groups;
+    var es = escr;
+    var kp = kept;
+    var hot = 1;
+    if !fast_ok {
+        // a distinct count is not added in place: `process_groups`
+    } else if !filtering {
+        var got = 1;
+        borrow mut g as &!gw in {
+            got = engine.group_plain(gw, tree, cols, record, cells);
+        }
+        if got >= 16 {
+            kp = engine.group_refused(heap, kp, tree, cols, record, cells, number, got, a);
+            hot = 0;
+        } else {
+            hot = got;
+        }
+    } else {
+        borrow mut g as &!gw in {
+            let (f2, e2, k2) = engine.group_fast(heap, gw, es, kp, tree, cols, record, cells, number, a);
+            hot = f2;
+            es = e2;
+            kp = k2;
+        }
+    }
+    if hot == 1 || hot == 3 {
+        let (g2, e2, k2) = engine.process_groups(heap, g, es, kp, tree, cols, record, cells, number, max_groups, max_distinct, max_state, hot == 3, a);
+        g = g2;
+        es = e2;
+        kp = k2;
+    }
+    return (g, es, kp);
+}
+
+// Grouped by index: the group each new index's first row found or made (`touched` from `since` to `met`), for the rows after it.
+fn index_entries[&h, &o, &e, &a, &b](heap: &!h Heap, groups: agg.Groups, touched: &o [int], entries: &!e [int], at: &a [int], batch: &b [byte], n: int, place: int, since: int, met: int) -> [heap] agg.Groups {
+    var g = groups;
+    var t = since;
+    while t < met {
+        let k = touched[2 * t];
+        let r = touched[2 * t + 1];
+        let b = at[3 * (r * n + place)];
+        let e = at[3 * (r * n + place) + 1];
+        let (g2, entry) = agg.entry_of_text(heap, g, batch[b..e]);
+        g = g2;
+        entries[k] = entry;
+        t = t + 1;
+    }
+    return g;
+}
+
+// Threads (`--threads N`, docs/parquet.md section 3): a grouping is read by up to N threads, each a run of row groups of its own with a `File` of its own, a copy of the
+// plan and groups of its own (`pwork`); the parent adds their groups in the file's order (`agg.merge`, as par.cho does for a CSV file). The answer of a grouping does not
+// depend on the order of its rows (agg.cho: the output order is the values', a sum is a pair added in any order), so it is the sequential answer whenever every thread
+// read its rows as the sequential read does with nothing it would stop at or note, and the merge could not answer otherwise; anything else, and the parent reads the
+// file itself on one core (`read`), from the first row.
+//
+// A thread's parameters, `par`: 0 the columns read, 1 the file's columns, 2 the column grouped by index or -1, 3 the delimiter, 4 not used, 5 `--absent` empty,
+// 6 `--max-line-bytes`, 7 `--max-groups`, 8 `--max-distinct`, 9 `--max-state-bytes`, 10 `--max-rows`, 11 its first row group, 12 the one after its last, 13 the rows
+// before its first, 14 1 when the fast path may add in place (`engine.fast_ok`), 15 1 when there is a `--where`. Its slot: 0 0 when it is to be taken and 1 when not,
+// 8 its rows, 16 the bytes of its groups (`agg.serialize`), and from 32 those bytes.
+res struct PJob {
+    heap: Heap,
+    file: File,
+    tree: query.Query,
+    cols: Box[[int]],
+    which: Box[[int]],
+    bare: Box[[int]],
+    aggs: Box[[int]],
+    par: Box[[int]],
+    out: Box[[byte]],
+}
+
+fn ints_of[&h, &s](heap: &!h Heap, from: &s [int]) -> [heap] Box[[int]] {
+    var o = box_slice(heap, len(from) + 1, 0);
+    borrow mut o as &!ow in {
+        let t = contents(ow);
+        var i = 0;
+        while i < len(from) {
+            t[i] = from[i];
+            i = i + 1;
+        }
+    }
+    return o;
+}
+
+// A thread: its row groups read and grouped as `read` reads and groups them, row for row, and its answer written into its slot.
+fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
+    let n = contents(w.par)[0];
+    let nfields = contents(w.par)[1];
+    let place = contents(w.par)[2];
+    let delim = contents(w.par)[3];
+    let absent = contents(w.par)[5];
+    let cap = contents(w.par)[6];
+    let max_groups = contents(w.par)[7];
+    let max_distinct = contents(w.par)[8];
+    let max_state = contents(w.par)[9];
+    let most = contents(w.par)[10];
+    let from_g = contents(w.par)[11];
+    let to_g = contents(w.par)[12];
+    let base = contents(w.par)[13];
+    let fast_ok = contents(w.par)[14] == 1;
+    let filtering = contents(w.par)[15] == 1;
+    // (a copy is one longer than what it copies: `ints_of`)
+    let na = query.agg_count(w.tree);
+    let (held, broken) = reader.footer(w.heap, w.file);
+    var a = box_slice(w.heap, engine.k_size(), 0);
+    var cells = box_slice(w.heap, 3 * (nfields + 1), 0);
+    var escr = buffer.empty(w.heap, 16);
+    var kept = buffer.empty(w.heap, 64);
+    var groups = agg.start(w.heap, w.tree);
+    var room = 0;
+    var first_of = box_slice(w.heap, reader.most(), 0);
+    var seen = box_slice(w.heap, 1, 0);
+    var part = box_slice(w.heap, 1, 0);
+    var touched = box_slice(w.heap, 2, 0);
+    var entries = box_slice(w.heap, 1, 0);
+    var met = 0;
+    var in_group = 0 - 1;
+    var records = 0;
+    var clean = 0;
+    if broken == 0 {
+        borrow held as &m in {
+            borrow mut a as &!aw in {
+                let t = contents(aw);
+                t[engine.k_columns()] = nfields;
+                // the rows before its first are counted, so that a row's number and `--max-rows` are the sequential read's
+                t[engine.k_records()] = base;
+                var going = true;
+                var rd = reader.open_bare_groups(w.heap, m, contents(w.which)[0..n], contents(w.bare)[0..n], from_g, to_g);
+                while going {
+                    let (rd2, count, why) = reader.next(w.heap, w.file, m, rd);
+                    rd = rd2;
+                    if why != 0 {
+                        t[engine.k_abort()] = abort_of(why);
+                        going = false;
+                    } else if count == 0 {
+                        going = false;
+                    }
+                    borrow rd as &rr in {
+                        let batch = buffer.bytes(rr.text);
+                        let at = contents(rr.cells);
+                        let vals = contents(rr.values);
+                        let wanted_columns = contents(w.which)[0..n];
+                        var fast = false;
+                        var met_before = met;
+                        if place >= 0 && going && count > 0 && rr.group != in_group {
+                            if t[engine.k_abort()] == 0 {
+                                borrow mut groups as &!gw in {
+                                    borrow touched as &tr in {
+                                        borrow mut seen as &!sw in {
+                                            borrow part as &pr in {
+                                                borrow entries as &er in {
+                                                    index_flush(gw, w.tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            met = 0;
+                            in_group = rr.group;
+                        }
+                        if place >= 0 && going && count > 0 && t[engine.k_records()] + count <= most {
+                            let size = index_scan(at, vals, count, n, place, contents(w.aggs)[0..na]);
+                            if size > room {
+                                if t[engine.k_abort()] == 0 {
+                                    borrow mut groups as &!gw in {
+                                        borrow touched as &tr in {
+                                            borrow mut seen as &!sw in {
+                                                borrow part as &pr in {
+                                                    borrow entries as &er in {
+                                                        index_flush(gw, w.tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                met = 0;
+                                unbox_slice(w.heap, seen);
+                                unbox_slice(w.heap, part);
+                                unbox_slice(w.heap, touched);
+                                unbox_slice(w.heap, entries);
+                                room = size;
+                                seen = box_slice(w.heap, room, 0);
+                                part = box_slice(w.heap, 4 * room * na + 1, 0);
+                                touched = box_slice(w.heap, 2 * room, 0);
+                                entries = box_slice(w.heap, room, 0 - 1);
+                            }
+                            if size > 0 {
+                                met_before = met;
+                                borrow mut first_of as &!fw in {
+                                    borrow mut seen as &!sw in {
+                                        borrow mut part as &!pw in {
+                                            borrow mut touched as &!tw in {
+                                                met = index_add(at, vals, count, n, place, contents(w.aggs)[0..na], contents(fw), contents(sw), contents(pw), contents(tw), met);
+                                            }
+                                        }
+                                    }
+                                }
+                                fast = true;
+                            }
+                        }
+                        var row = 0;
+                        while going && row < count {
+                            var skip = false;
+                            if fast {
+                                borrow first_of as &fr in {
+                                    skip = contents(fr)[row] == 0;
+                                }
+                            }
+                            if t[engine.k_records()] >= most {
+                                t[engine.k_capped()] = 1;
+                                going = false;
+                            } else if skip {
+                                t[engine.k_records()] = t[engine.k_records()] + 1;
+                            } else {
+                                let number = t[engine.k_records()] + 1;
+                                var shape = 0;
+                                // (a grouping reads a key from the batch as it would from the row made a CSV record, a quoted field's doubled quotes undone, so
+                                // a thread makes none: `fill_row` is not told that CSV is written)
+                                borrow mut cells as &!cw in {
+                                    let (s1, size, null_at) = fill_row(contents(cw), at, vals, row, n, wanted_columns, absent, false, m, batch, delim);
+                                    shape = s1;
+                                    if shape < 70 && size > cap {
+                                        shape = 7;
+                                    }
+                                }
+                                if shape > 1 {
+                                    t[engine.k_abort()] = shape;
+                                    going = false;
+                                } else if engine.count_row(t, nfields, number, 0) {
+                                    borrow cells as &cr in {
+                                        let (g2, e2, k2) = group_row(w.heap, groups, escr, kept, w.tree, contents(w.cols), batch, contents(cr), number, fast_ok, filtering, max_groups, max_distinct, max_state, t);
+                                        groups = g2;
+                                        escr = e2;
+                                        kept = k2;
+                                    }
+                                }
+                            }
+                            if t[engine.k_stop()] == 1 {
+                                going = false;
+                            }
+                            row = row + 1;
+                        }
+                        if fast && t[engine.k_abort()] == 0 {
+                            borrow touched as &tr in {
+                                borrow mut entries as &!ew in {
+                                    groups = index_entries(w.heap, groups, contents(tr), contents(ew), at, batch, n, place, met_before, met);
+                                }
+                            }
+                        }
+                    }
+                }
+                if place >= 0 && t[engine.k_abort()] == 0 {
+                    borrow mut groups as &!gw in {
+                        borrow touched as &tr in {
+                            borrow mut seen as &!sw in {
+                                borrow part as &pr in {
+                                    borrow entries as &er in {
+                                        index_flush(gw, w.tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                reader.drop(w.heap, rd);
+                records = t[engine.k_records()] - base;
+                // (a refused row's value is kept, `kept`, only with an abort)
+                if t[engine.k_abort()] == 0 && t[engine.k_stop()] == 0 && t[engine.k_capped()] == 0 && t[engine.k_more()] == 0 && t[engine.k_done()] == 0 {
+                    clean = 1;
+                }
+            }
+        }
+    }
+    var payload = 0;
+    let o = contents(w.out);
+    if clean == 1 {
+        borrow groups as &gr in {
+            let made = agg.serialize(gr, o[32..len(o)]);
+            if made < 0 {
+                clean = 0;
+            } else {
+                payload = made;
+            }
+        }
+    }
+    agg.put_i64(o, 0, 1 - clean);
+    agg.put_i64(o, 8, records);
+    agg.put_i64(o, 16, payload);
+    meta.drop(w.heap, held);
+    unbox_slice(w.heap, a);
+    unbox_slice(w.heap, cells);
+    unbox_slice(w.heap, first_of);
+    unbox_slice(w.heap, seen);
+    unbox_slice(w.heap, part);
+    unbox_slice(w.heap, touched);
+    unbox_slice(w.heap, entries);
+    buffer.drop(w.heap, escr);
+    buffer.drop(w.heap, kept);
+    agg.drop(w.heap, groups);
+    return 0;
+}
+
+// One level of the threads: make job `k`, start its thread, make the rest, join it, and copy its answer into its slot. `plan[2k]` is its first row group, `plan[2k + 1]`
+// the rows before it, and `plan[2n]` the file's row groups. Answers 1 when a thread's file could not be opened (the parent then reads the file itself).
+fn pfan[&p, &f, &x, &y, &z, &t, &c, &w, &b, &g, &r, &l, &u](parent: &!p Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &t query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], par: &r [int], plan: &l [int], slots: &!u [byte], k: int, n: int, slot_bytes: int) -> [heap, conc, file_read, fs_read(""), dir_read] int {
+    if k >= n {
+        return 0;
+    }
+    match place.open_operand(fs, root, rel, full) {
+        Opened::Failed(reason) => {
+            return 1;
+        }
+        Opened::Ok(file) => {
+            let forked = fork_heap(parent);
+            var job = PJob { heap: forked, file: file, tree: query.duplicate(parent, tree), cols: ints_of(parent, cols), which: ints_of(parent, which), bare: ints_of(parent, bare), aggs: ints_of(parent, aggs), par: ints_of(parent, par), out: box_slice(parent, slot_bytes, byte_of(0)) };
+            borrow mut job as &!kj in {
+                contents(kj.par)[11] = plan[2 * k];
+                contents(kj.par)[12] = plan[2 * k + 2];
+                contents(kj.par)[13] = plan[2 * k + 1];
+            }
+            var rest = 0;
+            borrow mut job as &!kj in {
+                let body = pwork;
+                let thread = spawn(kj, body);
+                rest = pfan(parent, fs, root, rel, full, tree, cols, which, bare, aggs, par, plan, slots, k + 1, n, slot_bytes);
+                join(thread);
+            }
+            let PJob { heap, file, tree, cols, which, bare, aggs, par, out } = job;
+            file_close(file);
+            release(heap);
+            query.drop(parent, tree);
+            unbox_slice(parent, cols);
+            unbox_slice(parent, which);
+            unbox_slice(parent, bare);
+            unbox_slice(parent, aggs);
+            unbox_slice(parent, par);
+            borrow out as &ob in {
+                let used = 32 + agg.get_i64(contents(ob), 16);
+                copy_into(slots[k * slot_bytes..k * slot_bytes + used], contents(ob)[0..used]);
+            }
+            unbox_slice(parent, out);
+            return rest;
+        }
+    }
+}
+
+// The groups of a grouping read by `threads` threads (at most one a row group, and 64), each a run of row groups as near the same number of them as can be, added in the
+// file's order: true, the groups and the rows read; or false when any thread's answer is not to be taken or the merge could answer otherwise than the sequential read.
+// A thread's groups are given room for 8 MiB (and the exact float accumulators of 512 groups more, as par.cho gives a range): a thread with more is not taken.
+fn threaded[&h, &f, &x, &y, &z, &m, &q, &c, &w, &b, &g, &r](heap: &!h Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], m: &m meta.Meta, tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], par: &r [int], threads: int, max_groups: int, max_distinct: int, max_state: int) -> [heap, conc, file_read, fs_read(""), dir_read] (bool, agg.Groups, int) {
+    let ng = meta.group_count(m);
+    var n = threads;
+    if n > ng {
+        n = ng;
+    }
+    var plan = box_slice(heap, 2 * n + 2, 0);
+    borrow mut plan as &!pw in {
+        let p = contents(pw);
+        var k = 0;
+        var g = 0;
+        var before = 0;
+        while k < n {
+            let first = ng * k / n;
+            while g < first {
+                before = before + meta.rows(m, g);
+                g = g + 1;
+            }
+            p[2 * k] = first;
+            p[2 * k + 1] = before;
+            k = k + 1;
+        }
+        p[2 * n] = ng;
+    }
+    var allowance = 0;
+    if agg.float_state(tree) > 0 {
+        allowance = 512 * agg.float_state(tree);
+    }
+    let slot_bytes = 32 + 8388608 + allowance;
+    var slots = box_slice(heap, n * slot_bytes, byte_of(0));
+    var failed = 0;
+    borrow plan as &pr in {
+        borrow mut slots as &!sw in {
+            failed = pfan(heap, fs, root, rel, full, tree, cols, which, bare, aggs, par, contents(pr), contents(sw), 0, n, slot_bytes);
+        }
+    }
+    var groups = agg.start(heap, tree);
+    var ok = failed == 0;
+    var records = 0;
+    borrow slots as &sr in {
+        let s = contents(sr);
+        var k = 0;
+        while ok && k < n {
+            let at = k * slot_bytes;
+            if agg.get_i64(s, at) != 0 {
+                ok = false;
+            } else {
+                records = records + agg.get_i64(s, at + 8);
+                let size = agg.get_i64(s, at + 16);
+                let (g2, refused) = agg.merge(heap, groups, s[at + 32..at + 32 + size], tree, max_groups, max_distinct, max_state);
+                groups = g2;
+                if refused != 0 {
+                    ok = false;
+                }
+            }
+            k = k + 1;
+        }
+    }
+    unbox_slice(heap, plan);
+    unbox_slice(heap, slots);
+    return (ok, groups, records);
+}
+
+pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, fs: &fs Fs(""), root: &rt [byte], rel: &rl [byte], full: &fu [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write, conc, fs_read(""), dir_read] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
     let table = spec.flag_table();
     let cap = cli.nat(args, parsed, table, "max-line-bytes");
     let most = cli.nat(args, parsed, table, "max-rows");
     var max_groups = cli.nat(args, parsed, table, "max-groups");
     let max_distinct = cli.nat(args, parsed, table, "max-distinct");
     let max_state = cli.nat(args, parsed, table, "max-state-bytes");
+    // (an answer that is held for `--out` is made on one core, as for JSON lines)
+    var threads = cli.nat(args, parsed, table, "threads");
+    if query.hold_of(tree) > 0 {
+        threads = 1;
+    }
+    let min_bytes = cli.nat(args, parsed, table, "parallel-min-bytes");
+    var size = 0;
+    match file_size(file) {
+        Done::Ok(got) => {
+            size = got;
+        }
+        Done::Failed(reason) => {
+            size = 0;
+        }
+    }
     var sort = "";
     if cli.has(parsed, table, "sort") {
         sort = cli.text(args, parsed, table, "sort");
@@ -542,6 +1038,54 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                             }
                         }
                     }
+                    // a grouping on threads (`threaded`): its groups, and nothing more is read; or not taken, and the file is read here
+                    if going && threads > 1 && mode == 2 && size >= min_bytes {
+                        var par = box_slice(heap, 16, 0);
+                        borrow mut par as &!pw in {
+                            let p = contents(pw);
+                            p[0] = n;
+                            p[1] = nfields;
+                            p[2] = place;
+                            p[3] = delim;
+                            p[5] = absent;
+                            p[6] = cap;
+                            p[7] = max_groups;
+                            p[8] = max_distinct;
+                            p[9] = max_state;
+                            p[10] = most;
+                            if fast_ok {
+                                p[14] = 1;
+                            }
+                            if filtering {
+                                p[15] = 1;
+                            }
+                        }
+                        var taken = false;
+                        var made = agg.start(heap, tree);
+                        var rows_read = 0;
+                        agg.drop(heap, made);
+                        borrow par as &pr in {
+                            borrow bare as &br in {
+                                borrow aggs as &ag in {
+                                    borrow cols as &kr in {
+                                        let (ok, g2, r2) = threaded(heap, fs, root, rel, full, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(pr), threads, max_groups, max_distinct, max_state);
+                                        taken = ok;
+                                        made = g2;
+                                        rows_read = r2;
+                                    }
+                                }
+                            }
+                        }
+                        unbox_slice(heap, par);
+                        if taken {
+                            agg.drop(heap, groups);
+                            groups = made;
+                            a[engine.k_records()] = rows_read;
+                            going = false;
+                        } else {
+                            agg.drop(heap, made);
+                        }
+                    }
                     // grouped by index: the arrays are as large as the largest index met and one (`room`), and are of one row group
                     var room = 0;
                     var first_of = box_slice(heap, reader.most(), 0);
@@ -666,7 +1210,6 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                     var shape = 0;
                                     borrow mut cells as &!cw in {
                                         let cell = contents(cw);
-                                        let first = 3 * row * n;
                                         if rebuilt {
                                             // `jrec.csv_record` left every field where it is in `rec`, and a column the plan does not read must be 0, 0, 0 again: it is not in this batch
                                             var z = 0;
@@ -676,58 +1219,15 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                             }
                                             rebuilt = false;
                                         }
-                                        var size = 0;
-                                        var k = 0;
-                                        while k < n {
-                                            let c = 3 * wanted_columns[k];
-                                            let b = at[first + 3 * k];
-                                            let e1 = at[first + 3 * k + 1];
-                                            cell[c] = b;
-                                            cell[c + 1] = e1;
-                                            cell[c + 2] = 0;
-                                            size = size + e1 - b;
-                                            if at[first + 3 * k + 2] == 2 {
-                                                // a bare value (`bare_of`): the integer where the text's beginning was, and 2 (agg.add_fast)
-                                                cell[c] = vals[row * n + k];
-                                                cell[c + 1] = 0;
-                                                cell[c + 2] = 2;
-                                            }
-                                            if at[first + 3 * k + 2] == 1 && absent == 0 && shape < 70 {
-                                                shape = 73;
-                                                a[engine.k_err_col()] = wanted_columns[k];
-                                            }
-                                            // (the CSV writer takes a plain cell for one with no delimiter and no line feed in it)
-                                            if as_csv && shape == 0 && meta.of(m, wanted_columns[k], 6) == meta.bytes() {
-                                                let text = batch[b..e1];
-                                                if index_of_byte(text, byte_of(delim)) >= 0 || index_of_byte(text, byte_of(10)) >= 0 {
-                                                    shape = 1;
-                                                }
-                                            }
-                                            k = k + 1;
+                                        let (s1, size, null_at) = fill_row(cell, at, vals, row, n, wanted_columns, absent, as_csv, m, batch, delim);
+                                        shape = s1;
+                                        if shape == 73 {
+                                            a[engine.k_err_col()] = null_at;
                                         }
                                         if shape < 70 && size > cap {
                                             shape = 7;
                                         } else if shape < 70 && (sorting || shape == 1) {
-                                            // (a held row is split again by the CSV reader when it is written: jrec.csv_record). A bare value has no text, so it is
-                                            // an empty field there and is put back after.
-                                            var q = 0;
-                                            while q < n {
-                                                if at[first + 3 * q + 2] == 2 {
-                                                    cell[3 * wanted_columns[q]] = 0;
-                                                }
-                                                q = q + 1;
-                                            }
-                                            rec = jrec.csv_record(heap, rec, batch, cell, nfields, delim);
-                                            q = 0;
-                                            while q < n {
-                                                if at[first + 3 * q + 2] == 2 {
-                                                    let c = 3 * wanted_columns[q];
-                                                    cell[c] = vals[row * n + q];
-                                                    cell[c + 1] = 0;
-                                                    cell[c + 2] = 2;
-                                                }
-                                                q = q + 1;
-                                            }
+                                            rec = remade(heap, rec, cell, at, vals, row, n, wanted_columns, batch, nfields, delim);
                                             shape = 1;
                                             rebuilt = true;
                                         }
@@ -754,34 +1254,10 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                                             escr = e2;
                                                             kept = k2;
                                                         } else {
-                                                            var hot = 1;
-                                                            if !fast_ok {
-                                                                // a distinct count is not added in place: `process_groups`
-                                                            } else if !filtering {
-                                                                var got = 1;
-                                                                borrow mut groups as &!gw in {
-                                                                    got = engine.group_plain(gw, tree, contents(kr), record, contents(cr));
-                                                                }
-                                                                if got >= 16 {
-                                                                    kept = engine.group_refused(heap, kept, tree, contents(kr), record, contents(cr), number, got, a);
-                                                                    hot = 0;
-                                                                } else {
-                                                                    hot = got;
-                                                                }
-                                                            } else {
-                                                                borrow mut groups as &!gw in {
-                                                                    let (f2, e2, k2) = engine.group_fast(heap, gw, escr, kept, tree, contents(kr), record, contents(cr), number, a);
-                                                                    hot = f2;
-                                                                    escr = e2;
-                                                                    kept = k2;
-                                                                }
-                                                            }
-                                                            if hot == 1 || hot == 3 {
-                                                                let (g2, e2, k2) = engine.process_groups(heap, groups, escr, kept, tree, contents(kr), record, contents(cr), number, max_groups, max_distinct, max_state, hot == 3, a);
-                                                                groups = g2;
-                                                                escr = e2;
-                                                                kept = k2;
-                                                            }
+                                                            let (g2, e2, k2) = group_row(heap, groups, escr, kept, tree, contents(kr), record, contents(cr), number, fast_ok, filtering, max_groups, max_distinct, max_state, a);
+                                                            groups = g2;
+                                                            escr = e2;
+                                                            kept = k2;
                                                         }
                                                     }
                                                 }
@@ -795,22 +1271,12 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                 row = row + 1;
                             }
                             // grouped by index: the group each index's first row found or made, for the rows after it
-                            var t = met_before;
-                            while fast && t < met && a[engine.k_abort()] == 0 {
-                                var k = 0;
-                                var r = 0;
+                            if fast && a[engine.k_abort()] == 0 {
                                 borrow touched as &tr in {
-                                    k = contents(tr)[2 * t];
-                                    r = contents(tr)[2 * t + 1];
+                                    borrow mut entries as &!ew in {
+                                        groups = index_entries(heap, groups, contents(tr), contents(ew), at, batch, n, place, met_before, met);
+                                    }
                                 }
-                                let b = at[3 * (r * n + place)];
-                                let e = at[3 * (r * n + place) + 1];
-                                let (g2, entry) = agg.entry_of_text(heap, groups, batch[b..e]);
-                                groups = g2;
-                                borrow mut entries as &!ew in {
-                                    contents(ew)[k] = entry;
-                                }
-                                t = t + 1;
                             }
                         }
                     }

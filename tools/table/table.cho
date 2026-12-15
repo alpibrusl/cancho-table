@@ -2421,7 +2421,7 @@ fn read_any[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
         return jnrun.read(heap, args, parsed, file, stdin, shown, io, fs, root, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
     }
     if as_json && pqread.is_it(args, parsed) {
-        return pqread.read(heap, args, parsed, file, shown, io, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
+        return pqread.read(heap, args, parsed, file, shown, io, fs, root, rel, full, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
     }
     if as_json && cli.has(parsed, flag_table(), "compute") {
         return computej.read(heap, args, parsed, file, stdin, shown, io, fs, root, rel, full, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
