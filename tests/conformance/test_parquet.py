@@ -6,6 +6,7 @@ stated here.
 """
 
 import csv
+import datetime as dt
 import io
 import json
 import os
@@ -390,6 +391,70 @@ class Parquet(unittest.TestCase):
         # what --explain says is what the read does
         work = self.go("--explain", "--threads", "4", "--parallel-min-bytes", "0", "--group", "c", "--agg", "count", "f.parquet").data()["explain"]["work"]
         self.assertEqual(work["threads"], {"requested": 4, "effective": 4, "reason": None})
+
+    def test_a_row_group_passed_over_by_its_statistics_changes_no_answer(self):
+        # a `--where` whose conditions no row of a row group can hold, by the least and the most value its writer wrote, passes over the row group (docs/parquet.md
+        # section 3): every answer and every refusal is the one of the same file without statistics, which is read whole
+        import decimal
+        rng = random.Random(20261218)
+        rows = 6000
+        day0 = dt.date(2026, 1, 1)
+        table = pa.table({"id": pa.array(range(rows), pa.int64()), "s": pa.array([r // 3 - 900 for r in range(rows)], pa.int32()),
+                          "c": pa.array(["k%d" % (r % 40) for r in range(rows)]), "u": pa.array([r % 250 for r in range(rows)], pa.uint8()),
+                          "p": pa.array([decimal.Decimal(r - 3000).scaleb(-2) for r in range(rows)], pa.decimal128(9, 2)),
+                          "d": pa.array([day0 + dt.timedelta(days=r // 20) for r in range(rows)], pa.date32()),
+                          "ts": pa.array([dt.datetime(2026, 1, 1) + dt.timedelta(seconds=37 * r) for r in range(rows)], pa.timestamp("ms")),
+                          "tu": pa.array([dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(microseconds=999 * r) for r in range(rows)], pa.timestamp("us", tz="UTC")),
+                          "f": pa.array([float("nan") if r == 3000 else r / 7 for r in range(rows)]), "q": pa.array([decimal.Decimal(r * 10 ** 20 + 7).scaleb(-3) for r in range(rows)], pa.decimal128(30, 3)),
+                          # digits, but for one cell: a condition on it as an integer refuses that cell
+                          "n": pa.array(["oops" if r == 3000 else str(r) for r in range(rows)]),
+                          # a null in one row group, and a text far longer than the rest in another
+                          "z": pa.array([None if r == 4321 else r for r in range(rows)], pa.int64()), "t": pa.array(["x" * 900 if r == 1500 else "t%d" % (r % 9) for r in range(rows)]),
+                          "b": pa.array([bytes([r % 256]) * 3 for r in range(rows)], pa.binary())})
+        wheres = ["id < 700", "id >= 5200", "id = 3999", "id in (5, 4400)", "id != 2", "id > 6000", "s <= -850", "s:int > 1000", "s:dec(2) > 1000", "u = 249",
+                  "p > 25.5", "p:dec(2) < -29.9", "d >= 2026-10-01", "d:date < 2026-01-04", "ts >= 2026-01-03T00:00:00", "tu < 2026-01-01T00:00:00.5Z",
+                  "f > 800", "f:float > 800", "c = k3", "c contains 9", "id < 700 and c = k3", "id < 700 or id > 5800", "not (id < 3000)", "id not in (1, 2)",
+                  "id < (s:int)", "z >= 4000", "z:int < 1000", "id < 1000 and t contains x", "id between 3 and 9", "f:float > 0 and id < 700", "n:int >= 0 and id < 700",
+                  "id < (f:float) and id < 700", "id >= 5200 and n < (s:int)", "id < (n:int) and id < 700",
+                  # a row group passed over between two read by one thread
+                  "id in (5, 1600)", "id in (5, 1600, 2400)",
+                  # with --max-rows 2500 and 5999: a thread that passes over row groups before rows past the bound (the last thread: a later one would meet the bound)
+                  "id >= 2500", "id >= 2400", "id >= 5500"]
+        plans = [["--group", "c", "--agg", "count,sum:u"], ["--agg", "count,sum:id,min:p,max:d"], ["--select", "id,c,p,d,ts"], ["--select", "id,b"], ["--group", "u", "--agg", "count", "--threads", "3", "--parallel-min-bytes", "0"], ["--group", "u", "--agg", "count", "--threads", "3", "--parallel-min-bytes", "0", "--max-rows", "2500"], ["--group", "u", "--agg", "count", "--threads", "3", "--parallel-min-bytes", "0", "--max-rows", "5999"],
+                 ["--select", "id", "--from", "3", "--limit", "5"], ["--group", "c", "--agg", "count", "--max-rows", "2500"], ["--select", "t,id", "--max-line-bytes", "200"],
+                 ["--group", "c", "--agg", "sum:z", "--absent", "empty"], ["--select", "z"], ["--report", "types"], ["--agg", "count", "--out", "o.csv"], ["--select", "id,q,tu"]]
+        every = len(wheres)
+        # each comparison at each row group's first and last value, and one either side: a row group is passed over only when no row of it can hold
+        edges = sorted({e + d for size in (500, 1000, 777) for g in range(1, 8) for e in (g * size - 1, g * size) for d in (-1, 0, 1)})
+        for op in ("=", "!=", "<", "<=", ">", ">="):
+            wheres += ["id %s %d" % (op, e) for e in edges[::3]] + ["id %s %d" % (op, e) for e in (499, 500, 501, 776, 777, 778)]
+        wheres += ["id in (%d, 2)" % e for e in (499, 500, 777)] + ["s %s %d" % (op, e) for op in ("<", ">=") for e in (-734, -733, -567)]
+        seen = 0
+        for how in (dict(row_group_size=500), dict(row_group_size=1000, use_dictionary=False, compression="gzip"), dict(row_group_size=777, data_page_version="2.0", data_page_size=300, write_batch_size=11)):
+            for name, stats in (("s.parquet", True), ("n.parquet", False)):
+                self.write(name, table, store_decimal_as_integer=True, write_statistics=stats, **how)
+            def answer(name, *args):
+                out = self.s.dir / "o.csv"
+                if out.exists():
+                    out.unlink()
+                return same(self.go(*args, name)), out.read_bytes() if out.exists() else None
+            for where in wheres:
+                for plan in (plans if wheres.index(where) < every else plans[:2]):
+                    for shape in (["--format", "csv"], ["--format", "jsonl"]):
+                        with self.subTest(how=how, where=where, plan=plan, shape=shape):
+                            one = answer("n.parquet", "--where", where, *plan, *shape)
+                            self.assertEqual(answer("s.parquet", "--where", where, *plan, *shape), one)
+                            seen += one[0][0] == 0
+        self.assertGreater(seen, 500)
+        # a row group passed over is not read: its pages, damaged here, are not seen
+        self.write("s.parquet", table, row_group_size=1000, compression="none")
+        at = pq.ParquetFile(str(self.s.dir / "s.parquet")).metadata.row_group(0).column(2)
+        data = bytearray((self.s.dir / "s.parquet").read_bytes())
+        data[at.data_page_offset + 30] ^= 255
+        (self.s.dir / "s.parquet").write_bytes(data)
+        self.assertEqual(self.go("--where", "id >= 1000", "--group", "c", "--agg", "count", "--format", "csv", "s.parquet").stdout,
+                         self.go("--where", "id >= 1000", "--group", "c", "--agg", "count", "--format", "csv", "n.parquet").stdout)
+        self.assertEqual(self.go("--where", "id >= 999", "--group", "c", "--agg", "count", "s.parquet").first_rule(), "parse.parquet-damaged")
 
     def test_only_the_columns_of_the_plan_are_read(self):
         table = pa.table({"a": list(range(500)), "b": ["v%d" % i for i in range(500)]})

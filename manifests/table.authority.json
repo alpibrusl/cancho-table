@@ -661,6 +661,7 @@
     "need",
     "needs",
     "negative",
+    "never",
     "next_point",
     "next_row",
     "none",
@@ -828,11 +829,13 @@
     "rows",
     "rows_of",
     "rows_of",
+    "rows_of",
     "rows_plain",
     "rule",
     "rule_of",
     "rule_of",
     "run_fast",
+    "run_of",
     "s_alias_a",
     "s_alias_b",
     "s_bad_tok",
@@ -964,8 +967,10 @@
     "start",
     "start_of",
     "starts_with",
+    "stat_value",
     "state",
     "state_bytes",
+    "stats_plan",
     "status",
     "stops_word",
     "stride_of",
@@ -1097,5 +1102,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1874
+  "functions": 1884
 }
