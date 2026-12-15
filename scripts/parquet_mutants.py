@@ -130,6 +130,18 @@ MUTANTS = [
     # notices: `kept_rows` reads such a batch row by row; that a condition's name is its own, which is the order the plan writes them in)
     # (not mutated: the 24 of `too_long`'s bound and `roomy`, which is past the longest a bare cell can be: a smaller bound is not noticed by any row that has
     # its cells' most; the 19 of `bare_width`, which only 10 to the 19th could pass)
+    # a `--where` of text decided once a dictionary index of a row group (`text_bare`, `kept_rows`, `memo`): each is noticed by the test of a `--where` of text
+    ("a condition's answer is not remembered by its row group", "pqread.cho", "memo[slot] / 4 == g + 1 {", "memo[slot] / 4 >= 1 {"),
+    ("a condition's answer is remembered for every condition at once", "pqread.cho", "                    let slot = c * memo_size() + x;", "                    let slot = x;"),
+    ("a cell with no index is decided by index -1", "pqread.cho", "                    if x < 0 {\n                        return false;\n                    }\n                    let slot", "                    let slot"),
+    ("a refusal of a typed condition on text is an answer", "pqread.cho", "                        if said >= 2 {\n                            return false;\n                        }\n                        if x < memo_size()", "                        if x < memo_size()"),
+    ("an index past the memo is not decided", "pqread.cho", "                    if x < memo_size() && memo[slot] / 4 == g + 1 {", "                    if memo[slot] / 4 == g + 1 {"),
+    ("a comparison of two columns is masked", "pqread.cho", "    if query.has_between(tree) {\n        return false;\n    }\n    region r {", "    region r {"),
+    ("a column of text is never read with its indexes", "pqread.cho", "        if named && bare[i] == 0 && reader.index_kind(m, which[i]) {", "        if false {"),
+    ("a column compared with another is read with its indexes", "pqread.cho", "            if query.cond_at(tree, k, 0) != 3 && cols[query.cond_at(tree, k, 3)] == which[i] {", "            if cols[query.cond_at(tree, k, 3)] == which[i] {"),
+    ("a column read bare is read with its indexes", "pqread.cho", "        if named && bare[i] == 0 && reader.index_kind(m, which[i]) {", "        if named && reader.index_kind(m, which[i]) {"),
+    ("the memo is small", "pqread.cho", "    return 16384;", "    return 3;"),
+    # (not mutated: that a column the `--where` does not name is not read with its indexes, which only the time notices)
     # a row group passed over by its statistics (`passed_over`): each passes over one that a row could be read from, or one whose read would refuse
     ("an `or` or a `not` passes over", "pqread.cho", "query.count_of(tree, 1) == 0 || query.flowed(tree) || ", "query.count_of(tree, 1) == 0 || "),
     ("a float condition passes over", "pqread.cho", "        if ty != 0 && (ty == 21 || ty != default_kind", "        if ty != 0 && (ty != default_kind"),

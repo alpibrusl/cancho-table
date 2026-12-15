@@ -532,8 +532,15 @@ fn index_entries[&h, &o, &e, &a, &v, &b](heap: &!h Heap, groups: agg.Groups, tou
 // The rows of a batch the `--where` keeps, 1 each in `keep`, each condition by its column's integer (`expr.holds_value`), along the branch
 // program when the plan has one (`query.flow`). False when a cell of a condition's column is not an integer (a column read as text, or a null): the
 // batch is then read row by row. (A row too long is refused whether or not the `--where` keeps it: `index_scan` measures every row.)
-fn kept_rows[&q, &c, &w, &a, &v, &k](tree: &q query.Query, cols: &c [int], which: &w [int], at: &a [int], vals: &v [int], count: int, n: int, keep: &!k [int]) -> [] bool {
+//
+// A condition of a column of text read with its dictionary indexes (`text_bare`) is decided by the cell's text once an index in row group `g` (`memo`:
+// (g + 1) * 4 and the answer, `memo_size()` an condition): its answer is its text's. A cell with no index (a null, a page written without a dictionary), an
+// answer that is a refusal, or a comparison of two columns, and the batch is read row by row.
+fn kept_rows[&q, &c, &w, &a, &v, &k, &b, &t, &o](tree: &q query.Query, cols: &c [int], which: &w [int], at: &a [int], vals: &v [int], count: int, n: int, keep: &!k [int], bare: &b [int], batch: &t [byte], g: int, memo: &!o [int]) -> [] bool {
     let nc = query.count_of(tree, 1);
+    if query.has_between(tree) {
+        return false;
+    }
     region r {
         let place = alloc_slice[r](nc + 1, 0);
         var k = 0;
@@ -555,10 +562,29 @@ fn kept_rows[&q, &c, &w, &a, &v, &k](tree: &q query.Query, cols: &c [int], which
             var c = 0;
             while c >= 0 {
                 let cell = row * n + place[c];
-                if at[3 * cell + 2] != 2 {
+                var said = 0;
+                if at[3 * cell + 2] == 2 {
+                    said = expr.holds_value(tree, c, vals[cell]);
+                } else if bare[place[c]] == 2 {
+                    let x = vals[cell];
+                    if x < 0 {
+                        return false;
+                    }
+                    let slot = c * memo_size() + x;
+                    if x < memo_size() && memo[slot] / 4 == g + 1 {
+                        said = memo[slot] % 4;
+                    } else {
+                        said = expr.holds(tree, c, batch[at[3 * cell]..at[3 * cell + 1]]);
+                        if said >= 2 {
+                            return false;
+                        }
+                        if x < memo_size() {
+                            memo[slot] = (g + 1) * 4 + said;
+                        }
+                    }
+                } else {
                     return false;
                 }
-                let said = expr.holds_value(tree, c, vals[cell]);
                 if flowed {
                     let next = query.flow_at(tree, c, 1 - said);
                     if next == 0 - 1 {
@@ -585,6 +611,33 @@ fn kept_rows[&q, &c, &w, &a, &v, &k](tree: &q query.Query, cols: &c [int], which
         }
     }
     return true;
+}
+
+// How many dictionary indexes of a row group a condition of text remembers its answer for (`kept_rows`); a later one is decided each time.
+fn memo_size() -> [] int {
+    return 16384;
+}
+
+// The columns of text that a condition of the `--where` names, other than in a comparison of two columns, read with their dictionary indexes
+// (`reader.open_bare`, 2), where `reader.index_kind` takes them and they are not read bare already: their text is still read, and `kept_rows` decides
+// a condition on one once an index.
+fn text_bare[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &!b [int]) -> [] int {
+    var i = 0;
+    while i < len(which) {
+        var named = false;
+        var k = 0;
+        while k < query.count_of(tree, 1) {
+            if query.cond_at(tree, k, 0) != 3 && cols[query.cond_at(tree, k, 3)] == which[i] {
+                named = true;
+            }
+            k = k + 1;
+        }
+        if named && bare[i] == 0 && reader.index_kind(m, which[i]) {
+            bare[i] = 2;
+        }
+        i = i + 1;
+    }
+    return 0;
 }
 
 // An integer key's index in row group `g` (`by_index`): its value less the row group's least, when its writer wrote its least and most and they are fewer than 65,536
@@ -805,6 +858,8 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
     var first_of = box_slice(w.heap, reader.most(), 0);
     // the rows of a batch the `--where` keeps (`kept_rows`)
     var keep = box_slice(w.heap, reader.most(), 1);
+    // the answers of the `--where`'s conditions of text an index (`kept_rows`)
+    var memo = box_slice(w.heap, query.count_of(w.tree, 1) * memo_size() + 1, 0);
     var seen = box_slice(w.heap, 1, 0);
     var part = box_slice(w.heap, 1, 0);
     var touched = box_slice(w.heap, 2, 0);
@@ -881,7 +936,9 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                             var have = true;
                             if filtering {
                                 borrow mut keep as &!kw in {
-                                    have = kept_rows(w.tree, contents(w.cols), wanted_columns, at, vals, count, n, contents(kw));
+                                    borrow mut memo as &!mo in {
+                                        have = kept_rows(w.tree, contents(w.cols), wanted_columns, at, vals, count, n, contents(kw), contents(w.bare), batch, rr.group, contents(mo));
+                                    }
                                 }
                             }
                             if have {
@@ -1046,6 +1103,7 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
     unbox_slice(w.heap, cells);
     unbox_slice(w.heap, first_of);
     unbox_slice(w.heap, keep);
+    unbox_slice(w.heap, memo);
     unbox_slice(w.heap, seen);
     unbox_slice(w.heap, part);
     unbox_slice(w.heap, touched);
@@ -1370,6 +1428,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                         borrow mut bare as &!bw in {
                             borrow cols as &kr in {
                                 bare_of(tree, contents(kr), m, wanted_columns, contents(bw));
+                                text_bare(tree, contents(kr), m, wanted_columns, contents(bw));
                             }
                         }
                     }
@@ -1469,6 +1528,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     var first_of = box_slice(heap, reader.most(), 0);
                     // the rows of a batch the `--where` keeps (`kept_rows`)
                     var keep = box_slice(heap, reader.most(), 1);
+                    // the answers of the `--where`'s conditions of text an index (`kept_rows`)
+                    var memo = box_slice(heap, query.count_of(tree, 1) * memo_size() + 1, 0);
                     var seen = box_slice(heap, 1, 0);
                     var part = box_slice(heap, 1, 0);
                     var touched = box_slice(heap, 2, 0);
@@ -1560,7 +1621,11 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                     if filtering {
                                         borrow cols as &kr in {
                                             borrow mut keep as &!kw in {
-                                                have = kept_rows(tree, contents(kr), wanted_columns, at, vals, count, n, contents(kw));
+                                                borrow mut memo as &!mo in {
+                                                    borrow bare as &br in {
+                                                        have = kept_rows(tree, contents(kr), wanted_columns, at, vals, count, n, contents(kw), contents(br), batch, rr.group, contents(mo));
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1749,6 +1814,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     unbox_slice(heap, aggs);
                     unbox_slice(heap, first_of);
                     unbox_slice(heap, keep);
+                    unbox_slice(heap, memo);
                     unbox_slice(heap, seen);
                     unbox_slice(heap, part);
                     unbox_slice(heap, touched);

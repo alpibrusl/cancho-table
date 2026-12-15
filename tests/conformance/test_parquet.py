@@ -481,6 +481,71 @@ class Parquet(unittest.TestCase):
             with self.subTest(where=where):
                 self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "w"}))
 
+    def test_a_where_of_text_decided_once_a_dictionary_index_answers_what_the_csv_answers(self):
+        # a condition of the `--where` on a column of text read with its dictionary indexes is decided once an index of a row group, and the batch's rows
+        # kept or dropped by it before they are grouped (docs/parquet.md section 3): =, !=, <, in, contains, not, or, a typed condition on text, the key in
+        # the `--where`, plain pages, a dictionary given up mid-chunk, nulls, threads and every bound, held to the CSV of the same cells
+        rng = random.Random(20261221)
+        rows = 9000
+        words = ["c%d" % i for i in range(60)] + TEXTS + ["12", "-7", "007", "oops"]
+        arrays = {"k": pa.array([rng.randrange(-3, 4) for _ in range(rows)], pa.int32()),
+                  "c": pa.array([rng.choice(words[:8] if r < 3000 else words) for r in range(rows)]),
+                  # many words after the first row groups: a writer gives its dictionary up there, and the pages after are plain
+                  "u": pa.array([("u%d" % rng.randrange(40)) if r < 4000 else ("w%d-%s" % (r, "z" * rng.randrange(60))) for r in range(rows)]),
+                  "n": pa.array([str(rng.randrange(-50, 50)) for _ in range(rows)]),
+                  "v": pa.array([rng.randrange(-2 ** 40, 2 ** 40) for _ in range(rows)], pa.int64()), "w": pa.array([rng.randrange(-90, 90) for _ in range(rows)], pa.int16())}
+        table = pa.table(arrays)
+        names = list(arrays)
+        cells = [[str(table.column(x)[r].as_py()) for x in names] for r in range(rows)]
+        self.s.write("f.csv", as_csv(names, cells))
+        typed = {"k": ":int", "v": ":int", "w": ":int"}
+        wheres = ["c = c1", "c != c1", "c < c3", "c >= c50", "c in (c1, c2, 'b,c', '')", "c contains 1", "c not contains c", "not (c in (c4, c5))",
+                  "c = c1 or w > 80", "c = c2 and k = 1", "u = u3", "u contains z", "u in (u1, u2) or c = c7", "n:int > 10", "n:int < 0 and c contains 3",
+                  "c:int > 3", "c = 'say \"x\"'", "c = nothing", "k in (1, 2) and not (c = c0 or u < u2)"]
+        plans = []
+        for where in wheres:
+            plans += [["--where", where, "--group", "k", "--agg", "count,sum:v"], ["--where", where, "--group", "c", "--agg", "count,min:w"]]
+        plans += [["--where", "c = c1 or u = u5", "--group", "k", "--agg", "count,sum:v", "--threads", "3", "--parallel-min-bytes", "0"],
+                  ["--where", "c contains 2", "--group", "c", "--agg", "count", "--threads", "3", "--parallel-min-bytes", "0"],
+                  ["--where", "c != c1", "--group", "k", "--agg", "count", "--max-rows", "6000"], ["--where", "c != c1", "--group", "c", "--agg", "count", "--max-groups", "20"],
+                  ["--where", "c != c1", "--group", "k", "--agg", "count,sum:v", "--max-state-bytes", "900"], ["--where", "c < (u)", "--group", "k", "--agg", "count"]]
+        def written(plan):
+            want = list(plan)
+            for flag in ("--where", "--group"):
+                i = plan.index(flag) + 1
+                for x in typed:
+                    want[i] = re.sub(r"\b%s\b(?![:\w])" % x, x + typed[x], want[i])
+            j = plan.index("--agg") + 1
+            want[j] = ",".join(x + typed[x.split(":")[1]] if x.count(":") == 1 and x.split(":")[1] in typed else x for x in plan[j].split(","))
+            return want
+        for how in (dict(compression="snappy", row_group_size=700), dict(compression="none", row_group_size=4000, data_page_size=300, write_batch_size=50, dictionary_pagesize_limit=600),
+                    dict(compression="snappy", row_group_size=2000, use_dictionary=["c", "n"])):
+            self.write("f.parquet", table, **how)
+            for plan in plans:
+                want = written(plan)
+                for shape in (["--format", "csv"], []):
+                    with self.subTest(how=how, plan=plan, shape=shape):
+                        self.assertEqual(same(self.go(*plan, *shape, "f.parquet")), same(run(*self.root, *want, *shape, "f.csv")), want)
+            # a row is refused when the text of the columns the plan reads is longer than `--max-line-bytes`, at the first such row, whether or not the
+            # `--where` keeps it; else it answers what the CSV answers
+            for cap in range(1, 61):
+                for where, read in (("c != c1", ("k", "c", "v")), ("u contains z and c != c2", ("k", "c", "u", "v"))):
+                    plan = ["--where", where, "--group", "k", "--agg", "count,sum:v", "--format", "csv"]
+                    first = next((r + 1 for r in range(rows) if sum(len(cells[r][names.index(x)].encode()) for x in read) > cap), None)
+                    r = self.go(*plan[:-2], "--max-line-bytes", str(cap), "f.parquet")
+                    with self.subTest(how=how, cap=cap, where=where):
+                        if first is None:
+                            self.assertEqual(same(self.go(*plan, "--max-line-bytes", str(cap), "f.parquet")), same(run(*self.root, *written(plan), "f.csv")))
+                        else:
+                            self.assertEqual((r.status, r.first_rule(), r.error()["detail"].get("line")), (8, "limit.record-too-large", first))
+        # a null in a column of text of the `--where` is the refusal it is row by row, at its row
+        for where in ("c = a", "c != a", "k = 5 or c contains a"):
+            t = pa.table({"k": pa.array([1, 2] * 900, pa.int32()), "c": pa.array([None if i == 1700 else "ab"[i % 2] for i in range(1800)])})
+            self.write("n.parquet", t, row_group_size=1000)
+            r = self.go("--where", where, "--group", "k", "--agg", "count", "n.parquet")
+            with self.subTest(where=where):
+                self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "c"}))
+
     def test_a_grouping_on_threads_answers_what_one_core_answers(self):
         # `--threads N` reads a grouping's row groups on up to N threads and adds their groups in the file's order (docs/parquet.md section 3); a thread that meets a
         # refusal, a bound or a note, or a merge that could answer otherwise, and the file is read on one core: so every answer and every refusal is one core's
