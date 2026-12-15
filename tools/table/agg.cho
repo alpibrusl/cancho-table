@@ -118,14 +118,8 @@ pub fn extend[&h](heap: &!h Heap, g: Groups, n: int) -> [heap] Groups {
 
 pub fn start[&h, &q](heap: &!h Heap, tree: &q query.Query) -> [heap] Groups {
     let stride = stride_of(tree);
-    var memo = box_slice(heap, memo_size() + 7, 0);
-    // A typed group column's key is the value, which `add_fast` does not build (it copies the cell's bytes): the count of rows `add_fast` stands aside for
-    // (`memo[memo_size() + 2]`, see there) starts so high that every row takes `add`, and costs the other plans nothing
-    if query.typed_groups(tree) != 0 {
-        borrow mut memo as &!mw in {
-            contents(mw)[memo_size() + 2] = 1152921504606846976;
-        }
-    }
+    // (a typed group column's key is its value's 8 bytes, which `add_fast` builds as `add` does: `value_byte`)
+    let memo = box_slice(heap, memo_size() + 7 + typed_stash(), 0);
     return Groups { index: gmap.empty(heap, 64), acc: vec.empty(heap, 64, 0), seen: gmap.empty(heap, 4), keyb: buffer.empty(heap, 64), dkey: buffer.empty(heap, 64), held: 0, pairs: 0, stride: stride, memo: memo };
 }
 
@@ -140,12 +134,7 @@ pub fn start_sized[&h, &q](heap: &!h Heap, tree: &q query.Query, n: int, pairs: 
     if pcap < 4 {
         pcap = 4;
     }
-    var memo = box_slice(heap, memo_size() + 7, 0);
-    if query.typed_groups(tree) != 0 {
-        borrow mut memo as &!mw in {
-            contents(mw)[memo_size() + 2] = 1152921504606846976;
-        }
-    }
+    let memo = box_slice(heap, memo_size() + 7 + typed_stash(), 0);
     return Groups { index: gmap.empty(heap, cap), acc: vec.empty(heap, cap * stride, 0), seen: gmap.empty(heap, pcap), keyb: buffer.empty(heap, 64), dkey: buffer.empty(heap, 64), held: 0, pairs: 0, stride: stride, memo: memo };
 }
 
@@ -243,6 +232,17 @@ fn put_value_key[&h](heap: &!h Heap, out: buffer.Buffer, v: int) -> [heap] buffe
         i = i - 1;
     }
     return o;
+}
+
+// How many typed group keys of a row `add_fast` keeps the value of, read once (`memo[memo_size() + 7 + j]`); a row with more takes `add`.
+pub fn typed_stash() -> [] int {
+    return 16;
+}
+
+// The byte `i` (0 to 7) of the bytes `put_value_key` writes for `v`: `add_fast` builds and compares a typed key with it, in place.
+fn value_byte(v: int, i: int) -> [] byte {
+    let biased = v ^ 0 - 9223372036854775807 - 1;
+    return byte_of(biased >> 8 * (7 - i) & 255);
 }
 
 fn set_at(acc: vec.Vec[int], at: int, value: int) -> [] vec.Vec[int] {
@@ -469,13 +469,28 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
         if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
             return (0 - 1, 0);
         }
-        need = need + 4 + last - first;
+        let gk = query.gkind_raw_at(tree, j);
+        if gk != 0 {
+            // a typed key is its value's 8 bytes; a cell that is not of its type is `add`'s to refuse
+            let (v, bad) = read_typed(record[first..last], gk);
+            if bad != 0 || j >= typed_stash() {
+                return (0 - 1, 0);
+            }
+            contents(g.memo)[memo_size() + 7 + j] = v;
+            need = need + 12;
+        } else {
+            need = need + 4 + last - first;
+        }
         j = j + 1;
     }
     var k = 0;
     while k < na {
         let function = query.agg_at(tree, k, 0);
         if function == 4 {
+            return (0 - 1, 0);
+        }
+        // an aggregate of a date type is read by `dtparse`, which only `add` calls
+        if function != 0 && query.agg_at(tree, k, 2) >= 22 {
             return (0 - 1, 0);
         }
         if function != 0 {
@@ -521,11 +536,28 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
             while j < ng && entry >= 0 {
                 let column = cols[base + j];
                 let first = cells[3 * column];
-                let n = cells[3 * column + 1] - first;
-                if length_at(key, p) != n || !bytes.equal(key[p + 4..p + 4 + n], record[first..first + n]) {
-                    entry = 0 - 1;
+                let gk = query.gkind_raw_at(tree, j);
+                if gk != 0 {
+                    let v = contents(g.memo)[size + 7 + j];
+                    if length_at(key, p) != 8 {
+                        entry = 0 - 1;
+                    } else {
+                        var i = 0;
+                        while i < 8 && entry >= 0 {
+                            if key[p + 4 + i] != value_byte(v, i) {
+                                entry = 0 - 1;
+                            }
+                            i = i + 1;
+                        }
+                    }
+                    p = p + 12;
+                } else {
+                    let n = cells[3 * column + 1] - first;
+                    if length_at(key, p) != n || !bytes.equal(key[p + 4..p + 4 + n], record[first..first + n]) {
+                        entry = 0 - 1;
+                    }
+                    p = p + 4 + n;
                 }
-                p = p + 4 + n;
                 j = j + 1;
             }
         }
@@ -552,13 +584,28 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
         while j < ng {
             let column = cols[base + j];
             let first = cells[3 * column];
-            let n = cells[3 * column + 1] - first;
-            room[at] = byte_of(n & 255);
-            room[at + 1] = byte_of(n >> 8 & 255);
-            room[at + 2] = byte_of(n >> 16 & 255);
-            room[at + 3] = byte_of(n >> 24 & 255);
-            copy_into(room[at + 4..at + 4 + n], record[first..first + n]);
-            at = at + 4 + n;
+            let gk = query.gkind_raw_at(tree, j);
+            if gk != 0 {
+                let v = contents(g.memo)[size + 7 + j];
+                room[at] = byte_of(8);
+                room[at + 1] = byte_of(0);
+                room[at + 2] = byte_of(0);
+                room[at + 3] = byte_of(0);
+                var i = 0;
+                while i < 8 {
+                    room[at + 4 + i] = value_byte(v, i);
+                    i = i + 1;
+                }
+                at = at + 12;
+            } else {
+                let n = cells[3 * column + 1] - first;
+                room[at] = byte_of(n & 255);
+                room[at + 1] = byte_of(n >> 8 & 255);
+                room[at + 2] = byte_of(n >> 16 & 255);
+                room[at + 3] = byte_of(n >> 24 & 255);
+                copy_into(room[at + 4..at + 4 + n], record[first..first + n]);
+                at = at + 4 + n;
+            }
             j = j + 1;
         }
         buffer.filled(g.keyb, need);

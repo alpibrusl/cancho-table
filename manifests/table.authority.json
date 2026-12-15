@@ -1029,6 +1029,7 @@
     "type_text",
     "typed_groups",
     "typed_mention",
+    "typed_stash",
     "ult",
     "under",
     "uneven_neighbours",
@@ -1045,6 +1046,7 @@
     "uuid",
     "valid",
     "value",
+    "value_byte",
     "value_index",
     "value_is_whole",
     "value_of",
@@ -1088,5 +1090,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1847
+  "functions": 1849
 }

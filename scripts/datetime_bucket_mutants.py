@@ -93,7 +93,11 @@ MUTANTS = [
     ("the base type of a key carries its unit", "query.cho", "    return gkind_raw_at(q, j) % 256;", "    return gkind_raw_at(q, j);"),
     ("the conflict check compares the unit too", "query.cho", "                return (gkind_at(q, k), name);", "                return (gkind_raw_at(q, k), name);"),
     ("the unit of a key is its type", "query.cho", "    return gkind_raw_at(q, j) / 256;", "    return gkind_raw_at(q, j) % 256;"),
-    ("a key without a unit is read with the unit's code", "agg.cho", "            let gk = query.gkind_raw_at(tree, j);", "            let gk = query.gkind_at(tree, j);"),
+    ("an aggregate of a date type takes the fast path", "agg.cho", "        if function != 0 && query.agg_at(tree, k, 2) >= 22 {", "        if false {"),
+    ("a key without a unit is read with the unit's code", "agg.cho", "            let gk = query.gkind_raw_at(tree, j);\n            if gk != 0 {\n                // a typed group column", "            let gk = query.gkind_at(tree, j);\n            if gk != 0 {\n                // a typed group column",
+     [("agg.cho", "        let gk = query.gkind_raw_at(tree, j);\n        if gk != 0 {\n            // a typed key is", "        let gk = query.gkind_at(tree, j);\n        if gk != 0 {\n            // a typed key is"),
+      ("agg.cho", "                let gk = query.gkind_raw_at(tree, j);", "                let gk = query.gkind_at(tree, j);"),
+      ("agg.cho", "            let gk = query.gkind_raw_at(tree, j);\n            if gk != 0 {\n                let v = contents", "            let gk = query.gkind_at(tree, j);\n            if gk != 0 {\n                let v = contents")]),
     ("a unit is read as a type that has none", "agg.cho", "        if kind >= 256 {\n            return dtbucket.read(data, kind);\n        }\n", "        if kind >= 512 {\n            return dtbucket.read(data, kind);\n        }\n"),
     ("a key with a unit is read without it", "agg.cho", "            return dtbucket.read(data, kind);", "            return dtparse.parse(data, kind % 256);"),
     # ---- --agg
