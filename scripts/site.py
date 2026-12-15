@@ -114,6 +114,22 @@ TIERS = """customer,tier\nAcme,silver\nZed,bronze\n"""
 # JSON lines, for the card of the JSON lines reader
 EVENTS = """{"user":{"name":"Ana"},"bytes":512}\n{"user":{"name":"Bo"},"bytes":128}\n{"user":{"name":"Ana"},"bytes":64}\n"""
 
+# A Parquet file, for its card and task: written by PyArrow (as CI installs it), each column with the type the file gives it, a date, text and a decimal(10,2)
+SALES = [("2026-03-01", "north", "120.50"), ("2026-03-01", "south", "9.75"), ("2026-03-02", "north", "80.25"), ("2026-03-02", "south", "310.00"), ("2026-03-03", "north", "15.00")]
+
+
+def write_sales(path):
+    try:
+        import datetime
+        import decimal
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError:
+        sys.exit("site.py: the Parquet examples need pyarrow (pip install pyarrow==24.0.0)")
+    pq.write_table(pa.table({"day": pa.array([datetime.date.fromisoformat(r[0]) for r in SALES]), "region": [r[1] for r in SALES],
+                             "total": pa.array([decimal.Decimal(r[2]) for r in SALES], pa.decimal128(10, 2))}), str(path))
+
+
 # What is shown is what is typed; the argv run is shlex.split of it.
 DEMOS = {
     "shape": "table orders.csv",
@@ -156,6 +172,8 @@ DEMOS = {
     "join_typed": """table --join tiers.csv --on customer --join-type left --where "tier:int > 1" orders.csv""",
     "join_where": """table --join tiers.csv --on customer --join-type left --join-where "tier != 'silver'" --select id,customer,tier --format csv orders.csv""",
     "join_group": """table --join customers.csv --on customer=name --join-prefix c_ --where "bytes != ''" --group c_tier --agg count,sum:bytes --sort -sum:bytes --format csv orders.csv""",
+    "parquet": """table --input-format parquet --where "total > 50" --group region --agg count,sum:total --sort -sum:total --format csv sales.parquet""",
+    "parquet_order": "table --input-format parquet --order-by -total --limit 3 --select day,region,total --format csv sales.parquet",
     "jsonl": """table --input-format jsonl --fields user.name,bytes --where "bytes:int > 100" --format jsonl events.jsonl""",
     "stdin": """table --where "status = 200" --select id,bytes --format csv -""",
     "where_or": """table --where "(status = 404 or status = 500) and bytes != '' and bytes:int > 100" --select id,status,bytes --format csv orders.csv""",
@@ -168,7 +186,7 @@ SUMMARY = {"float_over": ["rule", "hint", "repair", "detail"], "float_bad": ["ru
 # task name -> the demos shown for it
 TASKS = {
     "select": ["select"], "filter": ["where", "where_or"], "decimal": ["dec", "dec_bad"], "decagg": ["dec_agg", "dec_minmax"], "float": ["float", "floatagg", "float_bad"], "floatsum": ["float_sum", "float_over"], "typedkeys": ["group_text", "group_dec", "order_text", "order_dec"], "report": ["report"], "sort": ["sort"], "group": ["group"], "rename": ["rename", "rename_query"], "join": ["join", "join_collision", "join_left", "join_anti", "join_typed", "join_where", "join_group"], "query": ["query", "query_typo", "query_or", "query_join", "query_join_bare"], "explain": ["explain"], "page": ["page1", "page2"],
-    "csv": ["csv"], "cores": ["cores"], "refuse": ["notint"],
+    "csv": ["csv"], "cores": ["cores"], "refuse": ["notint"], "parquet": ["parquet", "parquet_order"],
 }
 QS = ["shape", "select", "group"]
 FORBIDDEN = {"ffi", "net_out", "net_in", "clock"}
@@ -285,7 +303,7 @@ def term_pre(items):
 
 
 # card name -> (demo, the longest line shown). A longer line is cut, and a comment says so.
-CARDS = {"csv": ("select", None), "jsonl": ("jsonl", None), "stdin": ("stdin", None), "query": ("query", None),
+CARDS = {"csv": ("select", None), "jsonl": ("jsonl", None), "parquet": ("parquet", None), "stdin": ("stdin", None), "query": ("query", None),
          "join": ("join_left", None), "or": ("where_or", None), "rename": ("rename", None), "explain": ("explain", 150)}
 
 
@@ -686,6 +704,7 @@ def main():
         (Path(tmp) / "dirty.csv").write_text(DIRTY)
         (Path(tmp) / "big.csv").write_text(BIG)
         (Path(tmp) / "events.jsonl").write_text(EVENTS)
+        write_sales(Path(tmp) / "sales.parquet")
         ctx = {"run": lambda words, stdin=None: run_words(words, binary, tmp, stdin), "introspect": introspect(binary, tmp), "tmp": Path(tmp)}
         for rel, regions in REGIONS.items():
             path = ROOT / rel
