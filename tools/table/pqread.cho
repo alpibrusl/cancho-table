@@ -15,6 +15,7 @@ import std.bytes;
 import std.vec;
 import agg;
 import engine;
+import expr;
 import finish;
 import frame;
 import jrec;
@@ -135,7 +136,8 @@ fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m 
     }
     var k = 0;
     while k < query.name_count(tree) {
-        if cols[k] == key && k != base {
+        // (a condition of `--where` may name the key: the rows it drops are dropped by its cells' values, `kept_rows`, before any is counted)
+        if cols[k] == key && k != base && (k < query.count_of(tree, 0) || k >= base) {
             return 0 - 1;
         }
         k = k + 1;
@@ -170,10 +172,14 @@ fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m 
 // its row group is read as any row, in its order, so a refusal it meets, a row too long or a group past `--max-groups` or
 // `--max-state-bytes`, is met there; a later row of the index has the same key; and a key the CSV writer would quote is the same
 // key when the row is made a CSV record again.)
-fn index_scan[&a, &v, &g](at: &a [int], vals: &v [int], count: int, n: int, place: int, aggs: &g [int], lo: int, span: int) -> [] int {
+// A row longer than `--max-line-bytes` (`too_long`): -1, and the batch is read row by row, where it is refused.
+fn index_scan[&a, &v, &g, &w, &m](at: &a [int], vals: &v [int], count: int, n: int, place: int, aggs: &g [int], lo: int, span: int, which: &w [int], m: &m meta.Meta, cap: int, room: bool) -> [] int {
     var most = 0;
     var row = 0;
     while row < count {
+        if !room && too_long(at, vals, row, n, which, m, cap, room) {
+            return 0 - 1;
+        }
         var k = vals[row * n + place];
         if span >= 0 {
             // an integer key (`key_range`): its value less the row group's least, for a value that is one (not a null) and within the row group's span
@@ -205,48 +211,53 @@ fn index_scan[&a, &v, &g](at: &a [int], vals: &v [int], count: int, n: int, plac
 // the first row of an index in the row group, which `add` takes as any row; for the others, seen[k] counts them and
 // part[4 * (k * na + a)..] holds what `agg.add_more` adds of aggregate a. touched[2 * t] and [2 * t + 1] are the t-th index met
 // and the row of this batch it was first met in. Answers how many indexes are met now.
-fn index_add[&a, &v, &g, &f, &s, &p, &o](at: &a [int], vals: &v [int], count: int, n: int, place: int, aggs: &g [int], first: &!f [int], seen: &!s [int], part: &!p [int], touched: &!o [int], met: int, lo: int, span: int) -> [] int {
+fn index_add[&a, &v, &g, &f, &s, &p, &o, &k](at: &a [int], vals: &v [int], count: int, n: int, place: int, aggs: &g [int], first: &!f [int], seen: &!s [int], part: &!p [int], touched: &!o [int], met: int, lo: int, span: int, keep: &k [int], masked: bool) -> [] int {
     let na = len(aggs);
     var now = met;
     var row = 0;
     while row < count {
-        var k = vals[row * n + place];
-        if span >= 0 {
-            k = k - lo;
-        }
-        if seen[k] == 0 {
-            first[row] = 1;
-            touched[2 * now] = k;
-            touched[2 * now + 1] = row;
-            now = now + 1;
-            var g = 0;
-            while g < na {
-                part[4 * (k * na + g)] = 0;
-                part[4 * (k * na + g) + 1] = 0;
-                part[4 * (k * na + g) + 2] = 9223372036854775807;
-                part[4 * (k * na + g) + 3] = 0 - 9223372036854775807 - 1;
-                g = g + 1;
-            }
-        } else {
+        if masked && keep[row] == 0 {
+            // a row the `--where` drops (`kept_rows`): counted with the batch's rows, and added to nothing
             first[row] = 0;
-            var g = 0;
-            while g < na {
-                if aggs[g] >= 0 {
-                    let v = vals[row * n + aggs[g]];
-                    let q = 4 * (k * na + g);
-                    part[q] = part[q] + (v & 0xffffffff);
-                    part[q + 1] = part[q + 1] + (v >> 32);
-                    if v < part[q + 2] {
-                        part[q + 2] = v;
-                    }
-                    if v > part[q + 3] {
-                        part[q + 3] = v;
-                    }
-                }
-                g = g + 1;
+        } else {
+            var k = vals[row * n + place];
+            if span >= 0 {
+                k = k - lo;
             }
+            if seen[k] == 0 {
+                first[row] = 1;
+                touched[2 * now] = k;
+                touched[2 * now + 1] = row;
+                now = now + 1;
+                var g = 0;
+                while g < na {
+                    part[4 * (k * na + g)] = 0;
+                    part[4 * (k * na + g) + 1] = 0;
+                    part[4 * (k * na + g) + 2] = 9223372036854775807;
+                    part[4 * (k * na + g) + 3] = 0 - 9223372036854775807 - 1;
+                    g = g + 1;
+                }
+            } else {
+                first[row] = 0;
+                var g = 0;
+                while g < na {
+                    if aggs[g] >= 0 {
+                        let v = vals[row * n + aggs[g]];
+                        let q = 4 * (k * na + g);
+                        part[q] = part[q] + (v & 0xffffffff);
+                        part[q + 1] = part[q + 1] + (v >> 32);
+                        if v < part[q + 2] {
+                            part[q + 2] = v;
+                        }
+                        if v > part[q + 3] {
+                            part[q + 3] = v;
+                        }
+                    }
+                    g = g + 1;
+                }
+            }
+            seen[k] = seen[k] + 1;
         }
-        seen[k] = seen[k] + 1;
         row = row + 1;
     }
     return now;
@@ -269,8 +280,9 @@ fn index_flush[&g, &q, &o, &s, &p, &e](groups: &!g agg.Groups, tree: &q query.Qu
 }
 
 // Which of the columns read, `which`, are asked for bare (`reader.open_bare`), into bare[i]: their cells are then the integers, with
-// no text. Only in a plan of groups that `agg.add_fast` takes (no `--where`, no order of rows, no report, no `distinct`) and only a
-// column whose every mention is a group key or an aggregate of the type its file gives it (docs/parquet.md section 3).
+// no text. Only in a plan of groups that `agg.add_fast` takes (no order of rows, no report, no `distinct`, no `--where` that compares two
+// columns) and only a column whose every mention is a group key, an aggregate, or a comparison or `in` of `--where` (`expr.holds_value`) of
+// the type its file gives it (docs/parquet.md section 3).
 fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &!b [int]) -> [] int {
     let ng = query.count_of(tree, 2);
     let base = query.count_of(tree, 0) + query.count_of(tree, 1);
@@ -282,8 +294,14 @@ fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.
         var k = 0;
         while ok && k < query.name_count(tree) {
             if cols[k] == c {
+                let w0 = query.count_of(tree, 0);
                 if k >= base && k < base + ng {
                     ok = ok && query.gkind_raw_at(tree, k - base) == kind;
+                } else if k >= w0 && k < base {
+                    // a condition of `--where`, one name each, in their order
+                    let cond = k - w0;
+                    let ck = query.cond_at(tree, cond, 0);
+                    ok = ok && query.cond_at(tree, cond, 3) == k && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;
                 } else {
                     var by_agg = false;
                     var a = 0;
@@ -344,6 +362,82 @@ fn named[&q, &c, &s, &w](tree: &q query.Query, mode: int, cols: &c [int], sel: &
     return n;
 }
 
+// The bytes of the text of a cell read bare (`bare_of`), as the reader would have written it: its sign, its digits, and a point and at least one digit before it
+// for a decimal of `scale` (`text.put_decimal`). A row too long for `--max-line-bytes` is measured by it, so a plan that reads a column bare refuses what reading it
+// as text refuses.
+fn bare_width(v: int, scale: int) -> [] int {
+    var sign = 0;
+    var u = v;
+    if v < 0 {
+        // (the magnitude less one, which every 64-bit integer has)
+        sign = 1;
+        u = 0 - (v + 1);
+    }
+    var d = 1;
+    var p = 10;
+    while d < 19 && u >= p {
+        d = d + 1;
+        // (10 to the 19th is past every integer: p stops at 10 to the 18th, and a 19-digit u is the most there is)
+        if d < 19 {
+            p = p * 10;
+        }
+    }
+    if v < 0 && d < 19 && u == p - 1 {
+        d = d + 1;
+    }
+    if scale > 0 {
+        if d <= scale {
+            d = scale + 1;
+        }
+        d = d + 1;
+    }
+    return sign + d;
+}
+
+// Whether row `row` of a batch is longer than `--max-line-bytes` (`cap`), measured as `fill_row` measures it: a cell of text by its bytes, a bare one by
+// `bare_width`, worked out only when the row could pass the cap with each bare cell at the most it can be (24 bytes). `roomy`: the batch's whole text and 24
+// bytes a column fit the cap (`roomy`), so no row of it can pass it.
+fn too_long[&a, &v, &w, &m](at: &a [int], vals: &v [int], row: int, n: int, which: &w [int], m: &m meta.Meta, cap: int, roomy: bool) -> [] bool {
+    if roomy {
+        return false;
+    }
+    var text = 0;
+    var bares = 0;
+    var i = 0;
+    while i < n {
+        if at[3 * (row * n + i) + 2] == 2 {
+            bares = bares + 1;
+        } else {
+            text = text + at[3 * (row * n + i) + 1] - at[3 * (row * n + i)];
+        }
+        i = i + 1;
+    }
+    if text + 24 * bares <= cap {
+        return false;
+    }
+    i = 0;
+    while i < n {
+        if at[3 * (row * n + i) + 2] == 2 {
+            text = text + bare_width(vals[row * n + i], scale_of(m, which[i]));
+        }
+        i = i + 1;
+    }
+    return text > cap;
+}
+
+// Whether no row of a batch can be longer than `--max-line-bytes`: every cell of text is in the batch's text, and a bare one is at most 24 bytes (`too_long`).
+fn roomy[&b](batch: &b [byte], n: int, cap: int) -> [] bool {
+    return len(batch) + 24 * n <= cap;
+}
+
+// The scale of column c when it is a decimal, else 0 (`bare_width`).
+fn scale_of[&m](m: &m meta.Meta, c: int) -> [] int {
+    if meta.of(m, c, 6) == meta.decimal() {
+        return meta.of(m, c, 7);
+    }
+    return 0;
+}
+
 // Read the open input. The same answer as `table.read_file`: what was counted, the page and the groups' buffers, the names of the columns (the declaration) and where each
 // ends, and the errors.
 // A row's cells, from its batch: a column read is where its text is in the batch, or a bare value (`bare_of`), the integer where the text's beginning was and 2 (agg.add_fast).
@@ -362,11 +456,13 @@ fn fill_row[&c, &a, &v, &w, &m, &b](cell: &!c [int], at: &a [int], vals: &v [int
         cell[c] = b;
         cell[c + 1] = e1;
         cell[c + 2] = 0;
-        size = size + e1 - b;
         if at[first + 3 * k + 2] == 2 {
             cell[c] = vals[row * n + k];
             cell[c + 1] = 0;
             cell[c + 2] = 2;
+            size = size + bare_width(vals[row * n + k], scale_of(m, wanted_columns[k]));
+        } else {
+            size = size + e1 - b;
         }
         if at[first + 3 * k + 2] == 1 && absent == 0 && shape < 70 {
             shape = 73;
@@ -429,6 +525,89 @@ fn index_entries[&h, &o, &e, &a, &v, &b](heap: &!h Heap, groups: agg.Groups, tou
         t = t + 1;
     }
     return g;
+}
+
+// Whether every condition of the `--where` is of a column read as its integer (`bare_of`), so that a batch's rows can be kept or dropped
+// by their values alone (`kept_rows`), before they are counted by index.
+fn where_bare[&q, &c, &w, &b](tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int]) -> [] bool {
+    var k = 0;
+    while k < query.count_of(tree, 1) {
+        let column = cols[query.cond_at(tree, k, 3)];
+        var found = false;
+        var i = 0;
+        while i < len(which) {
+            if which[i] == column && bare[i] == 1 {
+                found = true;
+            }
+            i = i + 1;
+        }
+        if !found {
+            return false;
+        }
+        k = k + 1;
+    }
+    return true;
+}
+
+// The rows of a batch the `--where` keeps, 1 each in `keep`, each condition by its column's integer (`expr.holds_value`), along the branch
+// program when the plan has one (`query.flow`). False when a cell of a condition's column is not an integer (a null), or a row is longer than
+// `--max-line-bytes` (`cap`, measured as `fill_row` measures it): the batch is then read row by row, where the row is refused, dropped or not.
+fn kept_rows[&q, &c, &w, &a, &v, &k, &m](tree: &q query.Query, cols: &c [int], which: &w [int], at: &a [int], vals: &v [int], count: int, n: int, keep: &!k [int], cap: int, m: &m meta.Meta, room: bool) -> [] bool {
+    let nc = query.count_of(tree, 1);
+    region r {
+        let place = alloc_slice[r](nc + 1, 0);
+        var k = 0;
+        while k < nc {
+            let column = cols[query.cond_at(tree, k, 3)];
+            var i = 0;
+            while i < len(which) {
+                if which[i] == column {
+                    place[k] = i;
+                }
+                i = i + 1;
+            }
+            k = k + 1;
+        }
+        let flowed = query.flowed(tree);
+        var row = 0;
+        while row < count {
+            if !room && too_long(at, vals, row, n, which, m, cap, room) {
+                return false;
+            }
+            var verdict = 1;
+            var c = 0;
+            while c >= 0 {
+                let cell = row * n + place[c];
+                if at[3 * cell + 2] != 2 {
+                    return false;
+                }
+                let said = expr.holds_value(tree, c, vals[cell]);
+                if flowed {
+                    let next = query.flow_at(tree, c, 1 - said);
+                    if next == 0 - 1 {
+                        verdict = 1;
+                        c = 0 - 1;
+                    } else if next == 0 - 2 {
+                        verdict = 0;
+                        c = 0 - 1;
+                    } else {
+                        c = next;
+                    }
+                } else if said == 0 {
+                    verdict = 0;
+                    c = 0 - 1;
+                } else {
+                    c = c + 1;
+                    if c >= nc {
+                        c = 0 - 1;
+                    }
+                }
+            }
+            keep[row] = verdict;
+            row = row + 1;
+        }
+    }
+    return true;
 }
 
 // An integer key's index in row group `g` (`by_index`): its value less the row group's least, when its writer wrote its least and most and they are fewer than 65,536
@@ -647,6 +826,8 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
     var groups = agg.start(w.heap, w.tree);
     var room = 0;
     var first_of = box_slice(w.heap, reader.most(), 0);
+    // the rows of a batch the `--where` keeps (`kept_rows`)
+    var keep = box_slice(w.heap, reader.most(), 1);
     var seen = box_slice(w.heap, 1, 0);
     var part = box_slice(w.heap, 1, 0);
     var touched = box_slice(w.heap, 2, 0);
@@ -719,7 +900,16 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                             }
                         }
                         if place >= 0 && going && count > 0 && t[engine.k_records()] + count <= most {
-                            let size = index_scan(at, vals, count, n, place, contents(w.aggs)[0..na], ilo, ispan);
+                            var size = 0 - 1;
+                            var have = true;
+                            if filtering {
+                                borrow mut keep as &!kw in {
+                                    have = kept_rows(w.tree, contents(w.cols), wanted_columns, at, vals, count, n, contents(kw), cap, m, roomy(batch, n, cap));
+                                }
+                            }
+                            if have {
+                                size = index_scan(at, vals, count, n, place, contents(w.aggs)[0..na], ilo, ispan, wanted_columns, m, cap, roomy(batch, n, cap));
+                            }
                             if size > room {
                                 if t[engine.k_abort()] == 0 {
                                     borrow mut groups as &!gw in {
@@ -751,7 +941,9 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                                     borrow mut seen as &!sw in {
                                         borrow mut part as &!pw in {
                                             borrow mut touched as &!tw in {
-                                                met = index_add(at, vals, count, n, place, contents(w.aggs)[0..na], contents(fw), contents(sw), contents(pw), contents(tw), met, ilo, ispan);
+                                                borrow keep as &kr2 in {
+                                                    met = index_add(at, vals, count, n, place, contents(w.aggs)[0..na], contents(fw), contents(sw), contents(pw), contents(tw), met, ilo, ispan, contents(kr2), filtering);
+                                                }
                                             }
                                         }
                                     }
@@ -876,6 +1068,7 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
     unbox_slice(w.heap, a);
     unbox_slice(w.heap, cells);
     unbox_slice(w.heap, first_of);
+    unbox_slice(w.heap, keep);
     unbox_slice(w.heap, seen);
     unbox_slice(w.heap, part);
     unbox_slice(w.heap, touched);
@@ -1196,7 +1389,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     }
                     // a plain plan of groups reads its keys and aggregates of the file's own type as integers, with no text
                     var bare = box_slice(heap, n, 0);
-                    if mode == 2 && !ordering && !filtering && fast_ok && !query.reporting(tree) {
+                    if mode == 2 && !ordering && !query.has_between(tree) && fast_ok && !query.reporting(tree) {
                         borrow mut bare as &!bw in {
                             borrow cols as &kr in {
                                 bare_of(tree, contents(kr), m, wanted_columns, contents(bw));
@@ -1207,7 +1400,13 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     let na = query.agg_count(tree);
                     var aggs = box_slice(heap, na, 0);
                     var place = 0 - 1;
-                    if mode == 2 && !ordering && !filtering && fast_ok && !query.reporting(tree) {
+                    var masked = false;
+                    borrow bare as &br in {
+                        borrow cols as &kr in {
+                            masked = filtering && where_bare(tree, contents(kr), wanted_columns, contents(br));
+                        }
+                    }
+                    if mode == 2 && !ordering && (!filtering || masked) && fast_ok && !query.reporting(tree) {
                         borrow bare as &br in {
                             borrow mut aggs as &!aw in {
                                 borrow cols as &kr in {
@@ -1296,6 +1495,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     // grouped by index: the arrays are as large as the largest index met and one (`room`), and are of one row group
                     var room = 0;
                     var first_of = box_slice(heap, reader.most(), 0);
+                    // the rows of a batch the `--where` keeps (`kept_rows`)
+                    var keep = box_slice(heap, reader.most(), 1);
                     var seen = box_slice(heap, 1, 0);
                     var part = box_slice(heap, 1, 0);
                     var touched = box_slice(heap, 2, 0);
@@ -1383,7 +1584,17 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             if place >= 0 && going && count > 0 && a[engine.k_records()] + count <= most {
                                 var size = 0 - 1;
                                 borrow aggs as &ag in {
-                                    size = index_scan(at, vals, count, n, place, contents(ag), ilo, ispan);
+                                    var have = true;
+                                    if filtering {
+                                        borrow cols as &kr in {
+                                            borrow mut keep as &!kw in {
+                                                have = kept_rows(tree, contents(kr), wanted_columns, at, vals, count, n, contents(kw), cap, m, roomy(batch, n, cap));
+                                            }
+                                        }
+                                    }
+                                    if have {
+                                        size = index_scan(at, vals, count, n, place, contents(ag), ilo, ispan, wanted_columns, m, cap, roomy(batch, n, cap));
+                                    }
                                 }
                                 if size > room {
                                     // larger arrays: what the row group counted so far is added first, and its rows are counted again from here
@@ -1418,7 +1629,9 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                             borrow mut seen as &!sw in {
                                                 borrow mut part as &!pw in {
                                                     borrow mut touched as &!tw in {
-                                                        met = index_add(at, vals, count, n, place, contents(ag), contents(fw), contents(sw), contents(pw), contents(tw), met, ilo, ispan);
+                                                        borrow keep as &kr2 in {
+                                                            met = index_add(at, vals, count, n, place, contents(ag), contents(fw), contents(sw), contents(pw), contents(tw), met, ilo, ispan, contents(kr2), filtering);
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1563,6 +1776,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     unbox_slice(heap, entries);
                     unbox_slice(heap, aggs);
                     unbox_slice(heap, first_of);
+                    unbox_slice(heap, keep);
                     unbox_slice(heap, seen);
                     unbox_slice(heap, part);
                     unbox_slice(heap, touched);

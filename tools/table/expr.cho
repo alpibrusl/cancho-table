@@ -896,6 +896,37 @@ fn holds_date[&q, &c](plan: &q query.Query, kind: int, op: int, first: int, many
 // and the cell is not an integer, 3 it is one that does not fit 64 bits; for a
 // :dec column 4 the cell is not a decimal, 5 it has more fractional digits than
 // the scale, 6 it is too wide (`cellnum.parse_dec`); for a :float column 7 to 11 (`flt.parse_float`'s statuses less two).
+// Condition `k` against a cell read as its integer (a bare value, `pqread.bare_of`: a column of the condition's own type, an integer or a decimal of its scale, so that
+// the value is what `holds` reads from its text and no cell can be refused): 1 it holds, 0 it does not.
+pub fn holds_value[&q](plan: &q query.Query, k: int, v: int) -> [] int {
+    let kind = query.cond_at(plan, k, 0);
+    let op = query.cond_at(plan, k, 2);
+    let first = query.cond_at(plan, k, 4);
+    var l = 0;
+    while l < query.cond_at(plan, k, 5) {
+        let w = query.lit_at(plan, first + l, 2);
+        var yes = false;
+        if kind == 2 || op == 0 {
+            yes = v == w;
+        } else if op == 1 {
+            yes = v != w;
+        } else if op == 2 {
+            yes = v < w;
+        } else if op == 3 {
+            yes = v <= w;
+        } else if op == 4 {
+            yes = v > w;
+        } else {
+            yes = v >= w;
+        }
+        if yes {
+            return 1;
+        }
+        l = l + 1;
+    }
+    return 0;
+}
+
 pub fn holds[&q, &c](plan: &q query.Query, k: int, cell: &c [byte]) -> [] int {
     let kind = query.cond_at(plan, k, 0);
     let op = query.cond_at(plan, k, 2);
@@ -1080,7 +1111,9 @@ pub fn eval[&h, &q, &c, &d, &e](heap: &!h Heap, plan: &q query.Query, cols: &c [
         let first = cells[3 * column];
         let last = cells[3 * column + 1];
         var verdict = 0;
-        if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
+        if cells[3 * column + 2] == 2 {
+            verdict = holds_value(plan, k, first);
+        } else if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
             borrow mut scr as &!sw in {
                 buffer.clear(sw);
             }
@@ -1154,7 +1187,9 @@ fn eval_program[&h, &q, &c, &d, &e](heap: &!h Heap, plan: &q query.Query, cols: 
         let first = cells[3 * column];
         let last = cells[3 * column + 1];
         var verdict = 0;
-        if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
+        if cells[3 * column + 2] == 2 {
+            verdict = holds_value(plan, k, first);
+        } else if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
             borrow mut scr as &!sw in {
                 buffer.clear(sw);
             }
@@ -1201,6 +1236,8 @@ fn eval_program_columns[&h, &q, &c, &d, &e](heap: &!h Heap, plan: &q query.Query
                 return (v3, k, scr);
             }
             said = v3;
+        } else if cells[3 * column + 2] == 2 {
+            said = holds_value(plan, k, first);
         } else if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {
             borrow mut scr as &!sw in {
                 buffer.clear(sw);
