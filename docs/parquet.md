@@ -69,11 +69,14 @@ join or a computed column, write the columns it needs with `--format csv --out F
 
 - **Memory** does not grow with the rows. A page is at most 256 MiB, the pages and dictionaries of all the columns read 1 GiB together, the text of a batch 64 MiB and of one row 256 MiB; a usual file takes a few MB.
   `--max-state-bytes` bounds the answer, as for CSV, and not these.
+- **An integer of the file's own type is not made text.** In a plan of groups with no `--where`, no `--order-by`, no report and no `distinct`, a column used only as a group key
+  or an aggregate of the type its file gives it (an integer, or a decimal stored as one) is read as the integer (`reader.open_bare`), and the group adds it as it is. Any other column, or the same
+  column in any other plan, is read as text, and the answer is the same bytes.
 - **One core.** `--threads` gives the same bytes and `--explain` says so.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
-Measured on an Apple M-series Mac, 2026-12-13, one core, load 9, a file of 5 million rows and seven columns (94 MB, Snappy), best of three: `--group status --agg count,sum:bytes:int` in 0.33 s and 4.5 MB of memory; the same
-question of the same cells as CSV (412 MB) 0.45 s.
+Measured on an Apple M-series Mac, 2026-12-15, one core, load 4, a file of 20 million rows and seven columns in 20 row groups (329 MB, Snappy, written by PyArrow), best of three:
+`--group status --agg count,sum:bytes:int` in 0.71 s and 6.7 MB of memory (1.00 s when `bytes` was made text); the same question of the same cells as CSV (1.04 GB) 1.19 s.
 
 ## 4. How it is checked
 

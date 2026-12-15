@@ -55,6 +55,18 @@ MUTANTS = [
     ("a group the file types has no statement", "qsql.cho", " && query.gkind_raw_at(tree, j) != query.default_at(tree, ns + nw + j) {", " {"),
     # a sorted row moves every field (jrec.csv_record): the columns the plan does not read must be 0, 0, 0 again
     ("the fields a sorted row moved are kept", "pqread.cho", "                                        if rebuilt {\n", "                                        if false {\n"),
+    # an integer of the file's own type read with no text (docs/parquet.md section 3): the choice (pqread.bare_of), the cells, and agg's reads of them
+    # (not mutants, because each is held twice and the answer is the same without one: a `distinct` makes `fast_ok` false, so no column is
+    # read bare; `reader.open_bare` asks `bare_kind` again; and a plan with a `--where` reads bare only the columns it does not compare,
+    # whose cells `agg.add` reads through `typed_cell`)
+    ("a group key of another type is read bare", "pqread.cho", "                    ok = ok && query.gkind_raw_at(tree, k - base) == kind;", "                    ok = ok;"),
+    ("an aggregate of another type is read bare", "pqread.cho", "                            if function == 4 || query.agg_at(tree, a, 2) != kind {", "                            if function == 4 {"),
+    ("a bare value is one more", "pqread.cho", "                                                cell[c] = vals[row * n + k];", "                                                cell[c] = vals[row * n + k] + 1;"),
+    ("a bare value is the next column's", "pqread.cho", "                                                cell[c] = vals[row * n + k];", "                                                cell[c] = vals[row * n + (k + 1) % n];"),
+    ("a row made a CSV record again loses its bare values", "pqread.cho", "                                                    cell[c + 2] = 2;\n", "                                                    cell[c + 2] = 0;\n"),
+    ("a bare key is one more on the fast path", "agg.cho", "            contents(g.memo)[memo_size() + 7 + j] = first;", "            contents(g.memo)[memo_size() + 7 + j] = first + 1;"),
+    ("a bare aggregate is one more on the fast path", "agg.cho", "                    v = cells[3 * column];\n                    bad = 0;", "                    v = cells[3 * column] + 1;\n                    bad = 0;"),
+    ("a bare cell is read as its text where a group begins", "agg.cho", "    if quoted == 2 {\n        return (first, 0, scr);", "    if quoted == 99 {\n        return (first, 0, scr);"),
 ]
 
 if __name__ == "__main__":

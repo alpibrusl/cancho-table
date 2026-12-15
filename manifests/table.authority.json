@@ -123,6 +123,8 @@
     "bare",
     "bare",
     "bare_as_name",
+    "bare_kind",
+    "bare_kind",
     "bare_tail",
     "base",
     "before",
@@ -146,6 +148,7 @@
     "bytes",
     "bytes_read",
     "c_at",
+    "c_bare",
     "c_bit",
     "c_cap",
     "c_chunk",
@@ -1050,6 +1053,7 @@
     "value_index",
     "value_is_whole",
     "value_of",
+    "value_of",
     "value_of_key",
     "values",
     "what_of",
@@ -1090,5 +1094,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1849
+  "functions": 1856
 }
