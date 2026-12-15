@@ -396,42 +396,6 @@ fn remade[&h, &c, &a, &v, &w, &b](heap: &!h Heap, rec: buffer.Buffer, cell: &!c 
     return made;
 }
 
-// A row of a grouping added to its group: in place where it can be (`engine.group_plain`, `engine.group_fast`), else by `engine.process_groups`.
-fn group_row[&h, &q, &c, &d, &e, &a](heap: &!h Heap, groups: agg.Groups, escr: buffer.Buffer, kept: buffer.Buffer, tree: &q query.Query, cols: &c [int], record: &d [byte], cells: &e [int], number: int, fast_ok: bool, filtering: bool, max_groups: int, max_distinct: int, max_state: int, a: &!a [int]) -> [heap] (agg.Groups, buffer.Buffer, buffer.Buffer) {
-    var g = groups;
-    var es = escr;
-    var kp = kept;
-    var hot = 1;
-    if !fast_ok {
-        // a distinct count is not added in place: `process_groups`
-    } else if !filtering {
-        var got = 1;
-        borrow mut g as &!gw in {
-            got = engine.group_plain(gw, tree, cols, record, cells);
-        }
-        if got >= 16 {
-            kp = engine.group_refused(heap, kp, tree, cols, record, cells, number, got, a);
-            hot = 0;
-        } else {
-            hot = got;
-        }
-    } else {
-        borrow mut g as &!gw in {
-            let (f2, e2, k2) = engine.group_fast(heap, gw, es, kp, tree, cols, record, cells, number, a);
-            hot = f2;
-            es = e2;
-            kp = k2;
-        }
-    }
-    if hot == 1 || hot == 3 {
-        let (g2, e2, k2) = engine.process_groups(heap, g, es, kp, tree, cols, record, cells, number, max_groups, max_distinct, max_state, hot == 3, a);
-        g = g2;
-        es = e2;
-        kp = k2;
-    }
-    return (g, es, kp);
-}
-
 // Grouped by index: the group each new index's first row found or made (`touched` from `since` to `met`), for the rows after it.
 fn index_entries[&h, &o, &e, &a, &b](heap: &!h Heap, groups: agg.Groups, touched: &o [int], entries: &!e [int], at: &a [int], batch: &b [byte], n: int, place: int, since: int, met: int) -> [heap] agg.Groups {
     var g = groups;
@@ -783,10 +747,35 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                                     going = false;
                                 } else if engine.count_row(t, nfields, number, 0) {
                                     borrow cells as &cr in {
-                                        let (g2, e2, k2) = group_row(w.heap, groups, escr, kept, w.tree, contents(w.cols), batch, contents(cr), number, fast_ok, filtering, max_groups, max_distinct, max_state, t);
-                                        groups = g2;
-                                        escr = e2;
-                                        kept = k2;
+                                        // (written out where the row is read: a call a row that is handed the groups costs the read a tenth of its time, one that takes them and gives them back half)
+                                        var hot = 1;
+                                        if !fast_ok {
+                                            // a distinct count is not added in place: `process_groups`
+                                        } else if !filtering {
+                                            var got = 1;
+                                            borrow mut groups as &!gw in {
+                                                got = engine.group_plain(gw, w.tree, contents(w.cols), batch, contents(cr));
+                                            }
+                                            if got >= 16 {
+                                                kept = engine.group_refused(w.heap, kept, w.tree, contents(w.cols), batch, contents(cr), number, got, t);
+                                                hot = 0;
+                                            } else {
+                                                hot = got;
+                                            }
+                                        } else {
+                                            borrow mut groups as &!gw in {
+                                                let (f2, e2, k2) = engine.group_fast(w.heap, gw, escr, kept, w.tree, contents(w.cols), batch, contents(cr), number, t);
+                                                hot = f2;
+                                                escr = e2;
+                                                kept = k2;
+                                            }
+                                        }
+                                        if hot == 1 || hot == 3 {
+                                            let (g2, e2, k2) = engine.process_groups(w.heap, groups, escr, kept, w.tree, contents(w.cols), batch, contents(cr), number, max_groups, max_distinct, max_state, hot == 3, t);
+                                            groups = g2;
+                                            escr = e2;
+                                            kept = k2;
+                                        }
                                     }
                                 }
                             }
@@ -1455,10 +1444,35 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                                             escr = e2;
                                                             kept = k2;
                                                         } else {
-                                                            let (g2, e2, k2) = group_row(heap, groups, escr, kept, tree, contents(kr), record, contents(cr), number, fast_ok, filtering, max_groups, max_distinct, max_state, a);
-                                                            groups = g2;
-                                                            escr = e2;
-                                                            kept = k2;
+                                                            // (written out where the row is read: a call a row that is handed the groups costs the read a tenth of its time, one that takes them and gives them back half)
+                                                            var hot = 1;
+                                                            if !fast_ok {
+                                                                // a distinct count is not added in place: `process_groups`
+                                                            } else if !filtering {
+                                                                var got = 1;
+                                                                borrow mut groups as &!gw in {
+                                                                    got = engine.group_plain(gw, tree, contents(kr), record, contents(cr));
+                                                                }
+                                                                if got >= 16 {
+                                                                    kept = engine.group_refused(heap, kept, tree, contents(kr), record, contents(cr), number, got, a);
+                                                                    hot = 0;
+                                                                } else {
+                                                                    hot = got;
+                                                                }
+                                                            } else {
+                                                                borrow mut groups as &!gw in {
+                                                                    let (f2, e2, k2) = engine.group_fast(heap, gw, escr, kept, tree, contents(kr), record, contents(cr), number, a);
+                                                                    hot = f2;
+                                                                    escr = e2;
+                                                                    kept = k2;
+                                                                }
+                                                            }
+                                                            if hot == 1 || hot == 3 {
+                                                                let (g2, e2, k2) = engine.process_groups(heap, groups, escr, kept, tree, contents(kr), record, contents(cr), number, max_groups, max_distinct, max_state, hot == 3, a);
+                                                                groups = g2;
+                                                                escr = e2;
+                                                                kept = k2;
+                                                            }
                                                         }
                                                     }
                                                 }
