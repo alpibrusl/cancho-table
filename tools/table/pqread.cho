@@ -136,8 +136,9 @@ fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m 
     }
     var k = 0;
     while k < query.name_count(tree) {
-        // (a condition of `--where` may name the key: the rows it drops are dropped by its cells' values, `kept_rows`, before any is counted)
-        if cols[k] == key && k != base && (k < query.count_of(tree, 0) || k >= base) {
+        // (a condition of `--where` may name the key: the rows it drops are dropped by its cells' values, `kept_rows`, before any is counted; a
+        // grouping names no column to select)
+        if cols[k] == key && k > base {
             return 0 - 1;
         }
         k = k + 1;
@@ -280,9 +281,9 @@ fn index_flush[&g, &q, &o, &s, &p, &e](groups: &!g agg.Groups, tree: &q query.Qu
 }
 
 // Which of the columns read, `which`, are asked for bare (`reader.open_bare`), into bare[i]: their cells are then the integers, with
-// no text. Only in a plan of groups that `agg.add_fast` takes (no order of rows, no report, no `distinct`, no `--where` that compares two
-// columns) and only a column whose every mention is a group key, an aggregate, or a comparison or `in` of `--where` (`expr.holds_value`) of
-// the type its file gives it (docs/parquet.md section 3).
+// no text. Only in a plan of groups that `agg.add_fast` takes (no order of rows, no report, no `distinct`) and only a column whose every
+// mention is a group key, an aggregate, or a comparison or `in` of `--where` against a value (`expr.holds_value`) of the type its file gives
+// it (docs/parquet.md section 3): a column compared with another is read as text.
 fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &!b [int]) -> [] int {
     let ng = query.count_of(tree, 2);
     let base = query.count_of(tree, 0) + query.count_of(tree, 1);
@@ -298,7 +299,8 @@ fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.
                 if k >= base && k < base + ng {
                     ok = ok && query.gkind_raw_at(tree, k - base) == kind;
                 } else if k >= w0 && k < base {
-                    // a condition of `--where`, one name each, in their order
+                    // a condition of `--where`, one name each, in their order (the second column of a comparison of two is named after the aggregates,
+                    // and is read as text: it is no aggregate)
                     let cond = k - w0;
                     let ck = query.cond_at(tree, cond, 0);
                     ok = ok && query.cond_at(tree, cond, 3) == k && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;
@@ -527,32 +529,10 @@ fn index_entries[&h, &o, &e, &a, &v, &b](heap: &!h Heap, groups: agg.Groups, tou
     return g;
 }
 
-// Whether every condition of the `--where` is of a column read as its integer (`bare_of`), so that a batch's rows can be kept or dropped
-// by their values alone (`kept_rows`), before they are counted by index.
-fn where_bare[&q, &c, &w, &b](tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int]) -> [] bool {
-    var k = 0;
-    while k < query.count_of(tree, 1) {
-        let column = cols[query.cond_at(tree, k, 3)];
-        var found = false;
-        var i = 0;
-        while i < len(which) {
-            if which[i] == column && bare[i] == 1 {
-                found = true;
-            }
-            i = i + 1;
-        }
-        if !found {
-            return false;
-        }
-        k = k + 1;
-    }
-    return true;
-}
-
 // The rows of a batch the `--where` keeps, 1 each in `keep`, each condition by its column's integer (`expr.holds_value`), along the branch
-// program when the plan has one (`query.flow`). False when a cell of a condition's column is not an integer (a null), or a row is longer than
-// `--max-line-bytes` (`cap`, measured as `fill_row` measures it): the batch is then read row by row, where the row is refused, dropped or not.
-fn kept_rows[&q, &c, &w, &a, &v, &k, &m](tree: &q query.Query, cols: &c [int], which: &w [int], at: &a [int], vals: &v [int], count: int, n: int, keep: &!k [int], cap: int, m: &m meta.Meta, room: bool) -> [] bool {
+// program when the plan has one (`query.flow`). False when a cell of a condition's column is not an integer (a column read as text, or a null): the
+// batch is then read row by row. (A row too long is refused whether or not the `--where` keeps it: `index_scan` measures every row.)
+fn kept_rows[&q, &c, &w, &a, &v, &k](tree: &q query.Query, cols: &c [int], which: &w [int], at: &a [int], vals: &v [int], count: int, n: int, keep: &!k [int]) -> [] bool {
     let nc = query.count_of(tree, 1);
     region r {
         let place = alloc_slice[r](nc + 1, 0);
@@ -571,9 +551,6 @@ fn kept_rows[&q, &c, &w, &a, &v, &k, &m](tree: &q query.Query, cols: &c [int], w
         let flowed = query.flowed(tree);
         var row = 0;
         while row < count {
-            if !room && too_long(at, vals, row, n, which, m, cap, room) {
-                return false;
-            }
             var verdict = 1;
             var c = 0;
             while c >= 0 {
@@ -904,7 +881,7 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                             var have = true;
                             if filtering {
                                 borrow mut keep as &!kw in {
-                                    have = kept_rows(w.tree, contents(w.cols), wanted_columns, at, vals, count, n, contents(kw), cap, m, roomy(batch, n, cap));
+                                    have = kept_rows(w.tree, contents(w.cols), wanted_columns, at, vals, count, n, contents(kw));
                                 }
                             }
                             if have {
@@ -1389,7 +1366,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     }
                     // a plain plan of groups reads its keys and aggregates of the file's own type as integers, with no text
                     var bare = box_slice(heap, n, 0);
-                    if mode == 2 && !ordering && !query.has_between(tree) && fast_ok && !query.reporting(tree) {
+                    if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
                         borrow mut bare as &!bw in {
                             borrow cols as &kr in {
                                 bare_of(tree, contents(kr), m, wanted_columns, contents(bw));
@@ -1400,13 +1377,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     let na = query.agg_count(tree);
                     var aggs = box_slice(heap, na, 0);
                     var place = 0 - 1;
-                    var masked = false;
-                    borrow bare as &br in {
-                        borrow cols as &kr in {
-                            masked = filtering && where_bare(tree, contents(kr), wanted_columns, contents(br));
-                        }
-                    }
-                    if mode == 2 && !ordering && (!filtering || masked) && fast_ok && !query.reporting(tree) {
+                    // (with a `--where`, a batch whose rows cannot be kept or dropped by their values alone is read row by row: `kept_rows`)
+                    if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
                         borrow bare as &br in {
                             borrow mut aggs as &!aw in {
                                 borrow cols as &kr in {
@@ -1588,7 +1560,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                     if filtering {
                                         borrow cols as &kr in {
                                             borrow mut keep as &!kw in {
-                                                have = kept_rows(tree, contents(kr), wanted_columns, at, vals, count, n, contents(kw), cap, m, roomy(batch, n, cap));
+                                                have = kept_rows(tree, contents(kr), wanted_columns, at, vals, count, n, contents(kw));
                                             }
                                         }
                                     }

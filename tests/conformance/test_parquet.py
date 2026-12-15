@@ -458,7 +458,7 @@ class Parquet(unittest.TestCase):
         t = pa.table({"k": pa.array([7] * 600 + [-7] * 600, pa.int32()), "w": pa.array([5] * 1100 + [-2 ** 31 + 1] + [9] * 99, pa.int64()),
                       "v": pa.array([3] * 900 + [-(10 ** 17 - 1)] + [1] * 299, pa.int64()), "d": pa.array([decimal.Decimal(-5 if r == 1150 else 5).scaleb(-4) for r in range(1200)], pa.decimal128(9, 4))})
         self.write("l.parquet", t, row_group_size=500, store_decimal_as_integer=True)
-        for cap in ("8", "9", "10", "12", "14", "16", "20", "22", "24", "26", "28", "30", "33", "36", "40"):
+        for cap in map(str, range(1, 41)):
             for plan, text in ((["--group", "k", "--agg", "count,sum:v"], ["--group", "k:dec(0)", "--agg", "count,sum:v:dec(0)"]),
                                (["--where", "w > 0", "--group", "k", "--agg", "count,sum:v"], ["--where", "w:dec(0) > 0", "--group", "k:dec(0)", "--agg", "count,sum:v:dec(0)"]),
                                (["--where", "w != 0 or v = 1", "--group", "k", "--agg", "count"], ["--where", "w:dec(0) != 0 or v:dec(0) = 1", "--group", "k:dec(0)", "--agg", "count"]),
