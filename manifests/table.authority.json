@@ -443,9 +443,12 @@
     "in_list",
     "in_range",
     "index",
+    "index_kind",
+    "index_kind",
     "index_of",
     "index_of",
     "index_of_short",
+    "index_scan",
     "info_at",
     "info_size",
     "int96",
@@ -1094,5 +1097,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1856
+  "functions": 1865
 }
