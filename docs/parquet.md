@@ -89,8 +89,18 @@ join or a computed column, write the columns it needs with `--format csv --out F
   would have refused, as for a column the plan does not name. It is so on one core and on threads, in any plan but a report.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
-Measured on an Apple M-series Mac, 2026-12-15, one core, load 4, a file of 20 million rows and seven columns in 20 row groups (329 MB, Snappy, written by PyArrow), best of three:
-`--group status --agg count,sum:bytes:int` in 0.71 s and 6.7 MB of memory (1.00 s when `bytes` was made text); the same question of the same cells as CSV (1.04 GB) 1.19 s.
+Measured on an Apple M-series Mac (16 cores), 2026-12-15, load 2.5 to 4, a file of 20 million rows and seven columns in 20 row groups of a million (329 MB, Snappy, written by
+PyArrow), with `--max-rows 30000000` (the default stops a read of this file at 10 million rows), best of five, the most memory of the five:
+
+| plan | 1 thread | 4 | 8 | 12 | the same cells as CSV (1.04 GB), 1 thread |
+|---|---|---|---|---|---|
+| `--group status --agg count,sum:bytes:int` | 1.21 s, 9 MB | 0.33 s, 27 MB | 0.20 s, 38 MB | 0.15 s, 54 MB | 1.29 s |
+| `--group customer --agg count,sum:bytes:int` (a text key) | 0.46 s, 9 MB | 0.13 s, 26 MB | 0.079 s, 44 MB | 0.063 s, 60 MB | 1.53 s |
+| `--where "status = 404"` and the first plan | 1.41 s, 9 MB | 0.39 s, 23 MB | 0.24 s, 37 MB | 0.17 s, 49 MB | 1.15 s |
+| `--where "id < 1000000"` and the first plan (19 row groups passed over) | 0.13 s, 10 MB | 0.13 s | 0.13 s | 0.13 s | |
+| `--where "id = 7"` and the first plan | 0.097 s, 10 MB | 0.097 s | 0.098 s | 0.097 s | |
+
+Read without passing over a row group, as before this was built, the same two `--where` plans take 1.85 s and 1.83 s on one thread.
 
 ## 4. How it is checked
 
