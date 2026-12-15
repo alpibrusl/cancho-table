@@ -297,6 +297,50 @@ class Parquet(unittest.TestCase):
                 r = self.go(*plan, "n.parquet")
                 self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": row, "column": column}))
 
+    def test_a_text_key_grouped_by_its_dictionary_index_answers_what_its_text_answers(self):
+        # a plan of one text group column and aggregates of integers counts a row group's rows by the key's dictionary index and adds
+        # them to their groups once an index (docs/parquet.md section 3): many row groups, batches and dictionary sizes, a dictionary that
+        # is given up for plain pages, keys with a comma or a line feed, and the bounds, held to the CSV of the same cells
+        import decimal
+        rng = random.Random(20261216)
+        rows = 9000
+        words = ["k%d" % i for i in range(300)] + ["a,b", "two\nlines", 'say "x"', ""]
+        def key(r):
+            # few keys in the first row groups and more after, so the counts are made larger as the file is read
+            return rng.choice(words[:5] if r < 2500 else words)
+        arrays = {"c": pa.array([key(r) for r in range(rows)]), "v": pa.array([rng.randrange(-2 ** 40, 2 ** 40) for _ in range(rows)], pa.int64()),
+                  "w": pa.array([rng.randrange(-90, 90) for _ in range(rows)], pa.int16()), "p": pa.array([decimal.Decimal(rng.randrange(-9999, 9999)).scaleb(-2) for _ in range(rows)], pa.decimal128(9, 2))}
+        table = pa.table(arrays)
+        cells = [[table.column(n)[r].as_py() for n in ("c", "v", "w")] + [str(table.column("p")[r].as_py())] for r in range(rows)]
+        self.s.write("f.csv", as_csv(["c", "v", "w", "p"], [[str(x) for x in row] for row in cells]))
+        plans = [["--group", "c", "--agg", "count"], ["--group", "c", "--agg", "count,sum:v,min:v,max:v,mean:w@1,sum:p,max:p,min:w"], ["--group", "c", "--agg", "sum:v", "--sort", "-sum:v", "--top", "4"],
+                 ["--group", "c", "--agg", "count", "--max-groups", "200"], ["--group", "c", "--agg", "count,sum:w", "--max-rows", "6000"], ["--group", "c", "--agg", "count,min:c"],
+                 ["--group", "c", "--agg", "count,sum:v:dec(1)"], ["--group", "c", "--agg", "count,distinct:w"]]
+        typed = {"v": ":int", "w": ":int", "p": ":dec(2)", "c": ""}
+        for how in (dict(compression="snappy", row_group_size=700), dict(compression="none", row_group_size=4000, data_page_size=300, write_batch_size=50),
+                    dict(compression="gzip", row_group_size=3000, dictionary_pagesize_limit=600, write_batch_size=20, data_page_version="2.0"), dict(compression="snappy", use_dictionary=False, row_group_size=2000)):
+            self.write("f.parquet", table, store_decimal_as_integer=True, **how)
+            for plan in plans:
+                want = list(plan)
+                k = plan.index("--agg") + 1
+                want[k] = ",".join(x + typed[x.split(":")[1]] if x.count(":") == 1 and "@" not in x and x.split(":")[0] != "distinct" else x for x in plan[k].split(","))
+                if "mean:w@1" in want[k]:
+                    want[k] = want[k].replace("mean:w@1", "mean:w:int@1")
+                for shape in (["--format", "csv"], ["--format", "jsonl"], []):
+                    with self.subTest(how=how, plan=plan, shape=shape):
+                        a = self.go(*plan, *shape, "f.parquet")
+                        b = run(*self.root, *want, *shape, "f.csv")
+                        self.assertEqual(same(a), same(b), want)
+        # a null in the key or in an aggregate is the refusal it is row by row, at its row
+        t = pa.table({"c": pa.array(["a"] * 1500 + [None] + ["b"] * 10), "v": pa.array(list(range(1511)), pa.int64())})
+        self.write("n.parquet", t, row_group_size=1000)
+        r = self.go("--group", "c", "--agg", "count,sum:v", "n.parquet")
+        self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1501, "column": "c"}))
+        t = pa.table({"c": pa.array(["a", "b"] * 900), "v": pa.array([None if i == 1700 else i for i in range(1800)], pa.int64())})
+        self.write("n.parquet", t, row_group_size=1000)
+        r = self.go("--group", "c", "--agg", "count,sum:v", "n.parquet")
+        self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "v"}))
+
     def test_only_the_columns_of_the_plan_are_read(self):
         table = pa.table({"a": list(range(500)), "b": ["v%d" % i for i in range(500)]})
         self.write("f.parquet", table, compression="none", write_page_checksum=True)

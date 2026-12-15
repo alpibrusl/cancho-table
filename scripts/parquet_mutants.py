@@ -67,6 +67,18 @@ MUTANTS = [
     ("a bare key is one more on the fast path", "agg.cho", "            contents(g.memo)[memo_size() + 7 + j] = first;", "            contents(g.memo)[memo_size() + 7 + j] = first + 1;"),
     ("a bare aggregate is one more on the fast path", "agg.cho", "                    v = cells[3 * column];\n                    bad = 0;", "                    v = cells[3 * column] + 1;\n                    bad = 0;"),
     ("a bare cell is read as its text where a group begins", "agg.cho", "    if quoted == 2 {\n        return (first, 0, scr);", "    if quoted == 99 {\n        return (first, 0, scr);"),
+    # a text key grouped by its dictionary index (pqread.by_index, index_scan, index_add, index_flush; agg.add_more, has_room)
+    ("the rows after an index's first are counted once more", "pqread.cho", "agg.add_more(groups, tree, entries[k], seen[k] - 1,", "agg.add_more(groups, tree, entries[k], seen[k],"),
+    ("the low half of a sum loses a bit", "pqread.cho", "part[q] = part[q] + (v & 0xffffffff);", "part[q] = part[q] + (v & 0xfffffff);"),
+    ("the least of an index is its most", "pqread.cho", "                    if v < part[q + 2] {", "                    if v > part[q + 2] {"),
+    ("the new indexes of a batch are those since the row group began", "pqread.cho", "                                    met_before = met;\n", ""),
+    ("a key with no index is grouped by index", "pqread.cho", "        if k < 0 {\n            return 0 - 1;\n        }\n        if k + 1 > most {", "        if k + 1 > most {"),
+    ("a null aggregate cell is grouped by index", "pqread.cho", "            if aggs[g] >= 0 && at[3 * (row * n + aggs[g]) + 2] != 2 {", "            if false {"),
+    ("a new row group keeps the counts of the last", "pqread.cho", "                            if place >= 0 && going && count > 0 && rr.group != in_group {", "                            if false {"),
+    ("larger arrays forget what was counted", "pqread.cho", "                                    // larger arrays: what the row group counted so far is added first, and its rows are counted again from here\n                                    if a[engine.k_abort()] == 0 {", "                                    // larger arrays: what the row group counted so far is added first, and its rows are counted again from here\n                                    if false {"),
+    ("a row added later is not counted as read", "pqread.cho", "                                    a[engine.k_records()] = a[engine.k_records()] + 1;\n                                } else {", "                                    a[engine.k_records()] = a[engine.k_records()] + 0;\n                                } else {"),
+    ("the high half of a sum is not added", "agg.cho", "vec.get(g.acc, at + 1 + na + k) + part[4 * k + 1]);", "vec.get(g.acc, at + 1 + na + k) + 0);"),
+    ("the most of the rest is their least", "agg.cho", "        } else if function == 3 && part[4 * k + 3] > now {\n            vec.set(g.acc, at + 1 + k, part[4 * k + 3]);", "        } else if function == 3 && part[4 * k + 2] > now {\n            vec.set(g.acc, at + 1 + k, part[4 * k + 2]);"),
 ]
 
 if __name__ == "__main__":

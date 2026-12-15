@@ -72,6 +72,10 @@ join or a computed column, write the columns it needs with `--format csv --out F
 - **An integer of the file's own type is not made text.** In a plan of groups with no `--where`, no `--order-by`, no report and no `distinct`, a column used only as a group key
   or an aggregate of the type its file gives it (an integer, or a decimal stored as one) is read as the integer (`reader.open_bare`), and the group adds it as it is. Any other column, or the same
   column in any other plan, is read as text, and the answer is the same bytes.
+- **A text key is grouped by its dictionary index.** In such a plan with one group column, of text, and aggregates that are counts or integers read so, a row group's rows are counted by the index
+  of their key in the row group's dictionary (`reader.open_bare`, 2), and each index's rows are added to its group at once when the row group ends; the first row of each index makes or finds the group
+  as any row does. A batch with a null or a key a page holds without a dictionary is read row by row. The first row of each index meets any refusal (a row too long, a
+  group past `--max-groups`) where it would row by row, so the answer and every refusal are the same bytes.
 - **One core.** `--threads` gives the same bytes and `--explain` says so.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
