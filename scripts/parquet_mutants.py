@@ -94,6 +94,29 @@ MUTANTS = [
     ("a thread's counts by index are dropped when its arrays grow", "pqread.cho", "                                met = 0;\n                                unbox_slice(w.heap, seen);", "                                unbox_slice(w.heap, seen);"),
     ("a thread with a null is taken as it is", "pqread.cho", "                                if shape > 1 {\n                                    t[engine.k_abort()] = shape;", "                                if shape > 99 {\n                                    t[engine.k_abort()] = shape;"),
     ("--explain says a grouping is read on one core", "explain.cho", "pqread.is_it(args, parsed) && mode != 2 {", "pqread.is_it(args, parsed) {"),
+    # a row group passed over by its statistics (`passed_over`): each passes over one that a row could be read from, or one whose read would refuse
+    ("an `or` or a `not` passes over", "pqread.cho", "query.count_of(tree, 1) == 0 || query.flowed(tree) || ", "query.count_of(tree, 1) == 0 || "),
+    ("a float condition passes over", "pqread.cho", "        if ty != 0 && (ty == 21 || ty != default_kind", "        if ty != 0 && (ty != default_kind"),
+    ("a type not the file's passes over", "pqread.cho", " || ty != default_kind(m, cols[query.cond_at(tree, k, 3)])) {", ") {"),
+    ("= passes over at the least", "pqread.cho", "        return w < lo || w > hi;", "        return w <= lo || w > hi;"),
+    ("!= passes over when one end is it", "pqread.cho", "        return lo == w && hi == w;", "        return lo == w || hi == w;"),
+    ("< passes over one too many", "pqread.cho", "        return lo >= w;", "        return lo >= w - 1;"),
+    ("<= passes over one too many", "pqread.cho", "        return lo > w;", "        return lo >= w;"),
+    ("> passes over one too many", "pqread.cho", "        return hi <= w;", "        return hi <= w + 1;"),
+    (">= passes over one too many", "pqread.cho", "    return hi < w;\n}", "    return hi <= w;\n}"),
+    ("in passes over at the least", "pqread.cho", "            if w >= lo && w <= hi {", "            if w > lo && w <= hi {"),
+    ("a timestamp's unit is not its plan's", "pqread.cho", "        let per = 1000000 / meta.of(m, c, 7);", "        let per = 1;"),
+    ("a null is passed over", "pqread.cho", "                if meta.chunk(m, g, c, 7) != 0 {", "                if false {"),
+    ("text of no known length is passed over", "pqread.cho", "                    if l < 0 {\n                        some = false;", "                    if false {\n                        some = false;"),
+    ("a row longer than --max-line-bytes is passed over", "pqread.cho", "            if some && size <= cap {", "            if some {"),
+    ("a row group past --max-rows is passed over", "pqread.cho", "            while before + rows <= most && !some", "            while !some"),
+    ("the rows passed over before the first run are not counted", "pqread.cho", "                                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, 0, r0);", "                                a[engine.k_records()] = a[engine.k_records()];"),
+    ("the rows passed over between runs are not counted", "pqread.cho", "                                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, run_end, a2);", "                                a[engine.k_records()] = a[engine.k_records()];"),
+    ("the run after a row group passed over is not read", "pqread.cho", "                                if a2 < meta.group_count(m) {\n                                    reader.drop(heap, rd);", "                                if false {\n                                    reader.drop(heap, rd);"),
+    ("a thread counts no row passed over before its first run", "pqread.cho", "                t[engine.k_records()] = t[engine.k_records()] + rows_of(m, from_g, r0);", "                t[engine.k_records()] = t[engine.k_records()];"),
+    ("a thread reads no run after a row group passed over", "pqread.cho", "                        if a2 < to_g {", "                        if false {"),
+    # (not mutated: `meta.chunk(m, g, c, 4) != 1`, a least and most not written: a writer that writes none writes no nulls either, and a null not known passes over nothing)
+    # (a mutant that passes over fewer row groups is not one: the answer is the same, only slower; the damaged page of the test shows that one is passed over)
 ]
 
 if __name__ == "__main__":

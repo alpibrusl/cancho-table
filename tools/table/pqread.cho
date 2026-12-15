@@ -449,6 +449,144 @@ fn index_entries[&h, &o, &e, &a, &b](heap: &!h Heap, groups: agg.Groups, touched
     return g;
 }
 
+// Row groups passed over by their statistics (docs/parquet.md section 3). A plan's `--where` may pass over a row group when it is a conjunction (no branch program)
+// whose every condition is one no cell of its column can refuse: of text, or of the type the file gives the column, an integer, a decimal, a date or a timestamp (not a
+// float, whose `nan` is refused). A plan that compares two columns has a branch program (`query.has_columns`), so it is not one.
+fn stats_plan[&q, &c, &m](tree: &q query.Query, cols: &c [int], m: &m meta.Meta) -> [] bool {
+    if query.count_of(tree, 1) == 0 || query.flowed(tree) || query.reporting(tree) {
+        return false;
+    }
+    var k = 0;
+    while k < query.count_of(tree, 1) {
+        let ty = query.cond_at(tree, k, 1);
+        if ty != 0 && (ty == 21 || ty != default_kind(m, cols[query.cond_at(tree, k, 3)])) {
+            return false;
+        }
+        k = k + 1;
+    }
+    return true;
+}
+
+// Whether no row of row group `g` can hold condition `k`: the least and the most value of its column there (`meta.wide()`, as the plan's integers: a timestamp in
+// microseconds) say so.
+fn never[&q, &c, &m](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, g: int, k: int) -> [] bool {
+    let kind = query.cond_at(tree, k, 0);
+    let ty = query.cond_at(tree, k, 1);
+    if ty == 0 || ty == 21 || kind == 1 || kind > 2 {
+        return false;
+    }
+    let c = cols[query.cond_at(tree, k, 3)];
+    if meta.chunk(m, g, c, 4) != 1 {
+        return false;
+    }
+    var lo = meta.chunk(m, g, c, 5);
+    var hi = meta.chunk(m, g, c, 6);
+    if ty == 23 || ty == 24 {
+        let per = 1000000 / meta.of(m, c, 7);
+        lo = lo * per;
+        hi = hi * per;
+    }
+    let op = query.cond_at(tree, k, 2);
+    let first = query.cond_at(tree, k, 4);
+    if kind == 2 {
+        var l = 0;
+        while l < query.cond_at(tree, k, 5) {
+            let w = query.lit_at(tree, first + l, 2);
+            if w >= lo && w <= hi {
+                return false;
+            }
+            l = l + 1;
+        }
+        return true;
+    }
+    let w = query.lit_at(tree, first, 2);
+    if op == 0 {
+        return w < lo || w > hi;
+    }
+    if op == 1 {
+        return lo == w && hi == w;
+    }
+    if op == 2 {
+        return lo >= w;
+    }
+    if op == 3 {
+        return lo > w;
+    }
+    if op == 4 {
+        return hi <= w;
+    }
+    return hi < w;
+}
+
+// The row groups the read passes over, 1 each (and one more 0): those no row of which a condition can hold (`never`), where passing over changes nothing the read
+// would say of its rows: no column the plan reads has a null there, no row can be longer than `--max-line-bytes` (`cap`: a value of text or bytes as long as
+// `reader.longest` says at most, any other's text at most 64 bytes: a decimal of 38 digits, a timestamp with its offset), and its rows do not take the read past `--max-rows` (`most`). A row group passed over is not read: its rows
+// are counted, as the rows a `--where` drops are.
+fn passed_over[&h, &f, &m, &q, &c, &w](heap: &!h Heap, file: &!f File, m: &m meta.Meta, tree: &q query.Query, cols: &c [int], which: &w [int], cap: int, most: int) -> [heap, file_read] Box[[int]] {
+    let ng = meta.group_count(m);
+    var mask = box_slice(heap, ng + 1, 0);
+    var before = 0;
+    borrow mut mask as &!mw in {
+        var g = 0;
+        while g < ng {
+            let rows = meta.rows(m, g);
+            var some = false;
+            var k = 0;
+            while before + rows <= most && !some && k < query.count_of(tree, 1) {
+                some = never(tree, cols, m, g, k);
+                k = k + 1;
+            }
+            var size = 0;
+            var i = 0;
+            while some && i < len(which) {
+                let c = which[i];
+                if meta.chunk(m, g, c, 7) != 0 {
+                    some = false;
+                } else if meta.of(m, c, 2) == 6 {
+                    let l = reader.longest(heap, file, m, g, c);
+                    if l < 0 {
+                        some = false;
+                    }
+                    size = size + l;
+                } else {
+                    size = size + 64;
+                }
+                i = i + 1;
+            }
+            if some && size <= cap {
+                contents(mw)[g] = 1;
+            }
+            before = before + rows;
+            g = g + 1;
+        }
+    }
+    return mask;
+}
+
+// The next run of row groups to read from `at` on, before `to`: its first (`to` when there is none) and the one after its last.
+fn run_of[&k](mask: &k [int], at: int, to: int) -> [] (int, int) {
+    var a = at;
+    while a < to && mask[a] == 1 {
+        a = a + 1;
+    }
+    var b = a;
+    while b < to && mask[b] == 0 {
+        b = b + 1;
+    }
+    return (a, b);
+}
+
+// The rows of row groups `from` to `to` - 1.
+fn rows_of[&m](m: &m meta.Meta, from: int, to: int) -> [] int {
+    var n = 0;
+    var g = from;
+    while g < to {
+        n = n + meta.rows(m, g);
+        g = g + 1;
+    }
+    return n;
+}
+
 // Threads (`--threads N`, docs/parquet.md section 3): a grouping is read by up to N threads, each a run of row groups of its own with a `File` of its own, a copy of the
 // plan and groups of its own (`pwork`); the parent adds their groups in the file's order (`agg.merge`, as par.cho does for a CSV file). The answer of a grouping does not
 // depend on the order of its rows (agg.cho: the output order is the values', a sum is a pair added in any order), so it is the sequential answer whenever every thread
@@ -469,6 +607,7 @@ res struct PJob {
     aggs: Box[[int]],
     par: Box[[int]],
     out: Box[[byte]],
+    skip: Box[[int]],
 }
 
 fn ints_of[&h, &s](heap: &!h Heap, from: &s [int]) -> [heap] Box[[int]] {
@@ -527,7 +666,11 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                 // the rows before its first are counted, so that a row's number and `--max-rows` are the sequential read's
                 t[engine.k_records()] = base;
                 var going = true;
-                var rd = reader.open_bare_groups(w.heap, m, contents(w.which)[0..n], contents(w.bare)[0..n], from_g, to_g);
+                // the runs of its row groups that are not passed over (`passed_over`), and the rows of those that are counted
+                let (r0, r1) = run_of(contents(w.skip), from_g, to_g);
+                t[engine.k_records()] = t[engine.k_records()] + rows_of(m, from_g, r0);
+                var run_end = r1;
+                var rd = reader.open_bare_groups(w.heap, m, contents(w.which)[0..n], contents(w.bare)[0..n], r0, r1);
                 while going {
                     let (rd2, count, why) = reader.next(w.heap, w.file, m, rd);
                     rd = rd2;
@@ -535,7 +678,15 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                         t[engine.k_abort()] = abort_of(why);
                         going = false;
                     } else if count == 0 {
-                        going = false;
+                        let (a2, b2) = run_of(contents(w.skip), run_end, to_g);
+                        t[engine.k_records()] = t[engine.k_records()] + rows_of(m, run_end, a2);
+                        run_end = b2;
+                        if a2 < to_g {
+                            reader.drop(w.heap, rd);
+                            rd = reader.open_bare_groups(w.heap, m, contents(w.which)[0..n], contents(w.bare)[0..n], a2, b2);
+                        } else {
+                            going = false;
+                        }
                     }
                     borrow rd as &rr in {
                         let batch = buffer.bytes(rr.text);
@@ -706,7 +857,7 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
 
 // One level of the threads: make job `k`, start its thread, make the rest, join it, and copy its answer into its slot. `plan[2k]` is its first row group, `plan[2k + 1]`
 // the rows before it, and `plan[2n]` the file's row groups. Answers 1 when a thread's file could not be opened (the parent then reads the file itself).
-fn pfan[&p, &f, &x, &y, &z, &t, &c, &w, &b, &g, &r, &l, &u](parent: &!p Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &t query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], par: &r [int], plan: &l [int], slots: &!u [byte], k: int, n: int, slot_bytes: int) -> [heap, conc, file_read, fs_read(""), dir_read] int {
+fn pfan[&p, &f, &x, &y, &z, &t, &c, &w, &b, &g, &r, &l, &u, &s](parent: &!p Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &t query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], par: &r [int], plan: &l [int], slots: &!u [byte], skip: &s [int], k: int, n: int, slot_bytes: int) -> [heap, conc, file_read, fs_read(""), dir_read] int {
     if k >= n {
         return 0;
     }
@@ -716,7 +867,7 @@ fn pfan[&p, &f, &x, &y, &z, &t, &c, &w, &b, &g, &r, &l, &u](parent: &!p Heap, fs
         }
         Opened::Ok(file) => {
             let forked = fork_heap(parent);
-            var job = PJob { heap: forked, file: file, tree: query.duplicate(parent, tree), cols: ints_of(parent, cols), which: ints_of(parent, which), bare: ints_of(parent, bare), aggs: ints_of(parent, aggs), par: ints_of(parent, par), out: box_slice(parent, slot_bytes, byte_of(0)) };
+            var job = PJob { heap: forked, file: file, tree: query.duplicate(parent, tree), cols: ints_of(parent, cols), which: ints_of(parent, which), bare: ints_of(parent, bare), aggs: ints_of(parent, aggs), par: ints_of(parent, par), out: box_slice(parent, slot_bytes, byte_of(0)), skip: ints_of(parent, skip) };
             borrow mut job as &!kj in {
                 contents(kj.par)[11] = plan[2 * k];
                 contents(kj.par)[12] = plan[2 * k + 2];
@@ -726,10 +877,11 @@ fn pfan[&p, &f, &x, &y, &z, &t, &c, &w, &b, &g, &r, &l, &u](parent: &!p Heap, fs
             borrow mut job as &!kj in {
                 let body = pwork;
                 let thread = spawn(kj, body);
-                rest = pfan(parent, fs, root, rel, full, tree, cols, which, bare, aggs, par, plan, slots, k + 1, n, slot_bytes);
+                rest = pfan(parent, fs, root, rel, full, tree, cols, which, bare, aggs, par, plan, slots, skip, k + 1, n, slot_bytes);
                 join(thread);
             }
-            let PJob { heap, file, tree, cols, which, bare, aggs, par, out } = job;
+            let PJob { heap, file, tree, cols, which, bare, aggs, par, out, skip } = job;
+            unbox_slice(parent, skip);
             file_close(file);
             release(heap);
             query.drop(parent, tree);
@@ -751,7 +903,7 @@ fn pfan[&p, &f, &x, &y, &z, &t, &c, &w, &b, &g, &r, &l, &u](parent: &!p Heap, fs
 // The groups of a grouping read by `threads` threads (at most one a row group, and 64), each a run of row groups as near the same number of them as can be, added in the
 // file's order: true, the groups and the rows read; or false when any thread's answer is not to be taken or the merge could answer otherwise than the sequential read.
 // A thread's groups are given room for 8 MiB (and the exact float accumulators of 512 groups more, as par.cho gives a range): a thread with more is not taken.
-fn threaded[&h, &f, &x, &y, &z, &m, &q, &c, &w, &b, &g, &r](heap: &!h Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], m: &m meta.Meta, tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], par: &r [int], threads: int, max_groups: int, max_distinct: int, max_state: int) -> [heap, conc, file_read, fs_read(""), dir_read] (bool, agg.Groups, int) {
+fn threaded[&h, &f, &x, &y, &z, &m, &q, &c, &w, &b, &g, &r, &s](heap: &!h Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], m: &m meta.Meta, tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], par: &r [int], skip: &s [int], threads: int, max_groups: int, max_distinct: int, max_state: int) -> [heap, conc, file_read, fs_read(""), dir_read] (bool, agg.Groups, int) {
     let ng = meta.group_count(m);
     var n = threads;
     if n > ng {
@@ -784,7 +936,7 @@ fn threaded[&h, &f, &x, &y, &z, &m, &q, &c, &w, &b, &g, &r](heap: &!h Heap, fs: 
     var failed = 0;
     borrow plan as &pr in {
         borrow mut slots as &!sw in {
-            failed = pfan(heap, fs, root, rel, full, tree, cols, which, bare, aggs, par, contents(pr), contents(sw), 0, n, slot_bytes);
+            failed = pfan(heap, fs, root, rel, full, tree, cols, which, bare, aggs, par, contents(pr), contents(sw), skip, 0, n, slot_bytes);
         }
     }
     var groups = agg.start(heap, tree);
@@ -1038,6 +1190,28 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             }
                         }
                     }
+                    // the row groups passed over by their statistics (`passed_over`), or none
+                    var skip = box_slice(heap, meta.group_count(m) + 1, 0);
+                    var skipping = false;
+                    var planned = false;
+                    borrow cols as &kr in {
+                        planned = going && mode != 0 && stats_plan(tree, contents(kr), m);
+                    }
+                    if planned {
+                        unbox_slice(heap, skip);
+                        borrow cols as &kr in {
+                            skip = passed_over(heap, file, m, tree, contents(kr), wanted_columns, cap, most);
+                        }
+                        borrow skip as &sk in {
+                            var g = 0;
+                            while g < meta.group_count(m) {
+                                if contents(sk)[g] == 1 {
+                                    skipping = true;
+                                }
+                                g = g + 1;
+                            }
+                        }
+                    }
                     // a grouping on threads (`threaded`): its groups, and nothing more is read; or not taken, and the file is read here
                     if going && threads > 1 && mode == 2 && size >= min_bytes {
                         var par = box_slice(heap, 16, 0);
@@ -1068,10 +1242,12 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             borrow bare as &br in {
                                 borrow aggs as &ag in {
                                     borrow cols as &kr in {
-                                        let (ok, g2, r2) = threaded(heap, fs, root, rel, full, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(pr), threads, max_groups, max_distinct, max_state);
-                                        taken = ok;
-                                        made = g2;
-                                        rows_read = r2;
+                                        borrow skip as &sk in {
+                                            let (ok, g2, r2) = threaded(heap, fs, root, rel, full, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(pr), contents(sk), threads, max_groups, max_distinct, max_state);
+                                            taken = ok;
+                                            made = g2;
+                                            rows_read = r2;
+                                        }
                                     }
                                 }
                             }
@@ -1097,10 +1273,20 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     var in_group = 0 - 1;
                     var rd = reader.open(heap, m, wanted_columns);
                     reader.drop(heap, rd);
+                    var run_end = meta.group_count(m);
                     borrow bare as &br in {
                         rd = reader.open_bare(heap, m, wanted_columns, contents(br));
+                        if skipping {
+                            // the first run of row groups not passed over, and the rows of those before it counted
+                            reader.drop(heap, rd);
+                            borrow skip as &sk in {
+                                let (r0, r1) = run_of(contents(sk), 0, meta.group_count(m));
+                                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, 0, r0);
+                                run_end = r1;
+                                rd = reader.open_bare_groups(heap, m, wanted_columns, contents(br), r0, r1);
+                            }
+                        }
                     }
-                    unbox_slice(heap, bare);
                     while going {
                         let (rd2, count, why) = reader.next(heap, file, m, rd);
                         rd = rd2;
@@ -1112,6 +1298,21 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                 a[engine.k_err_col()] = reader.fault_column(rr);
                             }
                             going = false;
+                        } else if count == 0 && run_end < meta.group_count(m) {
+                            // the next run of row groups not passed over, after the rows of those that are counted
+                            borrow skip as &sk in {
+                                let (a2, b2) = run_of(contents(sk), run_end, meta.group_count(m));
+                                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, run_end, a2);
+                                run_end = b2;
+                                if a2 < meta.group_count(m) {
+                                    reader.drop(heap, rd);
+                                    borrow bare as &br in {
+                                        rd = reader.open_bare_groups(heap, m, wanted_columns, contents(br), a2, b2);
+                                    }
+                                } else {
+                                    going = false;
+                                }
+                            }
                         } else if count == 0 {
                             going = false;
                         }
@@ -1300,6 +1501,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     unbox_slice(heap, seen);
                     unbox_slice(heap, part);
                     unbox_slice(heap, touched);
+                    unbox_slice(heap, bare);
+                    unbox_slice(heap, skip);
                 }
             }
         }

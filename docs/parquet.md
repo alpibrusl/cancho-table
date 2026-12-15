@@ -81,6 +81,12 @@ join or a computed column, write the columns it needs with `--format csv --out F
   grouping's answer does not depend on the order of its rows. A thread that meets a refusal or `--max-rows`, groups that need more than 8 MiB to be handed back, or a merge that
   could answer otherwise sends the read back to one core, from the first row: the answer and every refusal are one core's bytes. Anything else is read on one core, and `--explain`
   says which.
+- **A row group no row of which can hold the `--where` is not read.** A writer writes each column's least and most value in a row group; when the `--where` is conditions joined by
+  `and` (no `or`, no `not`, no two columns compared), each of text or of the type the file gives its column (not `:float`), a row group is passed over when one condition is an integer,
+  decimal, date or timestamp comparison or `in` that no value between that least and most holds. It is passed over only when reading it could change nothing else: no column the plan
+  reads has a null there, no row there can be longer than `--max-line-bytes` (a value of text at most as long as its dictionary page says, any other at most 64 bytes), and its rows do
+  not take the read past `--max-rows`. Its rows are counted as rows the `--where` dropped, so the answer and every refusal are the same bytes, except what a page of a row group not read
+  would have refused, as for a column the plan does not name. It is so on one core and on threads, in any plan but a report.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
 Measured on an Apple M-series Mac, 2026-12-15, one core, load 4, a file of 20 million rows and seven columns in 20 row groups (329 MB, Snappy, written by PyArrow), best of three:
