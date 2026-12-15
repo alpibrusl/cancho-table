@@ -82,20 +82,3 @@ without a type given the file's type (`typed`), on files of small and large page
 empty file whose text is a column of nulls, a sort that reads one column of many (a trap before 2026-12-15), a name the header has twice, nulls, columns and files that are not read, damaged files (never a trap), and the flags it does
 not go with. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
 cancho-parquet.
-
-## 5. Against DuckDB and Polars
-
-Three questions of one Parquet file, 20,000,000 rows in 20 row groups and seven columns (`id`, `status` and `bytes` int64, `customer` and `note` text, `x` a double, `day` a date; 329 MB,
-Snappy, written by PyArrow 24). Wall time, best of three, and the peak resident memory of the last run; every answer the same bytes in all five. Apple M4 Max (16 cores), macOS 26.2, 2026-12-15,
-load average 9.6 falling to 4.4 from other work on the machine; DuckDB 1.5.6, Polars 2.2.0.
-
-| question | `table`, 1 core | DuckDB, 1 thread | DuckDB, 16 | Polars, 1 thread | Polars, 16 |
-|---|---:|---:|---:|---:|---:|
-| count by `status` (2 keys) | 0.61 s, 2 MB | 0.10 s, 24 MB | 0.02 s, 27 MB | 0.18 s, 85 MB | 0.11 s, 228 MB |
-| sum of `bytes` by `status` | 1.05 s, 7 MB | 0.15 s, 35 MB | 0.03 s, 59 MB | 0.22 s, 164 MB | 0.11 s, 457 MB |
-| the 3 commonest of 1,000 customers | 0.80 s, 2 MB | 0.08 s, 27 MB | 0.02 s, 47 MB | 0.23 s, 105 MB | 0.11 s, 253 MB |
-
-DuckDB is 6 to 10 times as fast as `table` on one thread and 30 to 40 times on sixteen; Polars 3 to 5 times on one. `table` reads every cell as text before its type, groups row by row and
-reads a Parquet file on one core; it holds 2 to 7 MB where the others hold 24 to 457 MB, and its authority has no network, which `manifests/table.authority.json` states and the compiler checks.
-The commands: `table --input-format parquet --max-rows 1000000000 --group status --agg count` (then `--agg sum:bytes`, and `--group customer --agg count --sort -count --top 3`), each with
-`--format csv`; DuckDB `set threads=N; select status, count(*) from 'f.parquet' group by 1 order by 1` and the like; Polars `scan_parquet(...).group_by(...)` with `POLARS_MAX_THREADS=N`.

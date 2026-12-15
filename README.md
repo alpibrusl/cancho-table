@@ -486,7 +486,6 @@ $ table --where "bytes:int > 100" --select id orders.csv
 | answer | one JSON document, schema `table.v2`; refusals with a rule and a repair | a SQL result | text | no SQL beyond the small `--query` |
 | numbers | `:int`, `:dec(S)`, `:float` are explicit; a cell with more digits than the scale is refused | not compared here | not compared here | you must declare the types |
 | speed, 1,000,000-row CSV, 1 core | 0.046 s to filter, 0.057 s to count by a key (below) | 0.170 s and 0.132 s | 0.293 s and 0.181 s | **group-by with many distinct keys: 1.77 and 1.86 times DuckDB's unsorted time** (Linux, 6 threads) |
-| Parquet, 20,000,000 rows, 1 core | 0.61 s to count by a key, 2 MB of memory | 0.10 s, 24 MB; 0.02 s on 16 threads | not compared here | **DuckDB is 6 to 10 times as fast on one thread**; Polars 3 to 5 ([docs/parquet.md](docs/parquet.md) section 5) |
 | same answer on any number of cores | `--threads N` gives the one-core answer, refusals included | not claimed here | one core | |
 | authority | no network, no clock, one file written only with `--out`, derived by the compiler | not measured here | not measured here | |
 
@@ -525,8 +524,6 @@ Apple-silicon Mac, 16 cores. Best of five runs, output thrown away, every answer
 * **Quoted fields with newlines.** On a 114 MB file of 1 to 10 KB fields with newlines inside, `--threads` now helps: 0.183 s on one thread and 0.051, 0.032 and 0.024 s on 4, 8 and 16 (Mac, load average 3.8 to 6.1, minimum of 5); 0.174 s, 0.069 s and 0.060 s on 1, 3 and 6 threads on Linux. A file whose quoted lines are themselves valid records of the same width gets no speed-up. The 1 GB group-by gains little: 0.88 of the old time at 4 threads and 0.84 at 16 on the Mac, and no gain is established on Linux ([table](https://alpibrusl.github.io/cancho-table/benchmarks.html#speculation)).
 * **Memory.** A refused threaded grouping peaks higher in resident memory than before: 325 to 471 MB at one byte short of the limit and 181 to 360 MB with `--max-state-bytes` at 2,000,000 (million-key count, Mac, 16 threads). `--max-state-bytes` counts accounted bytes, not resident memory, and no multiple of it is claimed as a bound on resident memory.
 * **Instructions.** Cells that do not group retire 0.8 to 0.9 percent more instructions at 4 threads on the Mac (+14 million of 1,629 million); the two-decimal float filter retires 0.3 percent more on Linux.
-
-**Parquet.** On a 20,000,000-row Parquet file `table` answers on one core in 0.61 to 1.05 s and 2 to 7 MB; DuckDB takes 0.08 to 0.15 s on one thread and 24 to 59 MB, Polars 0.18 to 0.23 s and 85 to 164 MB. Every cell is read as text before its type, and a Parquet file is read on one core ([docs/parquet.md](docs/parquet.md) section 5, with its conditions).
 
 All the tables, the harder cases and how to rerun them: [docs/benchmarks.html](https://alpibrusl.github.io/cancho-table/benchmarks.html).
 
