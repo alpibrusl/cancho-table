@@ -538,6 +538,27 @@ class Parquet(unittest.TestCase):
                             self.assertEqual(same(self.go(*plan, "--max-line-bytes", str(cap), "f.parquet")), same(run(*self.root, *written(plan), "f.csv")))
                         else:
                             self.assertEqual((r.status, r.first_rule(), r.error()["detail"].get("line")), (8, "limit.record-too-large", first))
+        # a typed condition on text whose cell is not of its type is the refusal it is row by row, at its row, after many of its indexes are known
+        t = pa.table({"k": pa.array([1, 2] * 900, pa.int32()), "n": pa.array([str(i % 40) for i in range(1799)] + ["oops"])})
+        self.write("n.parquet", t, row_group_size=1000)
+        for where in ("n:int > 10", "k = 1 or n:int < 5"):
+            r = self.go("--where", where, "--group", "k", "--agg", "count", "n.parquet")
+            with self.subTest(where=where):
+                self.assertEqual((r.status, r.first_rule(), r.error()["detail"]["row"]), (8, "value.not-integer", 1800))
+        # a row group whose dictionary has more words than are remembered (`memo_size`), and two conditions: each is decided by its own text
+        q = ["q%05d" % ((i * 7919) % 20000) for i in range(20000)]
+        t = pa.table({"k": pa.array([i % 3 for i in range(20000)], pa.int32()), "q": pa.array(q), "r": pa.array(list(reversed(q)))})
+        self.write("q.parquet", t, row_group_size=20000, dictionary_pagesize_limit=10 ** 7)
+        self.s.write("q.csv", as_csv(["k", "q", "r"], [[str(i % 3), q[i], q[19999 - i]] for i in range(20000)]))
+        for where in ("q >= q19990 or r < q00004", "q = q16390 or r = q16390", "q > q16383 and r > q16383"):
+            with self.subTest(where=where):
+                self.assertEqual(same(self.go("--where", where, "--group", "k", "--agg", "count", "--format", "csv", "q.parquet")),
+                                 same(run(*self.root, "--where", where, "--group", "k:int", "--agg", "count", "--format", "csv", "q.csv")))
+        # a column compared with another, and read with its indexes for a condition of its own: the batch is read row by row
+        for where in ("q = q00001 or q < (r)", "q < (r) and q != q00002"):
+            with self.subTest(where=where):
+                self.assertEqual(same(self.go("--where", where, "--group", "k", "--agg", "count", "--format", "csv", "q.parquet")),
+                                 same(run(*self.root, "--where", where, "--group", "k:int", "--agg", "count", "--format", "csv", "q.csv")))
         # a null in a column of text of the `--where` is the refusal it is row by row, at its row
         for where in ("c = a", "c != a", "k = 5 or c contains a"):
             t = pa.table({"k": pa.array([1, 2] * 900, pa.int32()), "c": pa.array([None if i == 1700 else "ab"[i % 2] for i in range(1800)])})
