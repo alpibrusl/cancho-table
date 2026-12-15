@@ -21,10 +21,10 @@ MUTANTS = [
     ("a cell with a line feed in it is written bare", "pqread.cho", " || index_of_byte(text, byte_of(10)) >= 0 {", " {"),
     ("every column is read", "pqread.cho", "        which[c] = 0;\n        c = c + 1;", "        which[c] = 1;\n        c = c + 1;"),
     ("the columns of a selection are not asked for", "pqread.cho", "            which[sel[k]] = 1;", "            which[sel[0]] = 1;"),
-    ("a row is as long as it likes", "pqread.cho", "if shape < 70 && size > cap {", "if shape < 70 && size > cap + 1 {"),
+    ("a row is as long as it likes", "pqread.cho", "if shape < 70 && size > cap {\n                                            shape = 7;", "if shape < 70 && size > cap + 1 {\n                                            shape = 7;"),
     ("a column that is not read is found when its page is", "pqread.cho", "                        let why = reader.readable(m, wanted_columns[i]);", "                        let why = 0;"),
     ("the shape has no bound", "pqread.cho", "            if a[engine.k_records()] > most {", "            if false {"),
-    ("the first row of a batch is every row's", "pqread.cho", "let first = 3 * row * n;", "let first = 0;"),
+    ("the first row of a batch is every row's", "pqread.cho", "    let first = 3 * row * n;\n    var shape = 0;", "    let first = 0;\n    var shape = 0;"),
     ("a held row is not split again", "pqread.cho", "(sorting || shape == 1) {", "(shape == 1) {"),
     ("the footer is not counted", "pqread.cho", "    return 8 + n;", "    return n;"),
     ("a damaged footer is an empty table", "pqread.cho", "        if broken != 0 {", "        if broken == 99 {"),
@@ -32,7 +32,7 @@ MUTANTS = [
     ("the refusal does not name the column", "finish.cho", "    if c.err_col >= 0 {\n        w = fail.detail_text(heap, w, \"column\"", "    if c.err_col >= 999 {\n        w = fail.detail_text(heap, w, \"column\""),
     ("standard input is taken", "jflags.cho", "    if stdin {\n        e = flags.problem(heap, e, \"args.conflict\", \"a Parquet file", "    if false {\n        e = flags.problem(heap, e, \"args.conflict\", \"a Parquet file"),
     ("--fields is ignored", "jflags.cho", "if has_fields || has_nodes || has_discover || has_lines || has_paths {\n            e = flags.problem(heap, e, \"args.conflict\", \"a Parquet", "if has_nodes || has_discover || has_lines || has_paths {\n            e = flags.problem(heap, e, \"args.conflict\", \"a Parquet"),
-    ("--explain does not say it is read on one core", "explain.cho", "        } else if as_json && pqread.is_it(args, parsed) {\n            why =", "        } else if false {\n            why ="),
+    ("--explain does not say it is read on one core", "explain.cho", "        } else if as_json && pqread.is_it(args, parsed) && mode != 2 {\n            why =", "        } else if false {\n            why ="),
     # a column named with no type takes the file's (docs/parquet.md section 1)
     ("the file's types are not read", "table.cho", "    if inp.jsonl && pqread.is_it(args, parsed) {\n        // a Parquet file says", "    if false {\n        // a Parquet file says"),
     ("--where takes no type from the file", "expr.cho", "    if written == 0 && kind != 1 {", "    if false {"),
@@ -61,9 +61,9 @@ MUTANTS = [
     # whose cells `agg.add` reads through `typed_cell`)
     ("a group key of another type is read bare", "pqread.cho", "                    ok = ok && query.gkind_raw_at(tree, k - base) == kind;", "                    ok = ok;"),
     ("an aggregate of another type is read bare", "pqread.cho", "                            if function == 4 || query.agg_at(tree, a, 2) != kind {", "                            if function == 4 {"),
-    ("a bare value is one more", "pqread.cho", "                                                cell[c] = vals[row * n + k];", "                                                cell[c] = vals[row * n + k] + 1;"),
-    ("a bare value is the next column's", "pqread.cho", "                                                cell[c] = vals[row * n + k];", "                                                cell[c] = vals[row * n + (k + 1) % n];"),
-    ("a row made a CSV record again loses its bare values", "pqread.cho", "                                                    cell[c + 2] = 2;\n", "                                                    cell[c + 2] = 0;\n"),
+    ("a bare value is one more", "pqread.cho", "            cell[c] = vals[row * n + k];", "            cell[c] = vals[row * n + k] + 1;"),
+    ("a bare value is the next column's", "pqread.cho", "            cell[c] = vals[row * n + k];", "            cell[c] = vals[row * n + (k + 1) % n];"),
+    ("a row made a CSV record again loses its bare values", "pqread.cho", "            cell[c + 2] = 2;\n        }\n        q = q + 1;", "            cell[c + 2] = 0;\n        }\n        q = q + 1;"),
     ("a bare key is one more on the fast path", "agg.cho", "            contents(g.memo)[memo_size() + 7 + j] = first;", "            contents(g.memo)[memo_size() + 7 + j] = first + 1;"),
     ("a bare aggregate is one more on the fast path", "agg.cho", "                    v = cells[3 * column];\n                    bad = 0;", "                    v = cells[3 * column] + 1;\n                    bad = 0;"),
     ("a bare cell is read as its text where a group begins", "agg.cho", "    if quoted == 2 {\n        return (first, 0, scr);", "    if quoted == 99 {\n        return (first, 0, scr);"),
@@ -79,6 +79,21 @@ MUTANTS = [
     ("a row added later is not counted as read", "pqread.cho", "                                    a[engine.k_records()] = a[engine.k_records()] + 1;\n                                } else {", "                                    a[engine.k_records()] = a[engine.k_records()] + 0;\n                                } else {"),
     ("the high half of a sum is not added", "agg.cho", "vec.get(g.acc, at + 1 + na + k) + part[4 * k + 1]);", "vec.get(g.acc, at + 1 + na + k) + 0);"),
     ("the most of the rest is their least", "agg.cho", "        } else if function == 3 && part[4 * k + 3] > now {\n            vec.set(g.acc, at + 1 + k, part[4 * k + 3]);", "        } else if function == 3 && part[4 * k + 2] > now {\n            vec.set(g.acc, at + 1 + k, part[4 * k + 2]);"),
+    # a grouping on threads (pqread.threaded, pfan, pwork): each is noticed by test_a_grouping_on_threads_answers_what_one_core_answers. (Not mutants, because the
+    # answer is the same without them: the size of the file against --parallel-min-bytes; a thread asked to add in place, `engine.fast_ok`, which only makes it faster;
+    # and `--order-by` and `--report`, which are refused with a grouping, args.conflict.)
+    ("a thread counts its rows from none", "pqread.cho", "                t[engine.k_records()] = base;", "                t[engine.k_records()] = 0;"),
+    ("a merge that could answer otherwise is taken", "pqread.cho", "                if refused != 0 {\n                    ok = false;", "                if false {\n                    ok = false;"),
+    ("a thread that met a refusal is taken", "pqread.cho", "if t[engine.k_abort()] == 0 && t[engine.k_stop()] == 0 && ", "if t[engine.k_stop()] == 0 && "),
+    ("a thread past --max-rows is taken", "pqread.cho", " && t[engine.k_capped()] == 0 && t[engine.k_more()]", " && t[engine.k_more()]"),
+    ("a thread whose groups did not fit is taken", "pqread.cho", "            if made < 0 {\n                clean = 0;", "            if false {\n                clean = 0;"),
+    ("the first row group is read by none", "pqread.cho", "            let first = ng * k / n;", "            let first = ng * k / n + 1;"),
+    ("the last row group is not read", "pqread.cho", "        p[2 * n] = ng;", "        p[2 * n] = ng - 1;"),
+    ("a thread is not told of the --where", "pqread.cho", "                            if filtering {\n                                p[15] = 1;", "                            if false {\n                                p[15] = 1;"),
+    ("a thread's counts by index are not added when its row group ends", "pqread.cho", "                            met = 0;\n                            in_group = rr.group;", "                            in_group = rr.group;"),
+    ("a thread's counts by index are dropped when its arrays grow", "pqread.cho", "                                met = 0;\n                                unbox_slice(w.heap, seen);", "                                unbox_slice(w.heap, seen);"),
+    ("a thread with a null is taken as it is", "pqread.cho", "                                if shape > 1 {\n                                    t[engine.k_abort()] = shape;", "                                if shape > 99 {\n                                    t[engine.k_abort()] = shape;"),
+    ("--explain says a grouping is read on one core", "explain.cho", "pqread.is_it(args, parsed) && mode != 2 {", "pqread.is_it(args, parsed) {"),
 ]
 
 if __name__ == "__main__":

@@ -451,8 +451,8 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
             why = "the --compute stage runs on one core";
         } else if query.syn_of(tree) != 0 || query.nam_of(tree) >= 0 {
             why = "--decimal, --thousands and --na are read on one core";
-        } else if as_json && pqread.is_it(args, parsed) {
-            why = "a Parquet file is read on one core";
+        } else if as_json && pqread.is_it(args, parsed) && mode != 2 {
+            why = "a Parquet file is read on one core, except a grouping";
         } else if mode == 0 {
             why = "the shape is counted on one core";
         } else if ordering && !reporting && !psortable {

@@ -341,6 +341,56 @@ class Parquet(unittest.TestCase):
         r = self.go("--group", "c", "--agg", "count,sum:v", "n.parquet")
         self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "v"}))
 
+    def test_a_grouping_on_threads_answers_what_one_core_answers(self):
+        # `--threads N` reads a grouping's row groups on up to N threads and adds their groups in the file's order (docs/parquet.md section 3); a thread that meets a
+        # refusal, a bound or a note, or a merge that could answer otherwise, and the file is read on one core: so every answer and every refusal is one core's
+        import decimal
+        rng = random.Random(20261217)
+        rows = 9000
+        words = ["k%d" % i for i in range(300)] + ["a,b", "two\nlines", 'say "x"', ""]
+        table = pa.table({"c": pa.array([rng.choice(words[:5] if r < 2500 else words) for r in range(rows)]), "v": pa.array([rng.randrange(-2 ** 40, 2 ** 40) for _ in range(rows)], pa.int64()),
+                          "w": pa.array([rng.randrange(-90, 90) for _ in range(rows)], pa.int16()), "p": pa.array([decimal.Decimal(rng.randrange(-9999, 9999)).scaleb(-2) for _ in range(rows)], pa.decimal128(9, 2)),
+                          "f": pa.array([rng.randrange(-8, 8) / 3 for _ in range(rows)]), "t": pa.array([rng.choice(TEXTS) for _ in range(rows)]),
+                          # 180 keys, 50 rows each: a run of row groups holds few of them, the whole file all
+                          "g": pa.array(["g%d" % (r // 50) for r in range(rows)]), "z": pa.array([None if r == 7000 else r for r in range(rows)], pa.int64())})
+        plans = [["--group", "c", "--agg", "count"], ["--group", "c", "--agg", "count,sum:v,min:v,max:v,mean:w@1,sum:p,max:p,min:w"], ["--group", "w", "--agg", "count,sum:v,max:p"],
+                 ["--group", "c,w", "--agg", "count"], ["--group", "c", "--agg", "count,distinct:w"], ["--group", "w", "--agg", "sum:f,mean:f@3"], ["--group", "c", "--agg", "count", "--where", "v > 0"],
+                 ["--group", "t", "--agg", "count,sum:w"], ["--agg", "count,sum:v,min:p"], ["--group", "c", "--agg", "sum:v", "--sort", "-sum:v", "--top", "4"],
+                 ["--group", "g", "--agg", "count", "--max-groups", "100"], ["--group", "c", "--agg", "count,sum:w", "--max-rows", "6000"], ["--group", "t", "--agg", "count", "--max-line-bytes", "120"],
+                 ["--group", "g", "--agg", "count", "--max-state-bytes", "600"], ["--group", "c", "--agg", "count", "--max-groups", "200"], ["--group", "c", "--agg", "sum:z"],
+                 ["--group", "c", "--agg", "sum:z", "--absent", "empty", "--where", "z:int >= 0"], ["--group", "c", "--agg", "count,sum:w", "--out", "o.csv"], ["--report", "types"],
+                 ["--report", "types", "--select", "c,w", "--absent", "empty"]]
+        for how in (dict(compression="snappy", row_group_size=700), dict(compression="gzip", row_group_size=3000, dictionary_pagesize_limit=600, write_batch_size=20, data_page_version="2.0"),
+                    dict(compression="snappy", use_dictionary=False, row_group_size=900), dict(compression="none", row_group_size=rows)):
+            self.write("f.parquet", table, store_decimal_as_integer=True, **how)
+            def answer(*args):
+                # (with --out, what is written too: the file is made again each time)
+                out = self.s.dir / "o.csv"
+                if out.exists():
+                    out.unlink()
+                r = self.go(*args, "f.parquet")
+                return same(r), out.read_bytes() if out.exists() else None
+            for plan in plans:
+                for shape in (["--format", "csv"], ["--format", "jsonl"], []):
+                    one = answer(*plan, *shape)
+                    for threads in ("2", "3", "64"):
+                        with self.subTest(how=how, plan=plan, shape=shape, threads=threads):
+                            self.assertEqual(answer("--threads", threads, "--parallel-min-bytes", "0", *plan, *shape), one)
+        self.assertEqual(self.go("--group", "g", "--agg", "count", "--max-groups", "100", "f.parquet").first_rule(), "limit.too-many-groups")
+        # a thread whose groups do not fit its room (8 MiB) is not taken, and the file is read on one core
+        keys = ["%040d" % (r * 7919 % 300007) for r in range(300000)]
+        self.write("k.parquet", pa.table({"k": keys, "v": pa.array(range(300000), pa.int64())}), row_group_size=50000)
+        for plan in (["--group", "k", "--agg", "count,sum:v", "--max-groups", "1000000", "--top", "3"], ["--group", "k", "--agg", "count", "--max-groups", "1000000", "--sort", "-k", "--top", "2"]):
+            self.assertEqual(same(self.go("--threads", "2", "--parallel-min-bytes", "0", *plan, "k.parquet")), same(self.go(*plan, "k.parquet")))
+        # a file of no rows, and a file under --parallel-min-bytes
+        self.write("e.parquet", table.slice(0, 0))
+        for plan in (["--group", "c", "--agg", "count,sum:v"], ["--agg", "count"]):
+            for extra in (["--parallel-min-bytes", "0"], []):
+                self.assertEqual(same(self.go("--threads", "4", *extra, *plan, "e.parquet")), same(self.go(*plan, "e.parquet")))
+        # what --explain says is what the read does
+        work = self.go("--explain", "--threads", "4", "--parallel-min-bytes", "0", "--group", "c", "--agg", "count", "f.parquet").data()["explain"]["work"]
+        self.assertEqual(work["threads"], {"requested": 4, "effective": 4, "reason": None})
+
     def test_only_the_columns_of_the_plan_are_read(self):
         table = pa.table({"a": list(range(500)), "b": ["v%d" % i for i in range(500)]})
         self.write("f.parquet", table, compression="none", write_page_checksum=True)
@@ -387,7 +437,7 @@ class Parquet(unittest.TestCase):
         src = self.go("--explain", "--select", "b", "--threads", "4", "f.parquet").data()["explain"]
         self.assertEqual(src["source"], {"kind": "file", "path": "f.parquet", "reader": "file", "block_bytes": 65536, "format": "parquet", "delimiter": None, "absent": "refuse", "size": size, "header_read": True,
                                          "columns": 2, "bytes_read": foot + 8})
-        self.assertEqual(src["work"]["threads"], {"requested": 4, "effective": 1, "reason": "a Parquet file is read on one core"})
+        self.assertEqual(src["work"]["threads"], {"requested": 4, "effective": 1, "reason": "a Parquet file is read on one core, except a grouping"})
         self.assertIn("parse.parquet-null", src["refusals"]["possible"])
         self.assertEqual(self.go("--explain", "--select", "nope", "f.parquet").first_rule(), "select.unknown-column")
 

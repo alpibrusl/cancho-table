@@ -76,7 +76,11 @@ join or a computed column, write the columns it needs with `--format csv --out F
   of their key in the row group's dictionary (`reader.open_bare`, 2), and each index's rows are added to its group at once when the row group ends; the first row of each index makes or finds the group
   as any row does. A batch with a null or a key a page holds without a dictionary is read row by row. The first row of each index meets any refusal (a row too long, a
   group past `--max-groups`) where it would row by row, so the answer and every refusal are the same bytes.
-- **One core.** `--threads` gives the same bytes and `--explain` says so.
+- **A grouping on threads.** With `--threads N`, a grouping (`--group` or `--agg`) of a file of at least `--parallel-min-bytes` is read by up to N threads, one a row group at most: each
+  reads a run of row groups with a file of its own, as the one-core read reads them, and the parent adds their groups in the file's order (`agg.merge`, as for a CSV file). A
+  grouping's answer does not depend on the order of its rows. A thread that meets a refusal or `--max-rows`, groups that need more than 8 MiB to be handed back, or a merge that
+  could answer otherwise sends the read back to one core, from the first row: the answer and every refusal are one core's bytes. Anything else is read on one core, and `--explain`
+  says which.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
 Measured on an Apple M-series Mac, 2026-12-15, one core, load 4, a file of 20 million rows and seven columns in 20 row groups (329 MB, Snappy, written by PyArrow), best of three:
@@ -85,7 +89,9 @@ Measured on an Apple M-series Mac, 2026-12-15, one core, load 4, a file of 20 mi
 ## 4. How it is checked
 
 `tests/conformance/test_parquet.py`: PyArrow writes a table, Python writes its cells as CSV, and 49 plans in five output shapes have to give the same answer over both, the CSV's with each column named
-without a type given the file's type (`typed`), on files of small and large pages. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
+without a type given the file's type (`typed`), on files of small and large pages. Integers read without their text and keys grouped by their dictionary index are held to the CSV
+in the same way, on files of many row groups, small pages and a dictionary given up for plain pages; a grouping on 2, 3 and 64 threads is held to one core, refusals and bounds
+among its plans. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
 empty file whose text is a column of nulls, a sort that reads one column of many (a trap before 2026-12-15), a name the header has twice, nulls, columns and files that are not read, damaged files (never a trap), and the flags it does
 not go with. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
 cancho-parquet.
