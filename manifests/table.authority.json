@@ -240,7 +240,10 @@
     "declines",
     "decode",
     "decode",
+    "default_at",
+    "default_kind",
     "default_literal",
+    "default_of",
     "default_of",
     "delimiter_of",
     "delimiter_of",
@@ -1085,5 +1088,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1836
+  "functions": 1847
 }

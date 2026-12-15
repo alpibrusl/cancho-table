@@ -1357,6 +1357,17 @@ pub fn parse_aggs[&h, &s](heap: &!h Heap, tree: query.Query, given: &s [byte]) -
                     function = 1;
                     is_mean = true;
                 }
+                if kind == 0 {
+                    // a column with no type of its own takes the one its file says it has (docs/parquet.md section 1)
+                    let named = item[colon + 1..len(item)];
+                    var place = query.position_of(named);
+                    if escaped_hash == 1 {
+                        place = -1;
+                    }
+                    borrow q as &qr in {
+                        kind = query.default_of(qr, named, place);
+                    }
+                }
                 var kind_final = kind;
                 var mean_final = 0;
                 if function == 0 {

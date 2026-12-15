@@ -209,6 +209,8 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
     var out_kept = buffer.empty(heap, 1);
     var picked = 0;
     var going = true;
+    // whether the last row was made a CSV record, which moves every field of `cells`
+    var rebuilt = false;
     var c = finish.Counts { columns: 0, records: 0, ragged: 0, first_row: 0, first_line: 0, first_found: 0, capped: false, abort: 0, abort_line: 0, long_length: 0, emitted: 0, more: false, next: 0, bad_name: 0, err_col: 0, err_fn: 0, err_row: 0, err_line: 0, err_cond: 0, err_digits: 0, groups: 0, skipped: -1, skipped_join: -1 };
     // The header is the footer's.
     buffer.drop(heap, names);
@@ -358,6 +360,15 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                     borrow mut cells as &!cw in {
                                         let cell = contents(cw);
                                         let first = 3 * row * n;
+                                        if rebuilt {
+                                            // `jrec.csv_record` left every field where it is in `rec`, and a column the plan does not read must be 0, 0, 0 again: it is not in this batch
+                                            var z = 0;
+                                            while z < 3 * nfields {
+                                                cell[z] = 0;
+                                                z = z + 1;
+                                            }
+                                            rebuilt = false;
+                                        }
                                         var size = 0;
                                         var k = 0;
                                         while k < n {
@@ -387,6 +398,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                             // (a held row is split again by the CSV reader when it is written: jrec.csv_record)
                                             rec = jrec.csv_record(heap, rec, batch, cell, nfields, delim);
                                             shape = 1;
+                                            rebuilt = true;
                                         }
                                     }
                                     if shape > 1 {
@@ -542,4 +554,66 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
     vec.drop(heap, lends);
     buffer.drop(heap, out_kept);
     return (c, head, out_rows, names, hends, e);
+}
+
+// The type a mention with no type of its own takes from column `c` of the file (docs/parquet.md section 1), as `query.conds` writes one: a signed integer, or an unsigned one of
+// fewer than 64 bits, is `:int`; a decimal of scale 0 to 18 `:dec(S)`; a float or a double `:float`; a date `:date`; a timestamp `:timestamp` when the file says it is UTC and
+// `:datetime` when it does not, to the microsecond (one in nanoseconds has nine digits after the second, which `:timestamp` refuses, so it stays text). The rest is text: 0, and so is a
+// column of nulls alone, which an empty file of PyArrow's writes for its text.
+pub fn default_kind[&m](m: &m meta.Meta, c: int) -> [] int {
+    if meta.of(m, c, 5) == 1 {
+        return 0;
+    }
+    let kind = meta.of(m, c, 6);
+    if kind != meta.stamp() && meta.of(m, c, 8) == 1 {
+        // a column of nulls alone (the logical type Null): its physical type says nothing of what it holds
+        return 0;
+    }
+    if kind == meta.signed() {
+        return 1;
+    }
+    if kind == meta.unsigned() && meta.of(m, c, 7) < 64 {
+        return 1;
+    }
+    if kind == meta.decimal() && meta.of(m, c, 7) >= 0 && meta.of(m, c, 7) <= 18 {
+        return 2 + meta.of(m, c, 7);
+    }
+    if kind == meta.floating() {
+        return 21;
+    }
+    if kind == meta.date() {
+        return 22;
+    }
+    if kind == meta.stamp() && meta.of(m, c, 7) <= 1000000 {
+        if meta.of(m, c, 8) == 1 {
+            return 23;
+        }
+        return 24;
+    }
+    return 0;
+}
+
+// The file's columns for `query.with_defaults`: their names one after another, where each ends, and the type of each (`default_kind`). All three are empty when the footer
+// is not read: the read that follows meets the same fault and says what it is.
+pub fn types[&h, &f](heap: &!h Heap, file: &!f File) -> [heap, file_read] (buffer.Buffer, vec.Vec[int], vec.Vec[int]) {
+    let (m, why) = reader.footer(heap, file);
+    var names = buffer.empty(heap, 1);
+    var ends = vec.empty(heap, 1, 0);
+    var kinds = vec.empty(heap, 1, 0);
+    if why == 0 {
+        borrow m as &mr in {
+            let (n1, e1) = header(heap, mr);
+            buffer.drop(heap, names);
+            vec.drop(heap, ends);
+            names = n1;
+            ends = e1;
+            var c = 0;
+            while c < meta.count(mr) {
+                kinds = vec.push(heap, kinds, default_kind(mr, c));
+                c = c + 1;
+            }
+        }
+    }
+    meta.drop(heap, m);
+    return (names, ends, kinds);
 }

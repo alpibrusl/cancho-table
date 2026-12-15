@@ -429,7 +429,8 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
     let na = query.agg_count(tree);
     var j = 0;
     while j < ng {
-        if query.gkind_raw_at(tree, j) != 0 {
+        // (a type the file gives its column needs no spelling: the query takes it again, docs/parquet.md section 1)
+        if query.gkind_raw_at(tree, j) != 0 && query.gkind_raw_at(tree, j) != query.default_at(tree, ns + nw + j) {
             return (out, extra, 6);
         }
         j = j + 1;
@@ -480,7 +481,7 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
     }
     // where
     if len(query.where_text(tree)) > 0 {
-        let (plan, tr, node, whole) = orparse.read_tree(heap, query.where_text(tree));
+        let (plan, tr, node, whole) = orparse.read_tree(heap, query.copy_defaults(heap, query.empty(heap), tree), query.where_text(tree));
         var ok = false;
         var between = false;
         var clause = buffer.append(heap, buffer.empty(heap, 64), " where ");

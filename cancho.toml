@@ -60,22 +60,22 @@ path = ".cancho-vcs/toolbox.text"
 
 [dependencies.parquet]
 git = "https://github.com/alpibrusl/cancho-parquet"
-rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+rev = "7a21010f78910e10d3c6455683845f7225f97cb8"
 path = ".cancho-vcs/parquet.reader"
 
 [dependencies.column]
 git = "https://github.com/alpibrusl/cancho-parquet"
-rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+rev = "7a21010f78910e10d3c6455683845f7225f97cb8"
 path = ".cancho-vcs/parquet.column"
 
 [dependencies.fault]
 git = "https://github.com/alpibrusl/cancho-parquet"
-rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+rev = "7a21010f78910e10d3c6455683845f7225f97cb8"
 path = ".cancho-vcs/parquet.fault"
 
 [dependencies.meta]
 git = "https://github.com/alpibrusl/cancho-parquet"
-rev = "0247b7ff1cc931a296baa88688fc5d5ae7f2b0f6"
+rev = "7a21010f78910e10d3c6455683845f7225f97cb8"
 path = ".cancho-vcs/parquet.meta"
 
 [[bin]]

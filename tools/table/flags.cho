@@ -171,6 +171,10 @@ pub fn add_names[&h, &g](heap: &!h Heap, tree: query.Query, errs: fail.Errors, g
     }
     var q = tree;
     if listed {
+        var first = 0;
+        borrow q as &qr in {
+            first = query.name_count(qr);
+        }
         borrow toks as &tr in {
             borrow ends as &er in {
                 borrow kinds as &kr in {
@@ -186,6 +190,12 @@ pub fn add_names[&h, &g](heap: &!h Heap, tree: query.Query, errs: fail.Errors, g
                 borrow typed as &yr in {
                     if i < vec.size(yr) {
                         t = vec.get(yr, i);
+                    }
+                }
+                if t == 0 {
+                    // a column with no type of its own takes the one its file says it has (docs/parquet.md section 1)
+                    borrow q as &qr in {
+                        t = query.default_at(qr, first + i);
                     }
                 }
                 q = query.add_gkind(heap, q, t);
@@ -323,6 +333,12 @@ pub fn add_order_keys[&h, &g](heap: &!h Heap, tree: query.Query, errs: fail.Erro
             var f = 0;
             borrow flags as &fr in {
                 f = vec.get(fr, k);
+            }
+            if f / 2 == 0 {
+                // a key with no type of its own takes the one its file says its column has (docs/parquet.md section 1)
+                borrow q as &qr in {
+                    f = f + 2 * query.default_at(qr, first + k);
+                }
             }
             q = query.add_order(heap, q, first + k, f);
             k = k + 1;

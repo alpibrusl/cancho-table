@@ -352,8 +352,9 @@ pub fn parse[&h, &s](heap: &!h Heap, q0: query.Query, src: &s [byte]) -> [heap] 
 
 // The expression read into a plan of its own, for a reader that renders it: the plan (its conditions numbered as in the leaves of the tree), the tree, its root, and whether the text is whole and has no mix of
 // `and` with `or` (docs/query.md section 16: the SQL of a plan).
-pub fn read_tree[&h, &s](heap: &!h Heap, src: &s [byte]) -> [heap] (query.Query, vec.Vec[int], int, bool) {
-    let (p, t2, after, leaves, node, w, a, flowed) = level(heap, query.empty(heap), vec.empty(heap, 64, 0), src, 0, 0, 0, false, false);
+// `start` is the plan it is read into: an empty one, or one with the types of a file (`query.copy_defaults`), which its columns take as the run's do.
+pub fn read_tree[&h, &s](heap: &!h Heap, start: query.Query, src: &s [byte]) -> [heap] (query.Query, vec.Vec[int], int, bool) {
+    let (p, t2, after, leaves, node, w, a, flowed) = level(heap, start, vec.empty(heap, 64, 0), src, 0, 0, 0, false, false);
     var whole = w == 0 && expr.skip_space(src, after) >= len(src);
     return (p, t2, node, whole);
 }
