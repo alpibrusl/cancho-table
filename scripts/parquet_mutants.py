@@ -94,6 +94,18 @@ MUTANTS = [
     ("a thread's counts by index are dropped when its arrays grow", "pqread.cho", "                                met = 0;\n                                unbox_slice(w.heap, seen);", "                                unbox_slice(w.heap, seen);"),
     ("a thread with a null is taken as it is", "pqread.cho", "                                if shape > 1 {\n                                    t[engine.k_abort()] = shape;", "                                if shape > 99 {\n                                    t[engine.k_abort()] = shape;"),
     ("--explain says a grouping is read on one core", "explain.cho", "pqread.is_it(args, parsed) && mode != 2 {", "pqread.is_it(args, parsed) {"),
+    # an integer key grouped by its value less its row group's least (`key_range`, `index_scan`): each is noticed by the integer key's test
+    ("a key not read as its integer is grouped by its value", "pqread.cho", " || !text && bare[place] != 1 {", " {"),
+    ("an integer key is read as a dictionary's index", "pqread.cho", "                        if place >= 0 && query.gkind_raw_at(tree, 0) == 0 {\n                            borrow mut bare as &!bw in {", "                        if place >= 0 {\n                            borrow mut bare as &!bw in {"),
+    ("an integer key is taken for a text key", "pqread.cho", "                    let ints = place >= 0 && query.gkind_raw_at(tree, 0) != 0;", "                    let ints = false;"),
+    ("a thread takes an integer key for a text key", "pqread.cho", "    let ints = place >= 0 && contents(w.bare)[place] == 1;", "    let ints = false;"),
+    ("a null key is grouped by its value", "pqread.cho", "            if at[3 * (row * n + place) + 2] != 2 || k < lo || k > lo + (span - 1) {", "            if k < lo || k > lo + (span - 1) {"),
+    ("a key is not shifted by its row group's least", "pqread.cho", "        if span >= 0 {\n            k = k - lo;\n        }", "        if false {\n            k = k - lo;\n        }"),
+    ("an integer key's group is looked up as text", "pqread.cho", "        if span >= 0 {\n            let (g2, entry) = agg.entry_of_int", "        if false {\n            let (g2, entry) = agg.entry_of_int"),
+    ("the span is subtracted before it is compared", "pqread.cho", "    if hi < lo || lo <= 9223372036854775807 - 65536 && hi > lo + 65535 {", "    if hi < lo || hi - lo > 65535 {"),
+    ("the end of a bare cell less its value is taken", "agg.cho", "            let first = cells[3 * column];\n            if cells[3 * column + 2] == 2 {", "            let first = cells[3 * column];\n            let n0 = cells[3 * column + 1] - first;\n            if cells[3 * column + 2] == 2 {"),
+    # (not mutated: whether the least and most were written, and the bound of 65,536: an index is checked against them row by row, so they bound the time and
+    # memory of the read and not its answer)
     # a row group passed over by its statistics (`passed_over`): each passes over one that a row could be read from, or one whose read would refuse
     ("an `or` or a `not` passes over", "pqread.cho", "query.count_of(tree, 1) == 0 || query.flowed(tree) || ", "query.count_of(tree, 1) == 0 || "),
     ("a float condition passes over", "pqread.cho", "        if ty != 0 && (ty == 21 || ty != default_kind", "        if ty != 0 && (ty != default_kind"),

@@ -342,6 +342,70 @@ class Parquet(unittest.TestCase):
         r = self.go("--group", "c", "--agg", "count,sum:v", "n.parquet")
         self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "v"}))
 
+    def test_an_integer_key_grouped_by_its_value_in_its_row_group_answers_what_its_text_answers(self):
+        # a plan of one integer group column read as its integer counts a row group's rows by the key's value less the row group's least, when
+        # its writer wrote a least and a most fewer than 65,536 apart, and adds them to their groups once a value (docs/parquet.md section 3):
+        # widths, signs, a decimal key, row groups whose span is too wide or has no statistics, nulls, the bounds and threads, held to the CSV of
+        # the same cells with the key typed
+        import decimal
+        rng = random.Random(20261219)
+        rows = 9000
+        def few(r):
+            return rng.randrange(-3, 4) if r < 2500 else rng.randrange(-300, 300)
+        arrays = {"k8": pa.array([few(r) // 3 for r in range(rows)], pa.int8()), "k32": pa.array([few(r) * 7 + 1000 for r in range(rows)], pa.int32()),
+                  "u16": pa.array([few(r) + 300 for r in range(rows)], pa.uint16()),
+                  # a span past 65,536 in the row groups after the first few: those are read row by row
+                  "k64": pa.array([few(r) * (1 if r < 4000 else 10 ** 9) for r in range(rows)], pa.int64()),
+                  "d": pa.array([decimal.Decimal(few(r)).scaleb(-2) for r in range(rows)], pa.decimal128(9, 2)),
+                  "v": pa.array([rng.randrange(-2 ** 40, 2 ** 40) for _ in range(rows)], pa.int64()), "w": pa.array([rng.randrange(-90, 90) for _ in range(rows)], pa.int16())}
+        table = pa.table(arrays)
+        names = list(arrays)
+        cells = [[str(table.column(n)[r].as_py()) for n in names] for r in range(rows)]
+        self.s.write("f.csv", as_csv(names, cells))
+        typed = {"k8": ":int", "k32": ":int", "u16": ":int", "k64": ":int", "d": ":dec(2)", "v": ":int", "w": ":int"}
+        plans = []
+        for key in ("k8", "k32", "u16", "k64", "d"):
+            plans += [["--group", key, "--agg", "count"], ["--group", key, "--agg", "count,sum:v,min:v,max:v,mean:w@1,min:w"]]
+        plans += [["--group", "k32", "--agg", "sum:v", "--sort", "-sum:v", "--top", "4"], ["--group", "k64", "--agg", "count", "--max-groups", "200"],
+                  ["--group", "k32", "--agg", "count,sum:w", "--max-rows", "6000"], ["--group", "k32", "--agg", "count", "--max-state-bytes", "900"],
+                  ["--group", "u16", "--agg", "count,sum:w", "--threads", "3", "--parallel-min-bytes", "0"], ["--group", "k8", "--agg", "count,distinct:w"],
+                  # a key typed other than its file's is read as text, and grouped row by row
+                  ["--group", "k32:dec(1)", "--agg", "count,sum:v"], ["--group", "k32:dec(1)", "--agg", "count,sum:v", "--threads", "3", "--parallel-min-bytes", "0"]]
+        def written(plan):
+            want = list(plan)
+            g = plan.index("--group") + 1
+            want[g] = plan[g] if ":" in plan[g] else plan[g] + typed[plan[g]]
+            k = plan.index("--agg") + 1
+            want[k] = ",".join(x + typed[x.split(":")[1]] if x.count(":") == 1 and "@" not in x and x.split(":")[0] != "distinct" else x for x in plan[k].split(","))
+            want[k] = want[k].replace("mean:w@1", "mean:w:int@1")
+            return want
+        for how in (dict(compression="snappy", row_group_size=700), dict(compression="none", row_group_size=4000, data_page_size=300, write_batch_size=50),
+                    dict(compression="gzip", row_group_size=3000, write_batch_size=20, data_page_version="2.0"), dict(compression="snappy", row_group_size=2000, write_statistics=False)):
+            self.write("f.parquet", table, store_decimal_as_integer=True, **how)
+            for plan in plans:
+                want = written(plan)
+                for shape in (["--format", "csv"], ["--format", "jsonl"], []):
+                    with self.subTest(how=how, plan=plan, shape=shape):
+                        self.assertEqual(same(self.go(*plan, *shape, "f.parquet")), same(run(*self.root, *want, *shape, "f.csv")), want)
+        # a null in the key or in an aggregate is the refusal it is row by row, at its row
+        t = pa.table({"k": pa.array([1] * 1500 + [None] + [2] * 10, pa.int32()), "v": pa.array(list(range(1511)), pa.int64())})
+        self.write("n.parquet", t, row_group_size=1000)
+        r = self.go("--group", "k", "--agg", "count,sum:v", "n.parquet")
+        self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1501, "column": "k"}))
+        t = pa.table({"k": pa.array([1, 2] * 900, pa.int32()), "v": pa.array([None if i == 1700 else i for i in range(1800)], pa.int64())})
+        self.write("n.parquet", t, row_group_size=1000)
+        r = self.go("--group", "k", "--agg", "count,sum:v", "n.parquet")
+        self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "v"}))
+        # the least and the most of a 64-bit key, whose span is past any integer: read row by row
+        t = pa.table({"k": pa.array([-2 ** 63, 2 ** 63 - 1, 0] * 500, pa.int64())})
+        self.write("e.parquet", t, row_group_size=700)
+        self.assertEqual(self.go("--group", "k", "--agg", "count", "--format", "csv", "e.parquet").stdout, b"k,count\n-9223372036854775808,500\n0,500\n9223372036854775807,500\n")
+        # and keys a few apart at each end, grouped by their value
+        t = pa.table({"k": pa.array([2 ** 63 - 1, 2 ** 63 - 5, -2 ** 63, -2 ** 63 + 3] * 300, pa.int64())})
+        self.write("e.parquet", t.sort_by("k"), row_group_size=500)
+        self.assertEqual(self.go("--group", "k", "--agg", "count", "--format", "csv", "e.parquet").stdout,
+                         b"k,count\n-9223372036854775808,300\n-9223372036854775805,300\n9223372036854775803,300\n9223372036854775807,300\n")
+
     def test_a_grouping_on_threads_answers_what_one_core_answers(self):
         # `--threads N` reads a grouping's row groups on up to N threads and adds their groups in the file's order (docs/parquet.md section 3); a thread that meets a
         # refusal, a bound or a note, or a merge that could answer otherwise, and the file is read on one core: so every answer and every refusal is one core's
