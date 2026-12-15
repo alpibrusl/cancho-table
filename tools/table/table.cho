@@ -2549,6 +2549,82 @@ fn settle[&h, &g, &p, &s, &rt, &fu, &i, &fs, &q, &x](heap: &!h Heap, args: &g Ar
 
 // The plan, from the plan's values (`inp`, and the text of each list as the flags or a query's translation gave it), run: the checks of the flags, the `Query` they fill, the
 // source, the read and the answer. It does not know where the values came from (docs/query.md, Q0): `body` hands it the flags' own, `query_body` a translation's.
+// The types a Parquet file says its columns are, read before the plan is (docs/parquet.md section 1): the names, where each ends and the type of each, for `query.with_defaults`.
+// The file is opened as the run opens it, beneath the root, and closed again; what goes wrong here is left to the run, which opens it once more and says what it is, so every
+// failure is three empty answers.
+fn file_types[&h, &g, &f, &x](heap: &!h Heap, args: &g Args, fs: &f Fs(""), inp: inputs.Inputs, source_t: &x [byte]) -> [heap, args, fs_read(""), dir_read, file_read] (buffer.Buffer, vec.Vec[int], vec.Vec[int]) {
+    var names = buffer.empty(heap, 1);
+    var ends = vec.empty(heap, 1, 0);
+    var kinds = vec.empty(heap, 1, 0);
+    let (root, e0) = path.root(heap, args, inp.root_text, inp.root_at, fail.empty_in(heap, finish.extra()));
+    var e = e0;
+    var refused = false;
+    borrow e as &er in {
+        refused = fail.count(er) > 0;
+    }
+    if !refused && !inp.stdin {
+        borrow root as &rr in {
+            if inp.src_file {
+                let (full, shown_at, checked) = qpath.resolve(heap, buffer.bytes(rr), source_t, e);
+                e = checked;
+                borrow full as &fr in {
+                    if shown_at >= 0 {
+                        let whole = buffer.bytes(fr);
+                        match place.open_operand(fs, buffer.bytes(rr), whole[shown_at..len(whole)], whole) {
+                            Opened::Failed(reason) => {
+                                refused = true;
+                            }
+                            Opened::Ok(opened) => {
+                                var file = opened;
+                                borrow mut file as &!fw in {
+                                    let (n1, e1, k1) = pqread.types(heap, fw);
+                                    buffer.drop(heap, names);
+                                    vec.drop(heap, ends);
+                                    vec.drop(heap, kinds);
+                                    names = n1;
+                                    ends = e1;
+                                    kinds = k1;
+                                }
+                                file_close(file);
+                            }
+                        }
+                    }
+                }
+                buffer.drop(heap, full);
+            } else {
+                let (target, checked) = path.operand(heap, args, buffer.bytes(rr), inp.source_at, e);
+                e = checked;
+                borrow target as &tp in {
+                    if path.ok(tp) {
+                        match place.open_operand(fs, buffer.bytes(rr), path.shown(tp), path.full(tp)) {
+                            Opened::Failed(reason) => {
+                                refused = true;
+                            }
+                            Opened::Ok(opened) => {
+                                var file = opened;
+                                borrow mut file as &!fw in {
+                                    let (n1, e1, k1) = pqread.types(heap, fw);
+                                    buffer.drop(heap, names);
+                                    vec.drop(heap, ends);
+                                    vec.drop(heap, kinds);
+                                    names = n1;
+                                    ends = e1;
+                                    kinds = k1;
+                                }
+                                file_close(file);
+                            }
+                        }
+                    }
+                }
+                path.drop(heap, target);
+            }
+        }
+    }
+    buffer.drop(heap, root);
+    fail.drop(heap, e);
+    return (names, ends, kinds);
+}
+
 fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, fs: &f Fs(""), io: &!i Io, errs: fail.Errors, inp: inputs.Inputs, select_t: &s1 [byte], where_t: &s2 [byte], group_t: &s3 [byte], agg_t: &s4 [byte], order_t: &s5 [byte], sort_t: &s6 [byte], source_t: &s7 [byte], rename_t: &s8 [byte], jx_t: &s9 [byte]) -> [heap, args, fs_read(""), dir_read, io_read, io_write, err_write, conc, dir_write, file_write, file_read] int {
     let table = flag_table();
     var e = errs;
@@ -2688,6 +2764,20 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9](he
     }
     // The plan.
     var tree = query.empty(heap);
+    if inp.jsonl && pqread.is_it(args, parsed) {
+        // a Parquet file says what its columns are, and a column the plan names with no type of its own takes the file's (docs/parquet.md section 1)
+        let (dn, de, dk) = file_types(heap, args, fs, inp, source_t);
+        borrow dn as &dnr in {
+            borrow de as &der in {
+                borrow dk as &dkr in {
+                    tree = query.with_defaults(heap, tree, buffer.bytes(dnr), der, dkr);
+                }
+            }
+        }
+        buffer.drop(heap, dn);
+        vec.drop(heap, de);
+        vec.drop(heap, dk);
+    }
     if has_select {
         let (t2, e2) = flags.add_names(heap, tree, e, select_t, 0, "--select");
         tree = t2;

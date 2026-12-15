@@ -41,8 +41,10 @@ MUTANTS = [
     ("a :dec scale is its digits plus one", "agg.cho", "            return (k - 5, 2 + v);\n        }\n    }\n    let (dl, dk) = date_tail(item, e);", "            return (k - 5, 3 + v);\n        }\n    }\n    let (dl, dk) = date_tail(item, e);"),
     ("a :dec of three digits is a scale", "agg.cho", "        if digits >= 1 && digits <= 2 && k >= 6 &&", "        if digits >= 1 && digits <= 3 && k >= 6 &&"),
     # the read of a key cell (engine.cho, query.cho)
-    ("a typed group takes the fast path", "agg.cho", "costs the other plans nothing\n    if query.typed_groups(tree) != 0 {\n        borrow mut memo as &!mw in {\n            contents(mw)[memo_size() + 2] = 1152921504606846976;", "costs the other plans nothing\n    if query.typed_groups(tree) != 0 {\n        borrow mut memo as &!mw in {\n            contents(mw)[memo_size() + 2] = 0;"),
-    ("the typed flag of a plan is never set", "agg.cho", "costs the other plans nothing\n    if query.typed_groups(tree) != 0 {", "costs the other plans nothing\n    if query.typed_groups(tree) == 99 {"),
+    # a typed key takes `add_fast` too, as the 8 bytes of its value that `add` writes (`value_byte`, the value read once and kept in the memo)
+    ("a typed key's fast bytes are not add's", "agg.cho", "    return byte_of(biased >> 8 * (7 - i) & 255);", "    return byte_of(biased >> 8 * i & 255);"),
+    ("the kept value of a typed key is off by one", "agg.cho", "            contents(g.memo)[memo_size() + 7 + j] = v;", "            contents(g.memo)[memo_size() + 7 + j] = v + 1;"),
+    ("a typed key that is not of its type is grouped", "agg.cho", "            if bad != 0 || j >= typed_stash() {", "            if j >= typed_stash() {"),
     ("a text group column counts as typed", "query.cho", "    if kind != 0 {\n        borrow mut g as &!gw in {", "    if kind == 0 {\n        borrow mut g as &!gw in {"),
     ("a group refusal is read as an aggregate's", "engine.cho", "    if k >= 1000 {\n        column = cols[query.count_of(tree, 0)", "    if k >= 100000 {\n        column = cols[query.count_of(tree, 0)"),
     ("a group refusal has the context of an aggregate", "engine.cho", "    var function = -3;", "    var function = 2;"),

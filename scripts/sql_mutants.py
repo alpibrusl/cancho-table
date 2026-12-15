@@ -56,7 +56,7 @@ MUTANTS = [
     ("with --top the limit stays in the statement", "qsql.cho", "        if topped {\n            extra = buffer.append(heap, extra, \",\\\"--limit\\\",\\\"\");", "        if false {\n            extra = buffer.append(heap, extra, \",\\\"--limit\\\",\\\"\");"),
     # the reasons
     ("a rename has a statement", "qsql.cho", "    if len(query.rename_text(tree)) > 0 || cli.has(parsed, table, \"rename\") {", "    if false {"),
-    ("a typed group has a statement", "qsql.cho", "        if query.gkind_raw_at(tree, j) != 0 {", "        if query.gkind_raw_at(tree, j) < 0 {"),
+    ("a typed group has a statement", "qsql.cho", "        if query.gkind_raw_at(tree, j) != 0 && query.gkind_raw_at", "        if query.gkind_raw_at(tree, j) < 0 && query.gkind_raw_at"),
     ("a join has a statement", "qsql.cho", "    if joining {\n        return (out, extra, 3);", "    if false {\n        return (out, extra, 3);"),
     ("the shape has a statement", "qsql.cho", "    if mode == 0 {\n        return (out, extra, 1);", "    if false {\n        return (out, extra, 1);"),
     ("a report has a statement", "qsql.cho", "    if query.reporting(tree) {\n        return (out, extra, 2);", "    if false {\n        return (out, extra, 2);"),

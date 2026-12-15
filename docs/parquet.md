@@ -1,14 +1,15 @@
 # Parquet files
 
-`--input-format parquet` reads a Parquet file as the table it is. The columns are the file's, so nothing is declared, and only the columns the plan names are read.
+`--input-format parquet` reads a Parquet file as the table it is. The columns are the file's and so are their types, so nothing is declared, and only the columns the plan names are read.
 
 ```console
 $ table --input-format parquet sales.parquet                                   # the columns and the number of rows, from the footer alone
-$ table --input-format parquet --group day --agg count,sum:total:dec(2) sales.parquet
-$ table --input-format parquet --query "select day, total from 'sales.parquet' where total:int > 100"
+$ table --input-format parquet --group day --agg count,sum:total sales.parquet  # total is a decimal(12,2) in the file: summed as one
+$ table --input-format parquet --query "select day, total from 'sales.parquet' where total > 100 order by total desc"
 ```
 
-Every plan works as on a CSV file of the same cells and gives the same bytes: `--select`, `--where`, `--group`, `--agg`, `--order-by`, `--report types`, `--query`, `--explain`, `--format csv|jsonl`, `--out`.
+Every plan works as on a CSV file of the same cells with each column's type written, and gives the same bytes: `--select`, `--where`, `--group`, `--agg`, `--order-by`, `--report types`, `--query`,
+`--explain`, `--format csv|jsonl`, `--out`.
 
 ## 1. What is read
 
@@ -21,8 +22,27 @@ Every plan works as on a CSV file of the same cells and gives the same bytes: `-
 
 That is what PyArrow, pandas and DuckDB write unless told otherwise. A column that is not read is refused only when the plan names it; `--rows`, and a plan without `--select`, name all of them.
 
-**A cell is the value as text**, and a number still takes its type in the plan (`sum:bytes:int`), as everywhere in this tool. A float is the shortest decimal that reads back, a timestamp `2026-01-02T03:04:05.678Z` if
-the file says it is UTC (`:timestamp`) and `2026-01-02T03:04:05.678` if it does not (`:datetime`).
+**A column named with no type takes the type its file says it has**, as if the plan had written it:
+
+| in the file | in the plan |
+|---|---|
+| a signed integer of any width, an unsigned one of 8 to 32 bits | `:int` |
+| a decimal of scale S, 0 to 18 | `:dec(S)` |
+| a float or a double | `:float` |
+| a date | `:date` |
+| a timestamp in milliseconds or microseconds that the file says is UTC | `:timestamp` |
+| the same that the file does not say is UTC | `:datetime` |
+| text, bytes, a boolean, a UUID, a time, an unsigned 64-bit integer, a decimal of scale above 18, a timestamp in nanoseconds, a column of nulls alone | text |
+
+So `--where "bytes > 100"` compares numbers and `--order-by day` orders days, where text would put `5` after `100`. A type written in the plan is the one used (`bytes:dec(1) > 99.5`), and `contains` compares
+text whatever the file says. Each mention takes its type on its own: `--where "bytes:dec(1) > 1" --group bytes` names one column with two types, which is refused (`column.type-conflict`), as it is on
+CSV. The two columns of a comparison (`a < (b)`) must have one type, so an integer column and a float column are compared by writing both. A cell that is not of its type is refused as it would be on CSV:
+a NaN of a float column, a decimal past 18 digits.
+
+`--explain` shows the type each mention has, and its `sql` writes the types out (`where bytes::int > 100`). The types come from the footer, which is read once before the plan for them (and again by the run).
+
+**A cell is the value as text** before it is read as its type: a float is the shortest decimal that reads back, a timestamp `2026-01-02T03:04:05.678Z` if the file says it is UTC and
+`2026-01-02T03:04:05.678` if it does not.
 
 **A null is refused** (`parse.parquet-null`, with the row and the column) unless `--absent empty` is given, which reads it as the empty cell: a null and an empty text would otherwise be one thing, silently. It is the rule
 of JSON lines (docs/readers.md section 5.3), and the repair runs.
@@ -57,6 +77,8 @@ question of the same cells as CSV (412 MB) 0.45 s.
 
 ## 4. How it is checked
 
-`tests/conformance/test_parquet.py`: PyArrow writes a table, Python writes its cells as CSV, and 31 plans in five output shapes have to give the same answer over both, on files of small and large pages. Then nulls,
-columns and files that are not read, damaged files (never a trap), and the flags it does not go with. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
+`tests/conformance/test_parquet.py`: PyArrow writes a table, Python writes its cells as CSV, and 49 plans in five output shapes have to give the same answer over both, the CSV's with each column named
+without a type given the file's type (`typed`), on files of small and large pages. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
+empty file whose text is a column of nulls, a sort that reads one column of many (a trap before 2026-12-15), a name the header has twice, nulls, columns and files that are not read, damaged files (never a trap), and the flags it does
+not go with. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
 cancho-parquet.

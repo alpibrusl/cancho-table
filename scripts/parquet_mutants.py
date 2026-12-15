@@ -33,6 +33,28 @@ MUTANTS = [
     ("standard input is taken", "jflags.cho", "    if stdin {\n        e = flags.problem(heap, e, \"args.conflict\", \"a Parquet file", "    if false {\n        e = flags.problem(heap, e, \"args.conflict\", \"a Parquet file"),
     ("--fields is ignored", "jflags.cho", "if has_fields || has_nodes || has_discover || has_lines || has_paths {\n            e = flags.problem(heap, e, \"args.conflict\", \"a Parquet", "if has_nodes || has_discover || has_lines || has_paths {\n            e = flags.problem(heap, e, \"args.conflict\", \"a Parquet"),
     ("--explain does not say it is read on one core", "explain.cho", "        } else if as_json && pqread.is_it(args, parsed) {\n            why =", "        } else if false {\n            why ="),
+    # a column named with no type takes the file's (docs/parquet.md section 1)
+    ("the file's types are not read", "table.cho", "    if inp.jsonl && pqread.is_it(args, parsed) {\n        // a Parquet file says", "    if false {\n        // a Parquet file says"),
+    ("--where takes no type from the file", "expr.cho", "    if written == 0 && kind != 1 {", "    if false {"),
+    ("contains takes the file's type", "expr.cho", "    if written == 0 && kind != 1 {", "    if written == 0 {"),
+    ("the right column of a comparison takes no type from the file", "expr.cho", "            if written2 == 0 {", "            if false {"),
+    ("--group takes no type from the file", "flags.cho", "                if t == 0 {\n                    // a column with no type", "                if false {\n                    // a column with no type"),
+    ("--order-by takes no type from the file", "flags.cho", "            if f / 2 == 0 {", "            if false {"),
+    ("--agg takes no type from the file", "agg.cho", "                if kind == 0 {\n                    // a column with no type", "                if false {\n                    // a column with no type"),
+    ("a written type loses to the file's", "flags.cho", "            if f / 2 == 0 {", "            if true {"),
+    ("a place names the column before it", "query.cho", "            return vec.get(q.dtypes, 2 * (position - 1) + 1);", "            return vec.get(q.dtypes, 2 * position + 1);"),
+    # (a name twice in the header taking a type is not a mutant: such a name is refused, column.ambiguous, before a type is used; tests/conformance/test_parquet.py checks the refusal)
+    ("an unsigned 64-bit integer is :int", "pqread.cho", "    if kind == meta.unsigned() && meta.of(m, c, 7) < 64 {", "    if kind == meta.unsigned() {"),
+    ("a decimal is a scale off", "pqread.cho", "        return 2 + meta.of(m, c, 7);", "        return 3 + meta.of(m, c, 7);"),
+    ("a decimal past scale 18 is typed", "pqread.cho", "meta.of(m, c, 7) >= 0 && meta.of(m, c, 7) <= 18 {", "meta.of(m, c, 7) >= 0 {"),
+    ("a timestamp not in UTC is :timestamp", "pqread.cho", "        if meta.of(m, c, 8) == 1 {\n            return 23;", "        if true {\n            return 23;"),
+    ("a timestamp in nanoseconds is typed", "pqread.cho", "if kind == meta.stamp() && meta.of(m, c, 7) <= 1000000 {", "if kind == meta.stamp() {"),
+    ("a column of nulls alone is typed", "pqread.cho", "    if kind != meta.stamp() && meta.of(m, c, 8) == 1 {", "    if false {"),
+    ("a float is text", "pqread.cho", "    if kind == meta.floating() {\n        return 21;", "    if kind == meta.floating() {\n        return 0;"),
+    ("the statement of --explain reads the where without the types", "qsql.cho", "orparse.read_tree(heap, query.copy_defaults(heap, query.empty(heap), tree), ", "orparse.read_tree(heap, query.empty(heap), "),
+    ("a group the file types has no statement", "qsql.cho", " && query.gkind_raw_at(tree, j) != query.default_at(tree, ns + nw + j) {", " {"),
+    # a sorted row moves every field (jrec.csv_record): the columns the plan does not read must be 0, 0, 0 again
+    ("the fields a sorted row moved are kept", "pqread.cho", "                                        if rebuilt {\n", "                                        if false {\n"),
 ]
 
 if __name__ == "__main__":

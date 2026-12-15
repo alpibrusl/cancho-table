@@ -1,7 +1,8 @@
-"""`--input-format parquet` (docs/parquet.md): a Parquet file is the table that the CSV file of the same cells is.
+"""`--input-format parquet` (docs/parquet.md): a Parquet file is the table that the CSV file of the same cells is, with the types its columns have written in the plan.
 
-The oracle is the CSV reader, which the rest of this suite holds to Python's: PyArrow writes a table, Python writes its cells as CSV, and every plan has to answer the same bytes over both. What has no
-CSV to be compared with (a null, a damaged file, a column that is not read, the memory) is stated here.
+The oracle is the CSV reader, which the rest of this suite holds to Python's: PyArrow writes a table, Python writes its cells as CSV, and every plan has to answer the same bytes over both, the CSV's
+with each column that is named without a type given the type the file says it has (`typed`). What has no CSV to be compared with (a null, a damaged file, a column that is not read, the memory) is
+stated here.
 """
 
 import csv
@@ -9,6 +10,7 @@ import io
 import json
 import os
 import random
+import re
 import struct
 import unittest
 
@@ -28,7 +30,42 @@ PLANS = [
     ["--select", "n", "--limit", "5"], ["--select", "n,t", "--from", "17", "--limit", "9"], ["--where", "b = true", "--select", "n", "--limit", "4"], ["--select", "t", "--max-rows", "50"], ["--max-rows", "50"],
     ["--select", "n", "--rename", "n=id"], ["--select", "nope"], ["--where", "t:int > 3"], ["--agg", "sum:t:int"], ["--group", "n", "--agg", "count", "--max-groups", "5"], ["--select", "t", "--max-bytes", "200"],
     ["--query", "select t, count(*) from '%s' group by t order by count(*) desc limit 4"],
+    # a column named with no type takes the file's (docs/parquet.md section 1): n int64, f double, d decimal(9, 2), day date32; t, b and s.in stay text
+    ["--where", "n > 40"], ["--where", "f < 0.5 or n >= 100", "--select", "n,f"], ["--where", "day >= 2022-03-01", "--select", "day,t"], ["--where", "d > 10.5", "--select", "d,n"],
+    ["--where", "n in (1, 2, 3, -7)", "--select", "n"], ["--where", "n contains 1", "--select", "n"], ["--where", "#1 > 0 and #3 <= 1", "--select", "#1,#3"], ["--where", "n:dec(1) > 4.5", "--select", "n"],
+    ["--where", "n <= (#1) and d >= (#5)", "--select", "n,d"], ["--order-by", "-n"], ["--order-by", "d,f", "--select", "d,f,n"], ["--order-by", "day,-#1", "--top", "5", "--select", "day,n"],
+    ["--group", "n", "--agg", "count"], ["--group", "d", "--agg", "count,sum:d,mean:d"], ["--group", "t", "--agg", "min:f,max:day,sum:n,distinct:n"], ["--group", "day", "--agg", "count,min:d"],
+    ("--query", "select n, f from '%s' where n > 100 and f >= 0 order by n desc", "select n, f from '%s' where n::int > 100 and f::float >= 0 order by n::int desc"),
 ]
+TYPES = {"n": ":int", "f": ":float", "d": ":dec(2)", "day": ":date", "#1": ":int", "#3": ":float", "#5": ":dec(2)", "#6": ":date"}
+FUNCTIONS = ("sum", "min", "max", "distinct", "mean")
+
+
+def typed(plan):
+    """The plan for the CSV file of the same cells: each mention of a column that has no type of its own given the one the Parquet file says it has. A `contains` compares text, and a
+    `--query` is given as a pair, the call over the Parquet file and the one over the CSV file."""
+    if isinstance(plan, tuple):
+        return [plan[0], plan[2]]
+    out = list(plan)
+    for i in range(len(out) - 1):
+        flag, value = out[i], out[i + 1]
+        if flag == "--where":
+            names = "|".join(re.escape(k) for k in TYPES)
+            value = re.sub(r"(^|[\s(])(%s)(?=\s*(?:!=|<=|>=|=|<|>|in\b|not\s+in\b))" % names, lambda m: m.group(1) + m.group(2) + TYPES[m.group(2)], value)
+            value = re.sub(r"(\(\s*)(%s)(\s*\))" % names, lambda m: m.group(1) + m.group(2) + TYPES[m.group(2)] + m.group(3), value)
+        elif flag in ("--group", "--order-by"):
+            value = ",".join(("-" if x.startswith("-") else "") + x.lstrip("-") + TYPES.get(x.lstrip("-"), "") if ":" not in x and "@" not in x else x for x in value.split(","))
+        elif flag == "--agg":
+            items = []
+            for x in value.split(","):
+                parts = x.split(":")
+                items.append(x + TYPES[parts[1]] if len(parts) == 2 and parts[0] in FUNCTIONS and parts[1] in TYPES else x)
+            value = ",".join(items)
+        else:
+            continue
+        out[i + 1] = value
+    return out
+
 SHAPES = [[], ["--format", "csv"], ["--format", "jsonl"], ["--format", "csv", "--delimiter", "tab"], ["--format", "csv", "--delimiter", ";"]]
 
 
@@ -96,14 +133,15 @@ class Parquet(unittest.TestCase):
             self.write("l.parquet", table, **how)
             self.write("f.parquet", table.drop(["l"]), **how)
             self.s.write("f.csv", as_csv(names, cells))
-            for plan in PLANS:
+            for given in PLANS:
+                plan = list(given[:2]) if isinstance(given, tuple) else given
                 for shape in SHAPES:
                     if plan in ([], ["--max-rows", "50"]) and shape:
                         continue
                     every = not plan or plan[0] in ("--rows", "--max-rows", "--order-by", "--where") and "--select" not in plan
                     name = "f.parquet" if every else "l.parquet"
                     asked = [a % name if "%s" in a else a for a in plan] + shape
-                    want = [a % "f.csv" if "%s" in a else a for a in plan] + shape
+                    want = [a % "f.csv" if "%s" in a else a for a in typed(given)] + shape
                     with self.subTest(rows=rows, plan=asked):
                         a = self.go(*asked, *([] if "--query" in plan else [name]))
                         b = run(*self.root, *want, *([] if "--query" in plan else ["f.csv"]))
@@ -118,6 +156,62 @@ class Parquet(unittest.TestCase):
                                 self.assertEqual(list(csv.reader(io.StringIO(a.stdout.decode(), newline=""), delimiter=d)), list(csv.reader(io.StringIO(c.stdout.decode(), newline=""))))
                             continue
                         self.assertEqual(x, y)
+
+    def test_a_column_named_with_no_type_takes_the_files(self):
+        import datetime
+        import decimal
+        when = datetime.datetime(2026, 1, 2, 3, 4, 5, 678000)
+        self.write("f.parquet", pa.table({
+            "i64": pa.array([5, 40, 300], pa.int64()), "i32": pa.array([5, 40, 300], pa.int32()), "u8": pa.array([5, 40, 200], pa.uint8()), "u64": pa.array([5, 40, 300], pa.uint64()),
+            "f64": pa.array([0.5, 4.0, 30.25]), "f32": pa.array([0.5, 4.0, 30.25], pa.float32()), "d2": pa.array([decimal.Decimal("0.50"), decimal.Decimal("4.00"), decimal.Decimal("30.25")], pa.decimal128(9, 2)),
+            "d38": pa.array([decimal.Decimal("1.25")] * 3, pa.decimal128(38, 2)), "d20": pa.array([decimal.Decimal(1)] * 3, pa.decimal128(38, 20)), "day": pa.array([datetime.date(2026, 1, d) for d in (9, 10, 11)]),
+            "utc": pa.array([when] * 3, pa.timestamp("ms", tz="UTC")), "wall": pa.array([when] * 3, pa.timestamp("us")), "nano": pa.array([when] * 3, pa.timestamp("ns", tz="UTC")),
+            "t": ["5", "40", "300"], "b": [True, False, True], "nulls": pa.array([None] * 3, pa.null())}))
+        want = {"i64": "int", "i32": "int", "u8": "int", "u64": "text", "f64": "float", "f32": "float", "d2": "dec(2)", "d38": "dec(2)", "d20": "text", "day": "date", "utc": "timestamp",
+                "wall": "datetime", "nano": "text", "t": "text", "b": "text", "nulls": "text"}
+        for column, kind in want.items():
+            with self.subTest(column):
+                plan = self.go("--explain", "--order-by", column, "--select", column, "f.parquet").data()["explain"]["plan"]
+                self.assertEqual(plan["order_by"][0]["type"], kind)
+        # the question that was wrong: 5 is not more than 100, though "5" is after "100"
+        self.assertEqual(self.go("--where", "i64 > 100", "--select", "i64", "f.parquet").data()["rows"], [["300"]])
+        self.assertEqual(self.go("--where", "t > 100", "--select", "t", "f.parquet").data()["rows"], [["5"], ["40"], ["300"]])
+        self.assertEqual(self.go("--order-by", "-i32", "--select", "i32", "f.parquet").data()["rows"], [["300"], ["40"], ["5"]])
+        self.assertEqual(self.go("--group", "b", "--agg", "sum:d2,max:f64,min:day", "--format", "csv", "f.parquet").stdout, b"b,sum:d2,max:f64,min:day\nfalse,4.00,4.0,2026-01-10\ntrue,30.75,30.25,2026-01-09\n")
+        # a type written wins, `contains` compares text, and two columns of a comparison have one type
+        self.assertEqual(self.go("--where", "i64:dec(1) > 39.5", "--select", "i64", "f.parquet").data()["rows"], [["40"], ["300"]])
+        self.assertEqual(self.go("--where", "i64 contains 0", "--select", "i64", "f.parquet").data()["rows"], [["40"], ["300"]])
+        r = self.go("--where", "i64 < (f64)", "f.parquet")
+        self.assertEqual((r.status, r.first_rule()), (2, "where.syntax"))
+        self.assertIn("same type", r.error()["detail"]["expected"])
+        # the statement --explain shows asks the same, and is shown for a group on a column the file types
+        sql = self.go("--explain", "--where", "i64 > 100", "--group", "i32", "--agg", "count", "f.parquet").data()["explain"]["sql"]
+        self.assertEqual(sql, "select i32, count(*) from 'f.parquet' where i64::int > 100 group by i32")
+        self.assertEqual(self.go("--query", sql, "--format", "csv").stdout, self.go("--where", "i64 > 100", "--group", "i32", "--agg", "count", "--format", "csv", "f.parquet").stdout)
+        # a column of nulls alone (PyArrow's empty text) is text, and an empty file keeps a plan on it whole
+        self.write("e.parquet", pa.table({"n": pa.array([], pa.int64()), "t": pa.array([], pa.null())}))
+        self.assertEqual(self.go("--where", "t = x and n > 1", "--select", "n", "e.parquet").data()["rows"], [])
+
+    def test_a_name_twice_in_the_header_is_refused_whatever_its_type(self):
+        self.write("f.parquet", pa.table([pa.array([5, 40, 300]), pa.array([5, 40, 300])], names=["n", "n"]))
+        for argv in (["--where", "n > 100"], ["--order-by", "n", "--select", "#1"], ["--group", "n", "--agg", "count"], ["--agg", "sum:n"]):
+            with self.subTest(argv):
+                r = self.go(*argv, "f.parquet")
+                self.assertNotEqual(r.status, 0, r)
+                self.assertEqual(r.error()["rule"], "column.ambiguous")
+        r = self.go("--where", "#1 > 100", "--select", "#2", "f.parquet")
+        self.assertEqual(r.status, 0, r)
+        self.assertEqual(r.data()["rows"], [["300"]])
+
+    def test_a_sort_that_reads_one_column_of_many(self):
+        # a sorted row is made a CSV record, which moves every field; the next row's columns that the plan does not read were left there, past the end of its batch (a trap, before)
+        self.write("f.parquet", pa.table({"a": pa.array([5, 40, 300], pa.int64()), "b": pa.array([5, 40, 300], pa.int32()), "c": pa.array([5, 40, 200], pa.uint8()), "d": pa.array([5, 40, 300], pa.uint64()),
+                                          "e": [0.5, 4.0, 30.25], "f": pa.array([0.5, 4.0, 30.25], pa.float32())}))
+        for key, want in (("-b", ["300", "40", "5"]), ("c", ["5", "40", "200"]), ("d", ["300", "40", "5"]), ("-a", ["300", "40", "5"])):
+            with self.subTest(key):
+                r = self.go("--order-by", key, "--select", key.lstrip("-"), "f.parquet")
+                self.assertEqual(r.status, 0, r)
+                self.assertEqual([x[0] for x in r.data()["rows"]], want)
 
     def test_the_report_of_types(self):
         table, names, cells = made(random.Random(5), 300)

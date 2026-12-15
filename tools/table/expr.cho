@@ -461,13 +461,21 @@ pub fn parse_cond[&h, &s](heap: &!h Heap, q: query.Query, src: &s [byte], from: 
     var at = 0;
     var negative = false;
     let begins = from;
-    let (p1, after_column, index, typed, w1, a1) = parse_column(heap, plan, src, i);
+    let (p1, after_column, index, written, w1, a1) = parse_column(heap, plan, src, i);
     plan = p1;
     what = w1;
     at = a1;
     if what == 0 {
         i = skip_space(src, after_column);
-        let (kind, op, after_op, w2, a2, negated) = parse_operator(heap, src, i, typed);
+        // the operator is read with the type written: `contains` compares text, so a column with none of its own is read as text there, whatever its file says it is
+        let (kind, op, after_op, w2, a2, negated) = parse_operator(heap, src, i, written);
+        // a column with no type of its own takes the one its file says it has (docs/parquet.md section 1)
+        var typed = written;
+        if written == 0 && kind != 1 {
+            borrow plan as &pr in {
+                typed = query.default_at(pr, index);
+            }
+        }
         negative = negated;
         what = w2;
         if what == 6 && typed >= 22 {
@@ -518,8 +526,14 @@ pub fn parse_cond[&h, &s](heap: &!h Heap, q: query.Query, src: &s [byte], from: 
         } else if what == 0 && kind == 0 && skip_space(src, i) < len(src) && int_of(src[skip_space(src, i)]) == '(' {
             // a column on the right: `COLUMN OP ( COLUMN )`, a condition of kind 3 whose field of the first literal is the right column's name
             let open = skip_space(src, i);
-            let (p3, after_right, index2, typed2, w3, a3) = parse_column(heap, plan, src, skip_space(src, open + 1));
+            let (p3, after_right, index2, written2, w3, a3) = parse_column(heap, plan, src, skip_space(src, open + 1));
             plan = p3;
+            var typed2 = written2;
+            if written2 == 0 {
+                borrow plan as &pr in {
+                    typed2 = query.default_at(pr, index2);
+                }
+            }
             what = w3;
             at = a3;
             i = after_right;
