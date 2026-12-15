@@ -111,6 +111,150 @@ pub fn abort_of(why: int) -> [] int {
     return 70;
 }
 
+// A plan whose rows can be grouped a batch at a time by dictionary index: one group column, of text, that nothing else names,
+// and aggregates that are counts or sums, means, least or most of columns read bare (`bare_of`). Answers the group column's place
+// in `which`, or -1; aggs[a] is the place of aggregate a's column in `which`, or -1 for a count.
+fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &b [int], aggs: &!a [int]) -> [] int {
+    if query.count_of(tree, 2) != 1 || query.gkind_raw_at(tree, 0) != 0 {
+        return 0 - 1;
+    }
+    let base = query.count_of(tree, 0) + query.count_of(tree, 1);
+    let key = cols[base];
+    var place = 0 - 1;
+    var i = 0;
+    while i < len(which) {
+        if which[i] == key {
+            place = i;
+        }
+        i = i + 1;
+    }
+    if place < 0 || !reader.index_kind(m, key) {
+        return 0 - 1;
+    }
+    var k = 0;
+    while k < query.name_count(tree) {
+        if cols[k] == key && k != base {
+            return 0 - 1;
+        }
+        k = k + 1;
+    }
+    var a = 0;
+    while a < query.agg_count(tree) {
+        let function = query.agg_at(tree, a, 0);
+        aggs[a] = 0 - 1;
+        if function != 0 {
+            if function == 4 {
+                return 0 - 1;
+            }
+            let column = cols[query.agg_at(tree, a, 1)];
+            var j = 0;
+            while j < len(which) {
+                if which[j] == column {
+                    aggs[a] = j;
+                }
+                j = j + 1;
+            }
+            if aggs[a] < 0 || bare[aggs[a]] != 1 {
+                return 0 - 1;
+            }
+        }
+        a = a + 1;
+    }
+    return place;
+}
+
+// Whether a batch of `count` rows can be grouped by index (`by_index`, the group column at `place`): every key has an index and
+// no aggregate cell is null. Answers the largest index and one, or -1. (Nothing else is asked of a row: each index's first row in
+// its row group is read as any row, in its order, so a refusal it meets, a row too long or a group past `--max-groups` or
+// `--max-state-bytes`, is met there; a later row of the index has the same key; and a key the CSV writer would quote is the same
+// key when the row is made a CSV record again.)
+fn index_scan[&a, &v, &g](at: &a [int], vals: &v [int], count: int, n: int, place: int, aggs: &g [int]) -> [] int {
+    var most = 0;
+    var row = 0;
+    while row < count {
+        let k = vals[row * n + place];
+        if k < 0 {
+            return 0 - 1;
+        }
+        if k + 1 > most {
+            most = k + 1;
+        }
+        var g = 0;
+        while g < len(aggs) {
+            if aggs[g] >= 0 && at[3 * (row * n + aggs[g]) + 2] != 2 {
+                return 0 - 1;
+            }
+            g = g + 1;
+        }
+        row = row + 1;
+    }
+    return most;
+}
+
+// A batch grouped by index (`index_scan` said it can be), in a row group whose rows so far met `met` indexes: first[row] is 1 for
+// the first row of an index in the row group, which `add` takes as any row; for the others, seen[k] counts them and
+// part[4 * (k * na + a)..] holds what `agg.add_more` adds of aggregate a. touched[2 * t] and [2 * t + 1] are the t-th index met
+// and the row of this batch it was first met in. Answers how many indexes are met now.
+fn index_add[&a, &v, &g, &f, &s, &p, &o](at: &a [int], vals: &v [int], count: int, n: int, place: int, aggs: &g [int], first: &!f [int], seen: &!s [int], part: &!p [int], touched: &!o [int], met: int) -> [] int {
+    let na = len(aggs);
+    var now = met;
+    var row = 0;
+    while row < count {
+        let k = vals[row * n + place];
+        if seen[k] == 0 {
+            first[row] = 1;
+            touched[2 * now] = k;
+            touched[2 * now + 1] = row;
+            now = now + 1;
+            var g = 0;
+            while g < na {
+                part[4 * (k * na + g)] = 0;
+                part[4 * (k * na + g) + 1] = 0;
+                part[4 * (k * na + g) + 2] = 9223372036854775807;
+                part[4 * (k * na + g) + 3] = 0 - 9223372036854775807 - 1;
+                g = g + 1;
+            }
+        } else {
+            first[row] = 0;
+            var g = 0;
+            while g < na {
+                if aggs[g] >= 0 {
+                    let v = vals[row * n + aggs[g]];
+                    let q = 4 * (k * na + g);
+                    part[q] = part[q] + (v & 0xffffffff);
+                    part[q + 1] = part[q + 1] + (v >> 32);
+                    if v < part[q + 2] {
+                        part[q + 2] = v;
+                    }
+                    if v > part[q + 3] {
+                        part[q + 3] = v;
+                    }
+                }
+                g = g + 1;
+            }
+        }
+        seen[k] = seen[k] + 1;
+        row = row + 1;
+    }
+    return now;
+}
+
+// The rows of a row group grouped by index that were not their index's first (`index_add`), each index's into the group its first
+// row found or made, entries[k]; and the counts made 0 again.
+fn index_flush[&g, &q, &o, &s, &p, &e](groups: &!g agg.Groups, tree: &q query.Query, touched: &o [int], seen: &!s [int], part: &p [int], entries: &e [int], met: int) -> [] int {
+    let na = query.agg_count(tree);
+    var t = 0;
+    while t < met {
+        let k = touched[2 * t];
+        if seen[k] > 1 && entries[k] >= 0 {
+            agg.add_more(groups, tree, entries[k], seen[k] - 1, part[4 * k * na..4 * (k + 1) * na]);
+        }
+        seen[k] = 0;
+        t = t + 1;
+    }
+    return 0;
+}
+
 // Which of the columns read, `which`, are asked for bare (`reader.open_bare`), into bare[i]: their cells are then the integers, with
 // no text. Only in a plan of groups that `agg.add_fast` takes (no `--where`, no order of rows, no report, no `distinct`) and only a
 // column whose every mention is a group key or an aggregate of the type its file gives it (docs/parquet.md section 3).
@@ -380,6 +524,33 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                             }
                         }
                     }
+                    // a plan of one text group column groups a batch at a time by its dictionary index (`by_index`)
+                    let na = query.agg_count(tree);
+                    var aggs = box_slice(heap, na, 0);
+                    var place = 0 - 1;
+                    if mode == 2 && !ordering && !filtering && fast_ok && !query.reporting(tree) {
+                        borrow bare as &br in {
+                            borrow mut aggs as &!aw in {
+                                borrow cols as &kr in {
+                                    place = by_index(tree, contents(kr), m, wanted_columns, contents(br), contents(aw));
+                                }
+                            }
+                        }
+                        if place >= 0 {
+                            borrow mut bare as &!bw in {
+                                contents(bw)[place] = 2;
+                            }
+                        }
+                    }
+                    // grouped by index: the arrays are as large as the largest index met and one (`room`), and are of one row group
+                    var room = 0;
+                    var first_of = box_slice(heap, reader.most(), 0);
+                    var seen = box_slice(heap, 1, 0);
+                    var part = box_slice(heap, 1, 0);
+                    var touched = box_slice(heap, 2, 0);
+                    var entries = box_slice(heap, 1, 0);
+                    var met = 0;
+                    var in_group = 0 - 1;
                     var rd = reader.open(heap, m, wanted_columns);
                     reader.drop(heap, rd);
                     borrow bare as &br in {
@@ -404,8 +575,81 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                             let batch = buffer.bytes(rr.text);
                             let at = contents(rr.cells);
                             let vals = contents(rr.values);
+                            // grouped by index: a new row group has a new dictionary, so what was counted of the last is added first
+                            var fast = false;
+                            var met_before = met;
+                            if place >= 0 && going && count > 0 && rr.group != in_group {
+                                if a[engine.k_abort()] == 0 {
+                                    borrow mut groups as &!gw in {
+                                        borrow touched as &tr in {
+                                            borrow mut seen as &!sw in {
+                                                borrow part as &pr in {
+                                                    borrow entries as &er in {
+                                                        index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                met = 0;
+                                in_group = rr.group;
+                            }
+                            if place >= 0 && going && count > 0 && a[engine.k_records()] + count <= most {
+                                var size = 0 - 1;
+                                borrow aggs as &ag in {
+                                    size = index_scan(at, vals, count, n, place, contents(ag));
+                                }
+                                if size > room {
+                                    // larger arrays: what the row group counted so far is added first, and its rows are counted again from here
+                                    if a[engine.k_abort()] == 0 {
+                                        borrow mut groups as &!gw in {
+                                            borrow touched as &tr in {
+                                                borrow mut seen as &!sw in {
+                                                    borrow part as &pr in {
+                                                        borrow entries as &er in {
+                                                            index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    met = 0;
+                                    unbox_slice(heap, seen);
+                                    unbox_slice(heap, part);
+                                    unbox_slice(heap, touched);
+                                    unbox_slice(heap, entries);
+                                    room = size;
+                                    seen = box_slice(heap, room, 0);
+                                    part = box_slice(heap, 4 * room * na + 1, 0);
+                                    touched = box_slice(heap, 2 * room, 0);
+                                    entries = box_slice(heap, room, 0 - 1);
+                                }
+                                if size > 0 {
+                                    met_before = met;
+                                    borrow aggs as &ag in {
+                                        borrow mut first_of as &!fw in {
+                                            borrow mut seen as &!sw in {
+                                                borrow mut part as &!pw in {
+                                                    borrow mut touched as &!tw in {
+                                                        met = index_add(at, vals, count, n, place, contents(ag), contents(fw), contents(sw), contents(pw), contents(tw), met);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    fast = true;
+                                }
+                            }
                             var row = 0;
                             while going && row < count {
+                                var skip = false;
+                                if fast {
+                                    borrow first_of as &fr in {
+                                        skip = contents(fr)[row] == 0;
+                                    }
+                                }
                                 if a[engine.k_records()] >= most {
                                     a[engine.k_capped()] = 1;
                                     going = false;
@@ -413,6 +657,9 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                     a[engine.k_more()] = 1;
                                     a[engine.k_next()] = a[engine.k_records()];
                                     going = false;
+                                } else if skip {
+                                    // grouped by index: the row is added with the others of its index after the batch
+                                    a[engine.k_records()] = a[engine.k_records()] + 1;
                                 } else {
                                     let number = a[engine.k_records()] + 1;
                                     // 0: the cells are in the batch as they are; 1: they are in `rec`, a CSV record
@@ -547,9 +794,46 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q](heap: &!h Heap, args: &g Args, parsed: &
                                 }
                                 row = row + 1;
                             }
+                            // grouped by index: the group each index's first row found or made, for the rows after it
+                            var t = met_before;
+                            while fast && t < met && a[engine.k_abort()] == 0 {
+                                var k = 0;
+                                var r = 0;
+                                borrow touched as &tr in {
+                                    k = contents(tr)[2 * t];
+                                    r = contents(tr)[2 * t + 1];
+                                }
+                                let b = at[3 * (r * n + place)];
+                                let e = at[3 * (r * n + place) + 1];
+                                let (g2, entry) = agg.entry_of_text(heap, groups, batch[b..e]);
+                                groups = g2;
+                                borrow mut entries as &!ew in {
+                                    contents(ew)[k] = entry;
+                                }
+                                t = t + 1;
+                            }
+                        }
+                    }
+                    if place >= 0 && a[engine.k_abort()] == 0 {
+                        borrow mut groups as &!gw in {
+                            borrow touched as &tr in {
+                                borrow mut seen as &!sw in {
+                                    borrow part as &pr in {
+                                        borrow entries as &er in {
+                                            index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     reader.drop(heap, rd);
+                    unbox_slice(heap, entries);
+                    unbox_slice(heap, aggs);
+                    unbox_slice(heap, first_of);
+                    unbox_slice(heap, seen);
+                    unbox_slice(heap, part);
+                    unbox_slice(heap, touched);
                 }
             }
         }
