@@ -90,6 +90,7 @@
     "abort_of",
     "abs",
     "after_clause",
+    "against",
     "agg_at",
     "agg_bad",
     "agg_bucket",
@@ -126,6 +127,7 @@
     "bare_kind",
     "bare_kind",
     "bare_tail",
+    "bare_width",
     "base",
     "before",
     "before",
@@ -414,6 +416,7 @@
     "holds_columns",
     "holds_date",
     "holds_dec",
+    "holds_value",
     "i_agg",
     "i_code",
     "i_from",
@@ -823,6 +826,7 @@
     "reversed",
     "rewritable",
     "room",
+    "roomy",
     "rotr64",
     "round_key",
     "row_ceiling",
@@ -916,6 +920,7 @@
     "same_letters",
     "same_letters",
     "scale_literal",
+    "scale_of",
     "scale_of",
     "scale_of",
     "scan",
@@ -1026,6 +1031,7 @@
     "token_at",
     "tokens_at",
     "too_large",
+    "too_long",
     "tool",
     "top_reason",
     "totals",
@@ -1103,5 +1109,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1885
+  "functions": 1892
 }

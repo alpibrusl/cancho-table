@@ -100,12 +100,36 @@ MUTANTS = [
     ("an integer key is taken for a text key", "pqread.cho", "                    let ints = place >= 0 && query.gkind_raw_at(tree, 0) != 0;", "                    let ints = false;"),
     ("a thread takes an integer key for a text key", "pqread.cho", "    let ints = place >= 0 && contents(w.bare)[place] == 1;", "    let ints = false;"),
     ("a null key is grouped by its value", "pqread.cho", "            if at[3 * (row * n + place) + 2] != 2 || k < lo || k > lo + (span - 1) {", "            if k < lo || k > lo + (span - 1) {"),
-    ("a key is not shifted by its row group's least", "pqread.cho", "        if span >= 0 {\n            k = k - lo;\n        }", "        if false {\n            k = k - lo;\n        }"),
+    ("a key is not shifted by its row group's least", "pqread.cho", "            if span >= 0 {\n                k = k - lo;\n            }", "            if false {\n                k = k - lo;\n            }"),
     ("an integer key's group is looked up as text", "pqread.cho", "        if span >= 0 {\n            let (g2, entry) = agg.entry_of_int", "        if false {\n            let (g2, entry) = agg.entry_of_int"),
     ("the span is subtracted before it is compared", "pqread.cho", "    if hi < lo || lo <= 9223372036854775807 - 65536 && hi > lo + 65535 {", "    if hi < lo || hi - lo > 65535 {"),
     ("the end of a bare cell less its value is taken", "agg.cho", "            let first = cells[3 * column];\n            if cells[3 * column + 2] == 2 {", "            let first = cells[3 * column];\n            let n0 = cells[3 * column + 1] - first;\n            if cells[3 * column + 2] == 2 {"),
     # (not mutated: whether the least and most were written, and the bound of 65,536: an index is checked against them row by row, so they bound the time and
     # memory of the read and not its answer)
+    # a `--where` of integers read as their integers (`holds_value`, `kept_rows`), and a cell read bare as long as its text (`bare_width`, `too_long`): each is
+    # noticed by the test of a `--where` of integers
+    ("a value is compared as another operator", "expr.cho", "    return against(plan, query.cond_at(plan, k, 0), query.cond_at(plan, k, 2),", "    return against(plan, query.cond_at(plan, k, 0), 0,"),
+    ("an in holds of its first value only", "expr.cho", "query.cond_at(plan, k, 4), query.cond_at(plan, k, 5), v);", "query.cond_at(plan, k, 4), 1, v);"),
+    ("a bare cell is compared as text", "expr.cho", "        if cells[3 * column + 2] == 2 {\n            verdict = holds_value(plan, k, first);\n        } else if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {\n            borrow mut scr as &!sw in {\n                buffer.clear(sw);\n            }\n            scr = query.unquote(heap, scr, record[first..last]);\n            borrow scr as &sr in {\n                verdict = holds(plan, k, buffer.bytes(sr));\n            }\n        } else {\n            verdict = holds(plan, k, record[first..last]);\n        }\n        if verdict != 1 {", "        if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {\n            borrow mut scr as &!sw in {\n                buffer.clear(sw);\n            }\n            scr = query.unquote(heap, scr, record[first..last]);\n            borrow scr as &sr in {\n                verdict = holds(plan, k, buffer.bytes(sr));\n            }\n        } else {\n            verdict = holds(plan, k, record[first..last]);\n        }\n        if verdict != 1 {"),
+    ("a condition of any type is read bare", "pqread.cho", " && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;", " && (ck == 0 || ck == 2);"),
+    ("a comparison of two columns reads the first bare", "pqread.cho", " && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;", " && query.cond_at(tree, cond, 1) == kind;"),
+    ("a null in a --where's column is taken as its value", "pqread.cho", "                if at[3 * cell + 2] != 2 {\n                    return false;\n                }\n                let said = expr.holds_value", "                let said = expr.holds_value"),
+    ("a branch program is read as and", "pqread.cho", "        let flowed = query.flowed(tree);", "        let flowed = false;"),
+    ("a row the --where drops is added", "pqread.cho", "        if masked && keep[row] == 0 {", "        if false && keep[row] == 0 {"),
+    ("a thread keeps every row", "pqread.cho", "contents(kr2), filtering);\n                                                }", "contents(kr2), false);\n                                                }"),
+    ("a bare cell has no bytes", "pqread.cho", "            size = size + bare_width(vals[row * n + k], scale_of(m, wanted_columns[k]));", "            size = size + 0;"),
+    ("a row on the index path is not measured", "pqread.cho", "        if !room && too_long(at, vals, row, n, which, m, cap, room) {\n            return 0 - 1;", "        if false {\n            return 0 - 1;"),
+    ("every batch is roomy", "pqread.cho", "    return len(batch) + 24 * n <= cap;", "    return len(batch) <= cap;"),
+    ("a row is measured at the most a bare cell can be", "pqread.cho", "    if text + 24 * bares <= cap {\n        return false;\n    }\n    i = 0;", "    if text + 24 * bares <= cap {\n        return false;\n    }\n    i = n;"),
+    ("a negative value has no sign", "pqread.cho", "        // (the magnitude less one, which every 64-bit integer has)\n        sign = 1;", "        // (the magnitude less one, which every 64-bit integer has)\n        sign = 0;"),
+    ("a power of ten less one is its digits", "pqread.cho", "    if v < 0 && d < 19 && u == p - 1 {", "    if false && d < 19 && u == p - 1 {"),
+    ("a decimal has no point", "pqread.cho", "            d = scale + 1;\n        }\n        d = d + 1;", "            d = scale + 1;\n        }"),
+    ("a decimal less than one has no zero", "pqread.cho", "        if d <= scale {\n            d = scale + 1;\n        }", "        if d < scale {\n            d = scale;\n        }"),
+    ("a decimal's scale is not read", "pqread.cho", "    if meta.of(m, c, 6) == meta.decimal() {\n        return meta.of(m, c, 7);", "    if false {\n        return meta.of(m, c, 7);"),
+    # (not mutated: that a key named in the `--where` is grouped by index, and that a `--where` not of bare columns does not try to, which only the time
+    # notices: `kept_rows` reads such a batch row by row; that a condition's name is its own, which is the order the plan writes them in)
+    # (not mutated: the 24 of `too_long`'s bound and `roomy`, which is past the longest a bare cell can be: a smaller bound is not noticed by any row that has
+    # its cells' most; the 19 of `bare_width`, which only 10 to the 19th could pass)
     # a row group passed over by its statistics (`passed_over`): each passes over one that a row could be read from, or one whose read would refuse
     ("an `or` or a `not` passes over", "pqread.cho", "query.count_of(tree, 1) == 0 || query.flowed(tree) || ", "query.count_of(tree, 1) == 0 || "),
     ("a float condition passes over", "pqread.cho", "        if ty != 0 && (ty == 21 || ty != default_kind", "        if ty != 0 && (ty != default_kind"),

@@ -406,6 +406,81 @@ class Parquet(unittest.TestCase):
         self.assertEqual(self.go("--group", "k", "--agg", "count", "--format", "csv", "e.parquet").stdout,
                          b"k,count\n-9223372036854775808,300\n-9223372036854775805,300\n9223372036854775803,300\n9223372036854775807,300\n")
 
+    def test_a_where_of_integers_read_as_their_integers_answers_what_its_text_answers(self):
+        # a `--where` whose every condition is a comparison or `in` of a column of its file's integer or decimal type reads its columns as their
+        # integers and keeps or drops a batch's rows by them before they are grouped (docs/parquet.md section 3): and, or, not, the key in the
+        # `--where`, a text key, every bound and threads, held to the CSV of the same cells with every column typed; a null, a long row
+        import decimal
+        rng = random.Random(20261220)
+        rows = 9000
+        def few(r):
+            return rng.randrange(-3, 4) if r < 2500 else rng.randrange(-300, 300)
+        arrays = {"k": pa.array([few(r) * 7 + 1000 for r in range(rows)], pa.int32()), "c": pa.array(["c%d" % rng.randrange(40) for _ in range(rows)]),
+                  "v": pa.array([rng.randrange(-2 ** 40, 2 ** 40) for _ in range(rows)], pa.int64()), "w": pa.array([rng.randrange(-90, 90) for _ in range(rows)], pa.int16()),
+                  "d": pa.array([decimal.Decimal(rng.randrange(-9999, 9999)).scaleb(-2) for _ in range(rows)], pa.decimal128(9, 2)),
+                  "t": pa.array([rng.choice(TEXTS) for _ in range(rows)])}
+        table = pa.table(arrays)
+        names = list(arrays)
+        cells = [[str(table.column(n)[r].as_py()) for n in names] for r in range(rows)]
+        self.s.write("f.csv", as_csv(names, cells))
+        typed = {"k": ":int", "v": ":int", "w": ":int", "d": ":dec(2)"}
+        wheres = ["w > 0", "w >= 0 and v < 0", "w < -80 or w > 80", "not (w in (1, 2, 3))", "k = 1007", "k != 1007", "k in (993, 1000, 1014) and w <= 10",
+                  "d >= 12.5", "d < 0 or w = 0", "v >= -1099511627776", "w > 1000", "k < 1000 or (w > 0 and not (d > 0))", "w >= -90 and w <= 89", "k = 1000000"]
+        plans = []
+        for where in wheres:
+            plans += [["--where", where, "--group", "k", "--agg", "count,sum:v"], ["--where", where, "--group", "c", "--agg", "count,min:w,max:w"]]
+        plans += [["--where", "w > 0", "--group", "k", "--agg", "count,sum:v", "--threads", "3", "--parallel-min-bytes", "0"],
+                  ["--where", "k = 1007 or w < 0", "--group", "c", "--agg", "count", "--threads", "3", "--parallel-min-bytes", "0"],
+                  ["--where", "w > 0", "--group", "k", "--agg", "count", "--max-rows", "6000"], ["--where", "w > 0", "--group", "k", "--agg", "count", "--max-groups", "20"],
+                  ["--where", "w > 0", "--group", "k", "--agg", "count,sum:v", "--max-state-bytes", "900"], ["--where", "w > 0", "--group", "k", "--agg", "count,mean:v@2"],
+                  ["--where", "w > 0 and t contains a", "--group", "k", "--agg", "count"], ["--where", "w:dec(1) > 0.5", "--group", "k", "--agg", "count"],
+                  ["--where", "w > (k)", "--group", "k", "--agg", "count"]]
+        def written(plan):
+            want = list(plan)
+            for flag in ("--where", "--group"):
+                i = plan.index(flag) + 1
+                for n in typed:
+                    want[i] = re.sub(r"\b%s\b(?!:)" % n, n + typed[n], want[i])
+            k = plan.index("--agg") + 1
+            want[k] = ",".join(x + typed[x.split(":")[1]] if x.count(":") == 1 and "@" not in x and x.split(":")[1] in typed else x for x in plan[k].split(","))
+            want[k] = want[k].replace("mean:v@2", "mean:v:int@2")
+            return want
+        for how in (dict(compression="snappy", row_group_size=700), dict(compression="none", row_group_size=4000, data_page_size=300, write_batch_size=50),
+                    dict(compression="snappy", row_group_size=2000, write_statistics=False)):
+            self.write("f.parquet", table, store_decimal_as_integer=True, **how)
+            for plan in plans:
+                want = written(plan)
+                for shape in (["--format", "csv"], []):
+                    with self.subTest(how=how, plan=plan, shape=shape):
+                        self.assertEqual(same(self.go(*plan, *shape, "f.parquet")), same(run(*self.root, *want, *shape, "f.csv")), want)
+        # a row longer than `--max-line-bytes` is refused where it is when every column is read as text (`:dec(0)`): a cell read bare is as long as its text
+        # (`bare_width`), in every row, on the index path too
+        t = pa.table({"k": pa.array([7] * 600 + [-7] * 600, pa.int32()), "w": pa.array([5] * 1100 + [-2 ** 31 + 1] + [9] * 99, pa.int64()),
+                      "v": pa.array([3] * 900 + [-(10 ** 17 - 1)] + [1] * 299, pa.int64()), "d": pa.array([decimal.Decimal(-5 if r == 1150 else 5).scaleb(-4) for r in range(1200)], pa.decimal128(9, 4))})
+        self.write("l.parquet", t, row_group_size=500, store_decimal_as_integer=True)
+        for cap in map(str, range(1, 41)):
+            for plan, text in ((["--group", "k", "--agg", "count,sum:v"], ["--group", "k:dec(0)", "--agg", "count,sum:v:dec(0)"]),
+                               (["--where", "w > 0", "--group", "k", "--agg", "count,sum:v"], ["--where", "w:dec(0) > 0", "--group", "k:dec(0)", "--agg", "count,sum:v:dec(0)"]),
+                               (["--where", "w != 0 or v = 1", "--group", "k", "--agg", "count"], ["--where", "w:dec(0) != 0 or v:dec(0) = 1", "--group", "k:dec(0)", "--agg", "count"]),
+                               (["--where", "d > 0", "--group", "k", "--agg", "count,sum:w"], ["--where", "d:dec(5) > 0", "--group", "k:dec(0)", "--agg", "count,sum:w:dec(0)"])):
+                with self.subTest(cap=cap, plan=plan):
+                    self.assertEqual(same(self.go(*plan, "--max-line-bytes", cap, "--format", "csv", "l.parquet")), same(self.go(*text, "--max-line-bytes", cap, "--format", "csv", "l.parquet")))
+        # the widest 64-bit integers: the least is 20 bytes of text, the most 19 (and the key 1)
+        for v, fits in ((-2 ** 63, 21), (2 ** 63 - 1, 20), (-10 ** 18, 21), (10 ** 18 - 1, 19), (-1, 3), (0, 2)):
+            t = pa.table({"k": pa.array([1] * 50, pa.int32()), "v": pa.array([v] * 50, pa.int64())})
+            self.write("x.parquet", t)
+            for plan in (["--group", "k", "--agg", "min:v"], ["--where", "v != 7", "--group", "k", "--agg", "count"]):
+                with self.subTest(v=v, plan=plan):
+                    self.assertEqual(self.go(*plan, "--max-line-bytes", str(fits), "x.parquet").status, 0)
+                    self.assertEqual(self.go(*plan, "--max-line-bytes", str(fits - 1), "x.parquet").first_rule(), "limit.record-too-large")
+        # a null in a column of the `--where` is the refusal it is row by row, at its row, kept or dropped
+        for where in ("w > 0", "w < 0", "k = 5 or w > 0"):
+            t = pa.table({"k": pa.array([1, 2] * 900, pa.int32()), "w": pa.array([None if i == 1700 else i % 7 - 3 for i in range(1800)], pa.int64())})
+            self.write("n.parquet", t, row_group_size=1000)
+            r = self.go("--where", where, "--group", "k", "--agg", "count", "n.parquet")
+            with self.subTest(where=where):
+                self.assertEqual((r.status, r.first_rule(), r.error()["detail"]), (8, "parse.parquet-null", {"path": "n.parquet", "row": 1701, "column": "w"}))
+
     def test_a_grouping_on_threads_answers_what_one_core_answers(self):
         # `--threads N` reads a grouping's row groups on up to N threads and adds their groups in the file's order (docs/parquet.md section 3); a thread that meets a
         # refusal, a bound or a note, or a merge that could answer otherwise, and the file is read on one core: so every answer and every refusal is one core's
