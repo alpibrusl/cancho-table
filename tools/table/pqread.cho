@@ -567,6 +567,66 @@ fn kept_rows[&q, &c, &w, &a, &v, &k, &b, &t, &o](tree: &q query.Query, cols: &c 
             k = k + 1;
         }
         let flowed = query.flowed(tree);
+        if !flowed {
+            // only `and`: a condition at a time over the batch, on the rows the ones before it kept, with its operator and a single
+            // value read once; what it says of each row is what the loop below would say
+            var row = 0;
+            while row < count {
+                keep[row] = 1;
+                row = row + 1;
+            }
+            var c = 0;
+            while c < nc {
+                let pc = place[c];
+                let many = query.cond_at(tree, c, 5);
+                var op = query.cond_at(tree, c, 2);
+                if query.cond_at(tree, c, 0) == 2 {
+                    op = 0;
+                }
+                var w = 0;
+                if many == 1 {
+                    w = query.lit_at(tree, query.cond_at(tree, c, 4), 2);
+                }
+                let text = bare[pc] == 2;
+                var cell = pc;
+                row = 0;
+                while row < count {
+                    if keep[row] == 1 {
+                        var said = 0;
+                        if at[3 * cell + 2] == 2 {
+                            let v = vals[cell];
+                            if many != 1 {
+                                said = expr.holds_value(tree, c, v);
+                            } else if op == 0 {
+                                said = ones(v == w);
+                            } else if op == 1 {
+                                said = ones(v != w);
+                            } else if op == 2 {
+                                said = ones(v < w);
+                            } else if op == 3 {
+                                said = ones(v <= w);
+                            } else if op == 4 {
+                                said = ones(v > w);
+                            } else {
+                                said = ones(v >= w);
+                            }
+                        } else if text {
+                            said = text_said(tree, c, vals[cell], memo, g, batch[at[3 * cell]..at[3 * cell + 1]]);
+                            if said < 0 {
+                                return false;
+                            }
+                        } else {
+                            return false;
+                        }
+                        keep[row] = said;
+                    }
+                    cell = cell + n;
+                    row = row + 1;
+                }
+                c = c + 1;
+            }
+            return true;
+        }
         var row = 0;
         while row < count {
             var verdict = 1;
@@ -577,21 +637,9 @@ fn kept_rows[&q, &c, &w, &a, &v, &k, &b, &t, &o](tree: &q query.Query, cols: &c 
                 if at[3 * cell + 2] == 2 {
                     said = expr.holds_value(tree, c, vals[cell]);
                 } else if bare[place[c]] == 2 {
-                    let x = vals[cell];
-                    if x < 0 {
+                    said = text_said(tree, c, vals[cell], memo, g, batch[at[3 * cell]..at[3 * cell + 1]]);
+                    if said < 0 {
                         return false;
-                    }
-                    let slot = c * memo_size() + x;
-                    if x < memo_size() && memo[slot] / 4 == g + 1 {
-                        said = memo[slot] % 4;
-                    } else {
-                        said = expr.holds(tree, c, batch[at[3 * cell]..at[3 * cell + 1]]);
-                        if said >= 2 {
-                            return false;
-                        }
-                        if x < memo_size() {
-                            memo[slot] = (g + 1) * 4 + said;
-                        }
                     }
                 } else {
                     return false;
@@ -622,6 +670,34 @@ fn kept_rows[&q, &c, &w, &a, &v, &k, &b, &t, &o](tree: &q query.Query, cols: &c 
         }
     }
     return true;
+}
+
+// What condition `c` says of a cell of text whose dictionary index in row group `g` is `x` (`kept_rows`): 1 or 0, remembered for the
+// row group's other cells of that index, or -1 when the batch is to be read row by row (a cell with no index, or a refusal).
+fn text_said[&q, &o, &t](tree: &q query.Query, c: int, x: int, memo: &!o [int], g: int, text: &t [byte]) -> [] int {
+    if x < 0 {
+        return 0 - 1;
+    }
+    let slot = c * memo_size() + x;
+    if x < memo_size() && memo[slot] / 4 == g + 1 {
+        return memo[slot] % 4;
+    }
+    let said = expr.holds(tree, c, text);
+    if said >= 2 {
+        return 0 - 1;
+    }
+    if x < memo_size() {
+        memo[slot] = (g + 1) * 4 + said;
+    }
+    return said;
+}
+
+// 1 for true, 0 for false (`kept_rows`).
+fn ones(yes: bool) -> [] int {
+    if yes {
+        return 1;
+    }
+    return 0;
 }
 
 // How many dictionary indexes of a row group a condition of text remembers its answer for (`kept_rows`); a later one is decided each time.

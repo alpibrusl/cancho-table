@@ -699,6 +699,7 @@
     "offset",
     "ok",
     "one_word",
+    "ones",
     "op_add",
     "op_add_days",
     "op_call",
@@ -1132,5 +1133,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1927
+  "functions": 1929
 }
