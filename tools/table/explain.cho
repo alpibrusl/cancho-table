@@ -677,7 +677,7 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
             o = buffer.push(heap, o, byte_of(','));
         }
         o = buffer.append(heap, o, "{\"column\":");
-        o = put_column(heap, o, tree, ns + nw + k, resolved, cols, names, ends);
+        o = put_column(heap, o, tree, query.group_base(tree) + k, resolved, cols, names, ends);
         o = buffer.append(heap, o, ",\"type\":");
         o = put_type(heap, o, query.gkind_at(tree, k));
         if query.gunit_at(tree, k) != 0 {

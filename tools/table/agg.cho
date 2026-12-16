@@ -284,7 +284,7 @@ pub fn add[&h, &q, &c, &d, &e](heap: &!h Heap, g: Groups, tree: &q query.Query, 
             buffer.clear(kw);
         }
         let ng = query.count_of(tree, 2);
-        let base = query.count_of(tree, 0) + query.count_of(tree, 1);
+        let base = query.group_base(tree);
         var j = 0;
         while j < ng && key_bad == 0 {
             let column = cols[base + j];
@@ -527,7 +527,7 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
         return (0 - 1, 0);
     }
     let ng = query.count_of(tree, 2);
-    let base = query.count_of(tree, 0) + query.count_of(tree, 1);
+    let base = query.group_base(tree);
     let na = query.agg_count(tree);
     var need = 0;
     var j = 0;

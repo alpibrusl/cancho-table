@@ -849,9 +849,9 @@ pub fn explain[&h, &g, &p, &q, &n, &d, &l, &m, &k, &s](heap: &!h Heap, args: &g 
             flag = "--where";
             if c.bad_name >= query.name_count(tree) - query.count_of(tree, 4) && query.count_of(tree, 4) > 0 && !query.reporting(tree) {
                 flag = "--order-by";
-            } else if c.bad_name >= ns + nw + ng {
+            } else if c.bad_name >= query.group_base(tree) + ng {
                 flag = "--agg";
-            } else if c.bad_name >= ns + nw {
+            } else if c.bad_name >= query.group_base(tree) {
                 flag = "--group";
             }
             rule = "column.unknown";

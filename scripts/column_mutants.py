@@ -49,6 +49,24 @@ MUTANTS = [
     ("--join-where takes it", "jnflags.cho", "                if what == 0 && query.has_between(tr) {\n                    what = 32;", "                if what == 0 && query.has_between(tr) {\n                    what = 0;"),
     ("the join pushes it to a side", "jnwhere.cho", "if kind == 1 || query.cond_at(tree, leaf, 1) != 0 || query.cond_at(tree, leaf, 0) == 3 {", "if kind == 1 || query.cond_at(tree, leaf, 1) != 0 {"),
     ("--explain does not say the column", "explain.cho", "            o = buffer.append(heap, o, \"\\\",\\\"against\\\":\");", "            o = buffer.append(heap, o, \"\\\",\\\"agai\\\":\");"),
+    # the group's names come after the --where's, which are one a condition and one more a comparison of two columns (`query.group_base`): every place
+    # that finds a group's name or tells a --where name from a group's
+    ("the group's names are counted at one a condition", 'query.cho', '            base = base + 1;', '            base = base;'),
+    ('a typed group key is looked for at the old place', 'query.cho', '        let name = group_base(q) + k;', '        let name = count_of(q, 0) + count_of(q, 1) + k;'),
+    ('the groups are keyed at the old place', 'agg.cho', '        let base = query.group_base(tree);\n        var j = 0;', '        let base = query.count_of(tree, 0) + query.count_of(tree, 1);\n        var j = 0;'),
+    ('the fast groups are keyed at the old place', 'agg.cho', '    let base = query.group_base(tree);\n    let na = query.agg_count(tree);', '    let base = query.count_of(tree, 0) + query.count_of(tree, 1);\n    let na = query.agg_count(tree);'),
+    ('the answer is labelled at the old place', 'frame.cho', '        let base = query.group_base(tree);\n        let na', '        let base = query.count_of(tree, 0) + query.count_of(tree, 1);\n        let na'),
+    ("an aggregate's refusal names the old place", 'engine.cho', '        column = cols[query.group_base(tree) + k - 1000];', '        column = cols[query.count_of(tree, 0) + query.count_of(tree, 1) + k - 1000];'),
+    ("a bucket's rewrite looks at the old place", 'dtfail.cho', 'query.name_at(tree, query.group_base(tree) + k), name)', 'query.name_at(tree, query.count_of(tree, 0) + query.count_of(tree, 1) + k), name)'),
+    ('--explain shows the group at the old place', 'explain.cho', 'o = put_column(heap, o, tree, query.group_base(tree) + k,', 'o = put_column(heap, o, tree, query.count_of(tree, 0) + query.count_of(tree, 1) + k,'),
+    ('an unknown aggregate column is said of --group', 'finish.cho', '} else if c.bad_name >= query.group_base(tree) + ng {', '} else if c.bad_name >= ns + nw + ng {'),
+    ('an unknown group column is said of --where', 'finish.cho', '} else if c.bad_name >= query.group_base(tree) {', '} else if c.bad_name >= ns + nw {'),
+    ('the index flush keys at the old place', 'pqread.cho', '    let base = query.group_base(tree);\n    var i = 0;', '    let base = query.count_of(tree, 0) + query.count_of(tree, 1);\n    var i = 0;'),
+    ('a right column is taken for its own condition', 'pqread.cho', '                        if query.cond_at(tree, c2, 3) == k {', '                        if c2 == k - query.count_of(tree, 0) {'),
+    ('a plan with a comparison of two columns is masked', 'pqread.cho', '    if query.has_between(tree) {\n        return false;\n    }\n    region r {', '    region r {'),
+    # (not mutated: `by_index`'s base, which no answer reads: a plan with a comparison of two columns has no batch kept or dropped by its values,
+    # `kept_rows`, so no batch is grouped by its indexes; and `qsql.render`'s four, which a plan with a comparison of two columns never reaches: it has no
+    # spelling in --query)
 ]
 
 if __name__ == "__main__":

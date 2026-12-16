@@ -231,7 +231,7 @@ pub fn prepare[&h, &q, &n, &e](heap: &!h Heap, tree: &q query.Query, names: &n b
         head = buffer.push(heap, head, byte_of(']'));
     } else {
         let ng = query.count_of(tree, 2);
-        let base = query.count_of(tree, 0) + query.count_of(tree, 1);
+        let base = query.group_base(tree);
         let na = query.agg_count(tree);
         var m = 0;
         while m < ng + na {

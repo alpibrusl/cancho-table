@@ -121,7 +121,7 @@ fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m 
         return 0 - 1;
     }
     let text = query.gkind_raw_at(tree, 0) == 0;
-    let base = query.count_of(tree, 0) + query.count_of(tree, 1);
+    let base = query.group_base(tree);
     let key = cols[base];
     var place = 0 - 1;
     var i = 0;
@@ -286,7 +286,7 @@ fn index_flush[&g, &q, &o, &s, &p, &e](groups: &!g agg.Groups, tree: &q query.Qu
 // it (docs/parquet.md section 3): a column compared with another is read as text.
 fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &!b [int]) -> [] int {
     let ng = query.count_of(tree, 2);
-    let base = query.count_of(tree, 0) + query.count_of(tree, 1);
+    let base = query.group_base(tree);
     var i = 0;
     while i < len(which) {
         let c = which[i];
@@ -299,11 +299,22 @@ fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.
                 if k >= base && k < base + ng {
                     ok = ok && query.gkind_raw_at(tree, k - base) == kind;
                 } else if k >= w0 && k < base {
-                    // a condition of `--where`, one name each, in their order (the second column of a comparison of two is named after the aggregates,
-                    // and is read as text: it is no aggregate)
-                    let cond = k - w0;
-                    let ck = query.cond_at(tree, cond, 0);
-                    ok = ok && query.cond_at(tree, cond, 3) == k && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;
+                    // a name of `--where`: the left column of its condition, a comparison or `in` of values of the file's type; the right column of a
+                    // comparison of two (`query.group_base`) is the left one of none, and is read as text
+                    var cond = 0 - 1;
+                    var c2 = 0;
+                    while c2 < query.count_of(tree, 1) {
+                        if query.cond_at(tree, c2, 3) == k {
+                            cond = c2;
+                        }
+                        c2 = c2 + 1;
+                    }
+                    if cond < 0 {
+                        ok = false;
+                    } else {
+                        let ck = query.cond_at(tree, cond, 0);
+                        ok = ok && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;
+                    }
                 } else {
                     var by_agg = false;
                     var a = 0;

@@ -196,6 +196,118 @@ class ColumnComparison(unittest.TestCase):
         r = self.tool("t.csv", "--where", "a:int >= (b:int)", "--agg", "count,sum:a:int")
         self.assertEqual(r.status, 0, r)
 
+    def test_groups_are_by_the_group_columns_whatever_the_where_compares(self):
+        """A comparison of two columns names two columns in --where. The group's columns come after them, so a plan that groups after such a condition
+        groups by its own columns (it grouped by the right column of the comparison, and by the next name after it): random plans of comparisons
+        of two columns, with values, `in`, `and`, `or` and `not`, grouped by text and by integers, against a Python reference, on one core and four, from CSV
+        and from Parquet."""
+        rng = random.Random(41)
+        rows = [(rng.choice("xyz"), rng.choice("pq"), str(rng.randint(0, 4)), str(rng.randint(0, 4)), str(rng.randint(-3, 9))) for _ in range(600)]
+        self.s.write("g.csv", csv_bytes(rows, ["k", "c", "a", "b", "v"]))
+        sources = ["g.csv"]
+        try:
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+        except ImportError:
+            pa = None
+        if pa is not None:
+            cols = list(zip(*rows))
+            table = pa.table({"k": cols[0], "c": cols[1], "a": [int(x) for x in cols[2]], "b": [int(x) for x in cols[3]], "v": [int(x) for x in cols[4]]})
+            pq.write_table(table, str(self.s.dir / "g.parquet"), row_group_size=97, use_dictionary=["k", "c"])
+            sources.append("g.parquet")
+        at = {"k": 0, "c": 1, "a": 2, "b": 3, "v": 4}
+        ints = {"a", "b", "v"}
+        leaves = [
+            ("a:int < (b:int)", lambda r: int(r[2]) < int(r[3])),
+            ("a:int >= (b:int)", lambda r: int(r[2]) >= int(r[3])),
+            ("b:int = (v:int)", lambda r: int(r[3]) == int(r[4])),
+            ("c < (k)", lambda r: r[1] < r[0]),
+            ("c = p", lambda r: r[1] == "p"),
+            ("k != x", lambda r: r[0] != "x"),
+            ("v:int > 3", lambda r: int(r[4]) > 3),
+            ("a:int in (1, 2)", lambda r: int(r[2]) in (1, 2)),
+        ]
+        groups = [["k"], ["c"], ["k", "c"], ["a"], ["b", "k"], ["v"]]
+        checked = 0
+        for _ in range(70):
+            chosen = rng.sample(leaves, rng.randint(1, 3))
+            if not any("(" in text and text.index("(") > text.index(" ") and not text.split()[1] == "in" for text, _ in chosen):
+                chosen[0] = rng.choice(leaves[:4])
+            conn = rng.choice(["and", "or"])
+            text = (" %s " % conn).join(t for t, _ in chosen)
+            tests = [f for _, f in chosen]
+            keep = (lambda r, tests=tests: all(f(r) for f in tests)) if conn == "and" else (lambda r, tests=tests: any(f(r) for f in tests))
+            if rng.random() < 0.3:
+                text = "not (%s)" % text
+                keep = (lambda r, inner=keep: not inner(r))
+            group = rng.choice(groups)
+            want = {}
+            for r in rows:
+                if keep(r):
+                    g = tuple(r[at[n]] for n in group)
+                    n, total = want.get(g, (0, 0))
+                    want[g] = (n + 1, total + int(r[4]))
+            want = sorted(tuple(g) + (str(n), str(total)) for g, (n, total) in want.items())
+            flags = ["--where", text, "--group", ",".join(n + ":int" if n in ints else n for n in group), "--agg", "count,sum:v:int", "--format", "csv"]
+            for source in sources:
+                for threads in (1, 4):
+                    extra = [] if threads == 1 else ["--threads", "4"]
+                    if source.endswith(".parquet"):
+                        extra += ["--input-format", "parquet"]
+                    if threads > 1 and source.endswith(".csv"):
+                        extra += ["--chunk-bytes", "64", "--parallel-min-bytes", "0"]
+                    r = run_argv([binary(), "--root", self.s.dir, *flags, *extra, source])
+                    self.assertEqual(r.status, 0, r)
+                    lines = r.stdout.decode().splitlines()
+                    self.assertEqual(lines[0].split(","), group + ["count", "sum:v"], (text, group, source, threads))
+                    self.assertEqual(sorted(tuple(l.split(",")) for l in lines[1:]), want, (text, group, source, threads))
+                    checked += 1
+        self.assertEqual(checked, 70 * 2 * len(sources))
+
+    def test_after_a_comparison_of_two_columns_each_flag_names_its_own_columns(self):
+        """What the plan says of its group columns after a comparison of two columns is said of them: a type that conflicts with the --where's,
+        a group key refused, the repair of a date that is not one, --explain, an unknown name in each flag, a `distinct` (grouped the old way), and
+        a group of text by its dictionary indexes from Parquet with the right column of text too."""
+        self.s.write("h.csv", csv_bytes([("x", "p", "1", "2", "5"), ("y", "q", "3", "1", "oops"), ("x", "q", "0", "4", "7")], ["k", "c", "a", "b", "v"]))
+        r = self.tool("h.csv", "--where", "v:int > 3 or a:int < (b:int)", "--group", "v:dec(2)")
+        self.assertEqual((r.status, r.doc()["error"]["rule"], r.doc()["error"]["detail"]["column"]), (2, "column.type-conflict", "v"), r)
+        r = self.tool("h.csv", "--where", "a:int < (b:int) or c = q", "--group", "v:int", "--agg", "count,distinct:c")
+        self.assertEqual((r.doc()["error"]["detail"]["context"], r.doc()["error"]["detail"]["column"], r.doc()["error"]["detail"]["row"]), ("group", "v", 2), r)
+        r = self.tool("h.csv", "--where", "a:int < (b:int)", "--group", "k", "--agg", "count,distinct:c", "--format", "csv")
+        self.assertEqual(r.stdout.decode().splitlines(), ["k,count,distinct:c", "x,2,2"], r)
+        self.s.write("d.csv", csv_bytes([("x", "1", "2", "2026-01-02"), ("y", "0", "5", "2026-01-03 10:00:00")], ["k", "a", "b", "d"]))
+        r = self.tool("d.csv", "--where", "a:int < (b:int)", "--group", "d:date")
+        e = r.doc()["error"]
+        self.assertEqual((e["detail"]["column"], e["detail"]["row"], e["repair"]["kind"]), ("d", 2, "choose"), r)
+        self.assertIn("d:datetime", e["repair"]["options"][0]["argv"], r)
+        r = self.tool("h.csv", "--where", "c < (b)", "--group", "k", "--explain")
+        plan = r.doc()["data"]["explain"]["plan"]
+        self.assertEqual((plan["where"][0]["against"]["name"], plan["group"][0]["column"]["name"]), ("b", "k"), r)
+        for where, group, agg, flag in (("c < (zz)", "k", "count", "--where"), ("c < (b)", "zz", "count", "--group"), ("c < (b)", "k", "sum:zz:int", "--agg")):
+            r = self.tool("h.csv", "--where", where, "--group", group, "--agg", agg)
+            self.assertEqual((r.doc()["error"]["rule"], r.doc()["error"]["detail"]["flag"], r.doc()["error"]["detail"]["name"]), ("column.unknown", flag, "zz"), r)
+        try:
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+        except ImportError:
+            return
+        rng = random.Random(43)
+        rows = [(rng.choice(["ab", "b", "ba", "c"]), rng.choice(["a", "bb", "c"]), rng.randint(0, 9)) for _ in range(900)]
+        pq.write_table(pa.table({"k": [r[0] for r in rows], "c": [r[1] for r in rows], "v": [r[2] for r in rows]}), str(self.s.dir / "i.parquet"), row_group_size=211)
+        for where, test in (("c < (k)", lambda r: r[1] < r[0]), ("k >= (c)", lambda r: r[0] >= r[1]), ("c < (k) and v:int > 4", lambda r: r[1] < r[0] and r[2] > 4)):
+            for group, at in (("c", 1), ("k", 0)):
+                want = {}
+                for row in rows:
+                    if test(row):
+                        n, total = want.get(row[at], (0, 0))
+                        want[row[at]] = (n + 1, total + row[2])
+                for threads in ("1", "4"):
+                    r = run_argv([binary(), "--root", self.s.dir, "--input-format", "parquet", "--where", where, "--group", group, "--agg", "count,sum:v:int", "--threads", threads, "--format", "csv", "i.parquet"])
+                    self.assertEqual(r.status, 0, r)
+                    lines = r.stdout.decode().splitlines()
+                    self.assertEqual(lines[0], group + ",count,sum:v", (where, group, threads))
+                    self.assertEqual(sorted(lines[1:]), sorted("%s,%d,%d" % (g, n, t) for g, (n, t) in want.items()), (where, group, threads))
+
     def test_a_join_runs_it_on_the_joined_row(self):
         self.s.write("today.csv", csv_bytes([("1", "5"), ("2", "3"), ("3", "9")], ["k", "bid"]))
         self.s.write("prev.csv", csv_bytes([("1", "4"), ("2", "3"), ("3", "10")], ["k", "t_bid"]))
