@@ -694,9 +694,20 @@ class Parquet(unittest.TestCase):
         self.assertEqual((r.status, r.first_rule()), (8, "parse.parquet-damaged"))
         self.assertEqual((r.error()["detail"]["column"], r.error()["detail"]["reason"]), ("b", "checksum"))
 
+    def test_a_zstandard_file_is_read_as_its_uncompressed_twin(self):
+        table = pa.table({"k": ["k%d" % (i % 7) for i in range(5000)], "v": [i * 3 - 2000 for i in range(5000)], "s": ["w%d" % (i * 13 % 101) for i in range(5000)]})
+        self.write("z.parquet", table, compression="zstd", row_group_size=1200)
+        self.write("n.parquet", table, compression="none", row_group_size=1200)
+        for plan in (["--group", "k", "--agg", "count,sum:v:int,distinct:s"], ["--where", "v>=1000", "--select", "k,v,s"], ["--rows"]):
+            for threads in ("1", "4"):
+                with self.subTest(plan=plan, threads=threads):
+                    z, n = self.go("--threads", threads, *plan, "z.parquet").data(), self.go("--threads", threads, *plan, "n.parquet").data()
+                    self.assertEqual(z, n)
+                    self.assertTrue(z.get("rows") or z.get("row_count"))
+
     def test_what_is_not_read_is_refused_by_name(self):
         self.write("f.parquet", pa.table({"a": [1], "l": [[1]]}))
-        self.write("z.parquet", pa.table({"a": [1]}), compression="zstd")
+        self.write("z.parquet", pa.table({"a": [1]}), compression="brotli")
         self.s.write("not.parquet", "a,b\n1,2\n1,2\n1,2\n")
         self.s.write("small.parquet", "PAR1")
         for name, plan, rule, reason, column in (

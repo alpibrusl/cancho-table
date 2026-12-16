@@ -17,7 +17,7 @@ Every plan works as on a CSV file of the same cells with each column's type writ
 |---|---|
 | columns | one value a row, also inside structs, as `struct.field` |
 | types | booleans, integers, floats, decimals, text, bytes, dates, times, timestamps, UUIDs |
-| compression | Snappy, gzip, none |
+| compression | Snappy, gzip, Zstandard, none |
 | encodings | plain, dictionary, run-length, in pages of version 1 and 2, with their checksums verified when they have them |
 
 That is what PyArrow, pandas and DuckDB write unless told otherwise. A column that is not read is refused only when the plan names it; `--rows`, and a plan without `--select`, name all of them.
@@ -52,7 +52,7 @@ of JSON lines (docs/readers.md section 5.3), and the repair runs.
 | rule | when |
 |---|---|
 | `parse.parquet-null` | a column the plan reads has a null |
-| `parse.parquet-unsupported` | a list or a map, another type, encoding or compression (zstd, Brotli, LZ4), an encrypted file, a column kept in another file |
+| `parse.parquet-unsupported` | a list or a map, another type, encoding or compression (Brotli, LZ4), an encrypted file, a column kept in another file |
 | `parse.parquet-damaged` | not a Parquet file, or cut, or a page that does not decode or is not what its checksum says |
 | `limit.parquet-too-large` | past a bound of section 3 |
 | `limit.record-too-large` | the cells the plan reads of one row are more than `--max-line-bytes` |
