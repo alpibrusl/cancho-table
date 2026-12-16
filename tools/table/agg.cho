@@ -464,6 +464,28 @@ pub fn entry_of_text[&h, &t](heap: &!h Heap, g: Groups, key: &t [byte]) -> [heap
     return (Groups { index: index, acc: acc, seen: seen, keyb: kb, dkey: dkey, held: held, pairs: pairs, stride: stride, memo: memo }, entry);
 }
 
+// The group whose key is the one integer `v` (a typed key, its 8 bytes as `add_fast` writes them), in a plan of one such group column: its entry, or -1.
+pub fn entry_of_int[&h](heap: &!h Heap, g: Groups, v: int) -> [heap] (Groups, int) {
+    let Groups { index, acc, seen, keyb, dkey, held, pairs, stride, memo } = g;
+    var kb = keyb;
+    borrow mut kb as &!kw in {
+        buffer.clear(kw);
+    }
+    kb = put_length(heap, kb, 8);
+    var i = 0;
+    while i < 8 {
+        kb = buffer.push(heap, kb, value_byte(v, i));
+        i = i + 1;
+    }
+    var entry = 0 - 1;
+    borrow kb as &kr in {
+        borrow index as &mr in {
+            entry = gmap.find_h(mr, buffer.bytes(kr), gmap.hash(buffer.bytes(kr)));
+        }
+    }
+    return (Groups { index: index, acc: acc, seen: seen, keyb: kb, dkey: dkey, held: held, pairs: pairs, stride: stride, memo: memo }, entry);
+}
+
 // What `add` does for `extra` more rows of group `entry`, made by an earlier row, in a plan whose aggregates are counts, and
 // sums, means, least or most of integers (pqread's grouping by dictionary index). part[4 * a + 0] and [4 * a + 1] are the sums of
 // the rows' low 32 bits and the rest of aggregate a's integer, as `add` adds them; [4 * a + 2] and [4 * a + 3] their least and
@@ -574,15 +596,15 @@ pub fn add_fast[&g, &q, &c, &d, &e](g: &!g Groups, tree: &q query.Query, cols: &
         while j < ng {
             let column = cols[base + j];
             let first = cells[3 * column];
-            let n = cells[3 * column + 1] - first;
             if cells[3 * column + 2] == 2 {
-                // a bare value: the integer is the look (it has no text)
+                // a bare value: the integer is the look (it has no text, and its end, 0, less the integer is no length: it overflows for the least integer)
                 look = wrapping_add(wrapping_mul(look, 31), first);
             } else {
+                let n = cells[3 * column + 1] - first;
                 look = wrapping_add(wrapping_mul(look, 31), n);
-            }
-            if n > 0 && cells[3 * column + 2] != 2 {
-                look = wrapping_add(wrapping_mul(wrapping_add(wrapping_mul(look, 31), int_of(record[first])), 31), int_of(record[first + n - 1]));
+                if n > 0 {
+                    look = wrapping_add(wrapping_mul(wrapping_add(wrapping_mul(look, 31), int_of(record[first])), 31), int_of(record[first + n - 1]));
+                }
             }
             j = j + 1;
         }
