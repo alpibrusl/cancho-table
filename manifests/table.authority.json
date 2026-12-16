@@ -622,6 +622,7 @@
     "max_defs",
     "max_depth",
     "memo_size",
+    "memo_size",
     "memory",
     "mentions_join",
     "message_of",
@@ -1109,5 +1110,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1892
+  "functions": 1894
 }
