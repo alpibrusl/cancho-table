@@ -71,7 +71,7 @@ MUTANTS = [
     ("the row of a refused cell is one low", "engine.cho", "    a[k_err_fn()] = -1;\n    a[k_err_row()] = a[k_records()];", "    a[k_err_fn()] = -1;\n    a[k_err_row()] = a[k_records()] - 1;"),
     ("the row of a refused aggregate cell is one low", "engine.cho", "    a[k_err_row()] = a[k_records()];\n    a[k_err_line()] = opened;\n    return column;", "    a[k_err_row()] = a[k_records()] - 1;\n    a[k_err_line()] = opened;\n    return column;"),
     ("a refused value is kept whole", "engine.cho", "    if last - first > 64 {", "    if last - first > 6400 {"),
-    ("every unknown name is in --select", "finish.cho", "            } else if c.bad_name >= ns + nw + ng {", "            } else if c.bad_name >= ns + nw + ng + 5 {"),
+    ("every unknown name is in --select", "finish.cho", "            } else if c.bad_name >= query.group_base(tree) + ng {", "            } else if c.bad_name >= query.group_base(tree) + ng + 5 {"),
     ("a grouping with no --agg counts nothing", "table.cho", "            tree = query.add_agg(heap, tree, 0, -1, 0, 0);", "            tree = query.add_agg(heap, tree, 1, 0, 1, 0);"),
 ]
 

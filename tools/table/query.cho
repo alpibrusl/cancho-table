@@ -403,7 +403,7 @@ pub fn typed_mention[&q, &c](q: &q Query, cols: &c [int], column: int, from: int
     }
     k = 0;
     while k < count_of(q, 2) {
-        let name = count_of(q, 0) + count_of(q, 1) + k;
+        let name = group_base(q) + k;
         if gkind_at(q, k) != 0 && cols[name] == column {
             if seen >= from {
                 return (gkind_at(q, k), name);
@@ -508,6 +508,20 @@ pub fn cond_at[&q](q: &q Query, k: int, field: int) -> [] int {
 // The kind of the condition read last (3 is a comparison of two columns), for the reader that has just added one.
 pub fn last_cond_kind[&q](q: &q Query) -> [] int {
     return vec.get(q.conds, vec.size(q.conds) - 7);
+}
+
+// The index of the first `--group` name: the names for select, then those of `--where`, which are one a condition and one more for the right
+// column of each comparison of two columns (kind 3, `expr.parse_cond`), named after its left one.
+pub fn group_base[&q](q: &q Query) -> [] int {
+    var base = count_of(q, 0) + count_of(q, 1);
+    var k = 0;
+    while 7 * k < vec.size(q.conds) {
+        if vec.get(q.conds, 7 * k) == 3 {
+            base = base + 1;
+        }
+        k = k + 1;
+    }
+    return base;
 }
 
 // Whether any condition compares two columns (kind 3).

@@ -47,7 +47,7 @@ MUTANTS = [
     ("a name that begins with # is not escaped", E, "        if len(given) > 0 && int_of(given[0]) == '#' {", "        if false && len(given) > 0 && int_of(given[0]) == '#' {"),
     ("contains is in", E, '            o = buffer.append(heap, o, "contains");', '            o = buffer.append(heap, o, "in");'),
     ("the values begin at the first literal of the plan", E, "text.append_json(heap, o, query.lit_bytes(tree, first + l))", "text.append_json(heap, o, query.lit_bytes(tree, l))"),
-    ("a group column is a selected one", E, "put_column(heap, o, tree, ns + nw + k, resolved, cols, names, ends)", "put_column(heap, o, tree, ns + k, resolved, cols, names, ends)"),
+    ("a group column is a selected one", E, "put_column(heap, o, tree, query.group_base(tree) + k, resolved, cols, names, ends)", "put_column(heap, o, tree, ns + k, resolved, cols, names, ends)"),
     ("a mean of the column's own scale has one", E, "if mean == 0 || mean == 100 {", "if mean == 0 {"),
     ("the scale of a mean is one off", E, "o = buffer.push_nat(heap, o, mean - 1);", "o = buffer.push_nat(heap, o, mean);"),
     ("an ascending key is descending", E, "o = put_bool(heap, o, flags % 2 == 1);", "o = put_bool(heap, o, flags % 2 == 0);"),

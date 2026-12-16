@@ -414,7 +414,7 @@ fn note_agg_refusal[&q, &c, &d, &e, &a](tree: &q query.Query, cols: &c [int], re
     var function = -3;
     var which = k - 1000;
     if k >= 1000 {
-        column = cols[query.count_of(tree, 0) + query.count_of(tree, 1) + k - 1000];
+        column = cols[query.group_base(tree) + k - 1000];
     } else {
         column = cols[query.agg_at(tree, k, 1)];
         function = query.agg_at(tree, k, 0);

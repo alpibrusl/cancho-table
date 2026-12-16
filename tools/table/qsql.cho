@@ -430,7 +430,7 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
     var j = 0;
     while j < ng {
         // (a type the file gives its column needs no spelling: the query takes it again, docs/parquet.md section 1)
-        if query.gkind_raw_at(tree, j) != 0 && query.gkind_raw_at(tree, j) != query.default_at(tree, ns + nw + j) {
+        if query.gkind_raw_at(tree, j) != 0 && query.gkind_raw_at(tree, j) != query.default_at(tree, query.group_base(tree) + j) {
             return (out, extra, 6);
         }
         j = j + 1;
@@ -451,7 +451,7 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
     } else {
         j = 0;
         while j < ng {
-            out = put_name(heap, out, tree, ns + nw + j);
+            out = put_name(heap, out, tree, query.group_base(tree) + j);
             out = buffer.append(heap, out, ", ");
             j = j + 1;
         }
@@ -520,7 +520,7 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
             if j > 0 {
                 out = buffer.append(heap, out, ", ");
             }
-            out = put_name(heap, out, tree, ns + nw + j);
+            out = put_name(heap, out, tree, query.group_base(tree) + j);
             j = j + 1;
         }
     }
@@ -563,9 +563,9 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
         }
         j = 0;
         while j < ng && !found {
-            if bytes.equal(query.name_at(tree, ns + nw + j), label) && query.kind_at(tree, ns + nw + j) < 0 {
+            if bytes.equal(query.name_at(tree, query.group_base(tree) + j), label) && query.kind_at(tree, query.group_base(tree) + j) < 0 {
                 out = buffer.append(heap, out, " order by ");
-                out = put_name(heap, out, tree, ns + nw + j);
+                out = put_name(heap, out, tree, query.group_base(tree) + j);
                 found = true;
             }
             j = j + 1;

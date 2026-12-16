@@ -52,7 +52,7 @@ MUTANTS = [
     ("a column of nulls alone is typed", "pqread.cho", "    if kind != meta.stamp() && meta.of(m, c, 8) == 1 {", "    if false {"),
     ("a float is text", "pqread.cho", "    if kind == meta.floating() {\n        return 21;", "    if kind == meta.floating() {\n        return 0;"),
     ("the statement of --explain reads the where without the types", "qsql.cho", "orparse.read_tree(heap, query.copy_defaults(heap, query.empty(heap), tree), ", "orparse.read_tree(heap, query.empty(heap), "),
-    ("a group the file types has no statement", "qsql.cho", " && query.gkind_raw_at(tree, j) != query.default_at(tree, ns + nw + j) {", " {"),
+    ("a group the file types has no statement", "qsql.cho", " && query.gkind_raw_at(tree, j) != query.default_at(tree, query.group_base(tree) + j) {", " {"),
     # a sorted row moves every field (jrec.csv_record): the columns the plan does not read must be 0, 0, 0 again
     ("the fields a sorted row moved are kept", "pqread.cho", "                                        if rebuilt {\n", "                                        if false {\n"),
     # an integer of the file's own type read with no text (docs/parquet.md section 3): the choice (pqread.bare_of), the cells, and agg's reads of them
@@ -138,8 +138,8 @@ MUTANTS = [
     ("an index past the memo is not decided", "pqread.cho", "                    if x < memo_size() && memo[slot] / 4 == g + 1 {", "                    if memo[slot] / 4 == g + 1 {"),
     # (not mutated: which columns of text are read with their indexes, and how many indexes are remembered, which only the time notices: a column read so
     # still has its text, `index_kind` takes no integer, a batch whose condition's column has no index is read row by row, and an index past the memo is
-    # decided each time; that a plan with a comparison of two columns is not masked: such a plan with `--group` groups by another column than the one it
-    # names, on CSV as on Parquet, so no test of it holds the mask to an answer)
+    # decided each time; that a plan with a comparison of two columns is not masked, and how a name of the --where is told from the right
+    # column of such a comparison, are in scripts/column_mutants.py, whose tests hold them)
     # a row group passed over by its statistics (`passed_over`): each passes over one that a row could be read from, or one whose read would refuse
     ("an `or` or a `not` passes over", "pqread.cho", "query.count_of(tree, 1) == 0 || query.flowed(tree) || ", "query.count_of(tree, 1) == 0 || "),
     ("a float condition passes over", "pqread.cho", "        if ty != 0 && (ty == 21 || ty != default_kind", "        if ty != 0 && (ty != default_kind"),

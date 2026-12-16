@@ -232,7 +232,7 @@ fn rewritable[&q, &n](tree: &q query.Query, from: int, name: &n [byte]) -> [] bo
     }
     k = 0;
     while k < query.count_of(tree, 2) {
-        if query.gkind_at(tree, k) == from && !bytes.equal(query.name_at(tree, query.count_of(tree, 0) + query.count_of(tree, 1) + k), name) {
+        if query.gkind_at(tree, k) == from && !bytes.equal(query.name_at(tree, query.group_base(tree) + k), name) {
             return false;
         }
         k = k + 1;
