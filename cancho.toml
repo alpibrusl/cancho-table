@@ -1,6 +1,6 @@
 [package]
 name = "table"
-cancho = "0.1.3"   # the compiler these sources were written for
+cancho = "0.1.4"   # the compiler these sources were written for
 
 # `contract` is not a directory here: it is cancho-tools' package, one store per
 # module, pinned to a commit. `toolbox.built` is not in the package; it is this
