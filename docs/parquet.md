@@ -76,8 +76,10 @@ join or a computed column, write the columns it needs with `--format csv --out F
 - **A key is grouped by an index in its row group.** In such a plan with one group column and aggregates that are counts or integers read so, a row group's rows are counted by an index of
   their key: a text key's index in the row group's dictionary (`reader.open_bare`, 2), and an integer key's value less the least its writer wrote for the row group (`meta.chunk`), when the
   least and the most are fewer than 65,536 apart. Each index's rows are added to its group at once when the row group ends; the first row of each index makes or finds the group as any
-  row does. With a `--where` of such columns, a batch's rows are kept or dropped by their values first, and the key may be one of them. A batch with a null, a
-  `--where` of a column read as text, a row too long, a key a page holds without a dictionary, or a value outside the least and the most is read row by row. The first row of each index meets any refusal (a
+  row does. With a `--where`, a batch's rows are kept or dropped first, and the key may be in it: a condition on an integer read so by its value, and one on
+  a column of text, which is then read with its dictionary indexes too, once an index of a row group, by the index's text, since its answer is its text's. A batch
+  with a null, a page without a dictionary, a cell a typed condition refuses, a comparison of two columns, a row too long, or a value outside the least and the
+  most is read row by row. The first row of each index meets any refusal (a
   row too long, a group past `--max-groups`) where it would row by row, so the answer and every refusal are the same bytes.
 - **A grouping on threads.** With `--threads N`, a grouping (`--group` or `--agg`) of a file of at least `--parallel-min-bytes` is read by up to N threads, one a row group at most: each
   reads a run of row groups with a file of its own, as the one-core read reads them, and the parent adds their groups in the file's order (`agg.merge`, as for a CSV file). A

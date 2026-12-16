@@ -113,7 +113,7 @@ MUTANTS = [
     ("a bare cell is compared as text", "expr.cho", "        if cells[3 * column + 2] == 2 {\n            verdict = holds_value(plan, k, first);\n        } else if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {\n            borrow mut scr as &!sw in {\n                buffer.clear(sw);\n            }\n            scr = query.unquote(heap, scr, record[first..last]);\n            borrow scr as &sr in {\n                verdict = holds(plan, k, buffer.bytes(sr));\n            }\n        } else {\n            verdict = holds(plan, k, record[first..last]);\n        }\n        if verdict != 1 {", "        if cells[3 * column + 2] == 1 && index_of_byte(record[first..last], byte_of(34)) >= 0 {\n            borrow mut scr as &!sw in {\n                buffer.clear(sw);\n            }\n            scr = query.unquote(heap, scr, record[first..last]);\n            borrow scr as &sr in {\n                verdict = holds(plan, k, buffer.bytes(sr));\n            }\n        } else {\n            verdict = holds(plan, k, record[first..last]);\n        }\n        if verdict != 1 {"),
     ("a condition of any type is read bare", "pqread.cho", " && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;", " && (ck == 0 || ck == 2);"),
     ("a comparison of two columns reads the first bare", "pqread.cho", " && (ck == 0 || ck == 2) && query.cond_at(tree, cond, 1) == kind;", " && query.cond_at(tree, cond, 1) == kind;"),
-    ("a null in a --where's column is taken as its value", "pqread.cho", "                if at[3 * cell + 2] != 2 {\n                    return false;\n                }\n                let said = expr.holds_value", "                let said = expr.holds_value"),
+    ("a null in a --where's column is taken as its value", "pqread.cho", "                if at[3 * cell + 2] == 2 {\n                    said = expr.holds_value", "                if at[3 * cell + 2] == 2 || bare[place[c]] == 1 {\n                    said = expr.holds_value"),
     ("a branch program is read as and", "pqread.cho", "        let flowed = query.flowed(tree);", "        let flowed = false;"),
     ("a row the --where drops is added", "pqread.cho", "        if masked && keep[row] == 0 {", "        if false && keep[row] == 0 {"),
     ("a thread keeps every row", "pqread.cho", "contents(kr2), filtering);\n                                                }", "contents(kr2), false);\n                                                }"),
@@ -130,6 +130,16 @@ MUTANTS = [
     # notices: `kept_rows` reads such a batch row by row; that a condition's name is its own, which is the order the plan writes them in)
     # (not mutated: the 24 of `too_long`'s bound and `roomy`, which is past the longest a bare cell can be: a smaller bound is not noticed by any row that has
     # its cells' most; the 19 of `bare_width`, which only 10 to the 19th could pass)
+    # a `--where` of text decided once a dictionary index of a row group (`text_bare`, `kept_rows`, `memo`): each is noticed by the test of a `--where` of text
+    ("a condition's answer is not remembered by its row group", "pqread.cho", "memo[slot] / 4 == g + 1 {", "memo[slot] / 4 >= 1 {"),
+    ("a condition's answer is remembered for every condition at once", "pqread.cho", "                    let slot = c * memo_size() + x;", "                    let slot = x;"),
+    ("a cell with no index is decided by index -1", "pqread.cho", "                    if x < 0 {\n                        return false;\n                    }\n                    let slot", "                    let slot"),
+    ("a refusal of a typed condition on text is an answer", "pqread.cho", "                        if said >= 2 {\n                            return false;\n                        }\n                        if x < memo_size()", "                        if x < memo_size()"),
+    ("an index past the memo is not decided", "pqread.cho", "                    if x < memo_size() && memo[slot] / 4 == g + 1 {", "                    if memo[slot] / 4 == g + 1 {"),
+    # (not mutated: which columns of text are read with their indexes, and how many indexes are remembered, which only the time notices: a column read so
+    # still has its text, `index_kind` takes no integer, a batch whose condition's column has no index is read row by row, and an index past the memo is
+    # decided each time; that a plan with a comparison of two columns is not masked: such a plan with `--group` groups by another column than the one it
+    # names, on CSV as on Parquet, so no test of it holds the mask to an answer)
     # a row group passed over by its statistics (`passed_over`): each passes over one that a row could be read from, or one whose read would refuse
     ("an `or` or a `not` passes over", "pqread.cho", "query.count_of(tree, 1) == 0 || query.flowed(tree) || ", "query.count_of(tree, 1) == 0 || "),
     ("a float condition passes over", "pqread.cho", "        if ty != 0 && (ty == 21 || ty != default_kind", "        if ty != 0 && (ty != default_kind"),
