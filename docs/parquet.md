@@ -94,18 +94,22 @@ join or a computed column, write the columns it needs with `--format csv --out F
   would have refused, as for a column the plan does not name. It is so on one core and on threads, in any plan but a report.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
-Measured on an Apple M-series Mac (16 cores), 2026-12-15, load 2.5 to 4, a file of 20 million rows and seven columns in 20 row groups of a million (329 MB, Snappy, written by
-PyArrow), with `--max-rows 30000000` (the default stops a read of this file at 10 million rows), best of five, the most memory of the five:
+Measured on an Apple M-series Mac (16 cores), 2026-12-16, load 2 to 3, `table` at 6a47e89 built with cancho 0.1.3, a file of 20 million rows and seven columns in 20 row groups
+of a million (329 MB, Snappy, written by PyArrow), with `--max-rows 1000000000` (the default stops a read of this file at 10 million rows), best of five wall times (the clock reads
+to 10 ms), the most memory of the five:
 
-| plan | 1 thread | 4 | 8 | 12 | the same cells as CSV (1.04 GB), 1 thread |
-|---|---|---|---|---|---|
-| `--group status --agg count,sum:bytes:int` | 1.21 s, 9 MB | 0.33 s, 27 MB | 0.20 s, 38 MB | 0.15 s, 54 MB | 1.29 s |
-| `--group customer --agg count,sum:bytes:int` (a text key) | 0.46 s, 9 MB | 0.13 s, 26 MB | 0.079 s, 44 MB | 0.063 s, 60 MB | 1.53 s |
-| `--where "status = 404"` and the first plan | 1.41 s, 9 MB | 0.39 s, 23 MB | 0.24 s, 37 MB | 0.17 s, 49 MB | 1.15 s |
-| `--where "id < 1000000"` and the first plan (19 row groups passed over) | 0.13 s, 10 MB | 0.13 s | 0.13 s | 0.13 s | |
-| `--where "id = 7"` and the first plan | 0.097 s, 10 MB | 0.097 s | 0.098 s | 0.097 s | |
+| plan | 1 thread | 4 | 16 | the same cells as CSV (1.04 GB), 1 thread |
+|---|---|---|---|---|
+| `--group status --agg count,sum:bytes:int` | 0.35 s, 7 MB | 0.10 s, 22 MB | 0.04 s, 64 MB | 1.15 s |
+| `--group customer --agg count,sum:bytes:int` (a text key) | 0.41 s, 8 MB | 0.12 s, 22 MB | 0.05 s, 70 MB | 1.37 s |
+| `--group status --agg count` (no column but the key) | 0.18 s, 2 MB | 0.05 s, 3 MB | 0.02 s, 6 MB | |
+| `--where "status = 404"` and the first plan | 0.41 s, 8 MB | 0.12 s, 23 MB | 0.05 s, 65 MB | 1.09 s |
+| `--where "bytes > 50000"` and the first plan | 0.48 s, 8 MB | 0.14 s, 21 MB | 0.06 s, 66 MB | |
+| `--where "customer = c1" --group status --agg count` | 0.38 s, 2 MB | 0.11 s, 3 MB | 0.05 s, 8 MB | 1.01 s |
+| `--where "id < 1000000"` and the first plan (19 row groups passed over) | 0.03 s, 10 MB | 0.03 s | 0.03 s | |
+| `--where "id = 7"` and the first plan | 0.03 s, 10 MB | 0.03 s | 0.03 s | |
 
-Read without passing over a row group, as before this was built, the same two `--where` plans take 1.85 s and 1.83 s on one thread.
+A blank CSV cell is a plan whose answer differs over the CSV, where an untyped column compares as text.
 
 ## 4. How it is checked
 
