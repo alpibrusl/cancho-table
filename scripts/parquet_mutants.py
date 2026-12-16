@@ -126,16 +126,33 @@ MUTANTS = [
     ("a decimal has no point", "pqread.cho", "            d = scale + 1;\n        }\n        d = d + 1;", "            d = scale + 1;\n        }"),
     ("a decimal less than one has no zero", "pqread.cho", "        if d <= scale {\n            d = scale + 1;\n        }", "        if d < scale {\n            d = scale;\n        }"),
     ("a decimal's scale is not read", "pqread.cho", "    if meta.of(m, c, 6) == meta.decimal() {\n        return meta.of(m, c, 7);", "    if false {\n        return meta.of(m, c, 7);"),
+    # a `--where` of `and` alone decided a condition at a time over the batch (`kept_rows`): each is noticed by the tests of a `--where` of integers and of text
+    ("a batch's rows start dropped", "pqread.cho", "            while row < count {\n                keep[row] = 1;", "            while row < count {\n                keep[row] = 0;"),
+    ("a row an earlier condition dropped is asked again", "pqread.cho", "                    if keep[row] == 1 {\n                        var said = 0;", "                    if true {\n                        var said = 0;"),
+    ("a condition reads the next column's cell", "pqread.cho", "                    cell = cell + n;\n                    row = row + 1;", "                    cell = cell + 1;\n                    row = row + 1;"),
+    ("only the first condition is asked", "pqread.cho", "                c = c + 1;\n            }\n            return true;", "                c = nc;\n            }\n            return true;"),
+    ("a null in a column of an and is taken as its value", "pqread.cho", "                        if at[3 * cell + 2] == 2 {\n                            let v = vals[cell];", "                        if at[3 * cell + 2] == 2 || bare[pc] == 1 {\n                            let v = vals[cell];"),
+    ("a condition is compared with another value", "pqread.cho", "                    w = query.lit_at(tree, query.cond_at(tree, c, 4), 2);", "                    w = query.lit_at(tree, query.cond_at(tree, c, 4), 2) + 1;"),
+    # (not mutated: that an `in` of one value is compared as `=`, which `expr.against` also does: the parser gives every `in` the operator 0, so the line is held
+    # by nothing but the operator's other readers)
+    ("an in of many values holds of its first", "pqread.cho", "                            if many != 1 {\n                                said = expr.holds_value(tree, c, v);", "                            if false {\n                                said = expr.holds_value(tree, c, v);"),
+    ("= is <=", "pqread.cho", "                                said = ones(v == w);", "                                said = ones(v <= w);"),
+    ("!= is <", "pqread.cho", "                                said = ones(v != w);", "                                said = ones(v < w);"),
+    ("< is <=", "pqread.cho", "                                said = ones(v < w);", "                                said = ones(v <= w);"),
+    ("<= is <", "pqread.cho", "                                said = ones(v <= w);", "                                said = ones(v < w);"),
+    ("> is >=", "pqread.cho", "                                said = ones(v > w);", "                                said = ones(v >= w);"),
+    (">= is >", "pqread.cho", "                                said = ones(v >= w);", "                                said = ones(v > w);"),
+    ("true is 0", "pqread.cho", "    if yes {\n        return 1;", "    if yes {\n        return 0;"),
     # (not mutated: that a key named in the `--where` is grouped by index, and that a `--where` not of bare columns does not try to, which only the time
     # notices: `kept_rows` reads such a batch row by row; that a condition's name is its own, which is the order the plan writes them in)
     # (not mutated: the 24 of `too_long`'s bound and `roomy`, which is past the longest a bare cell can be: a smaller bound is not noticed by any row that has
     # its cells' most; the 19 of `bare_width`, which only 10 to the 19th could pass)
     # a `--where` of text decided once a dictionary index of a row group (`text_bare`, `kept_rows`, `memo`): each is noticed by the test of a `--where` of text
     ("a condition's answer is not remembered by its row group", "pqread.cho", "memo[slot] / 4 == g + 1 {", "memo[slot] / 4 >= 1 {"),
-    ("a condition's answer is remembered for every condition at once", "pqread.cho", "                    let slot = c * memo_size() + x;", "                    let slot = x;"),
-    ("a cell with no index is decided by index -1", "pqread.cho", "                    if x < 0 {\n                        return false;\n                    }\n                    let slot", "                    let slot"),
-    ("a refusal of a typed condition on text is an answer", "pqread.cho", "                        if said >= 2 {\n                            return false;\n                        }\n                        if x < memo_size()", "                        if x < memo_size()"),
-    ("an index past the memo is not decided", "pqread.cho", "                    if x < memo_size() && memo[slot] / 4 == g + 1 {", "                    if memo[slot] / 4 == g + 1 {"),
+    ("a condition's answer is remembered for every condition at once", "pqread.cho", "    let slot = c * memo_size() + x;", "    let slot = x;"),
+    ("a cell with no index is decided by index -1", "pqread.cho", "    if x < 0 {\n        return 0 - 1;\n    }\n    let slot", "    let slot"),
+    ("a refusal of a typed condition on text is an answer", "pqread.cho", "    if said >= 2 {\n        return 0 - 1;\n    }\n    if x < memo_size()", "    if x < memo_size()"),
+    ("an index past the memo is not decided", "pqread.cho", "    if x < memo_size() && memo[slot] / 4 == g + 1 {", "    if memo[slot] / 4 == g + 1 {"),
     # (not mutated: which columns of text are read with their indexes, and how many indexes are remembered, which only the time notices: a column read so
     # still has its text, `index_kind` takes no integer, a batch whose condition's column has no index is read row by row, and an index past the memo is
     # decided each time; that a plan with a comparison of two columns is not masked, and how a name of the --where is told from the right
