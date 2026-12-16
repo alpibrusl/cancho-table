@@ -835,6 +835,11 @@ fn holds_dec[&q, &c](plan: &q query.Query, kind: int, op: int, first: int, many:
         }
         v = d;
     }
+    return against(plan, kind, op, first, many, v);
+}
+
+// Whether the integer `v` meets a condition of `kind` and `op` against its `many` literals from `first` (an `in` any of them): 1 or 0.
+fn against[&q](plan: &q query.Query, kind: int, op: int, first: int, many: int, v: int) -> [] int {
     var l = 0;
     while l < many {
         let w = query.lit_at(plan, first + l, 2);
@@ -899,32 +904,7 @@ fn holds_date[&q, &c](plan: &q query.Query, kind: int, op: int, first: int, many
 // Condition `k` against a cell read as its integer (a bare value, `pqread.bare_of`: a column of the condition's own type, an integer or a decimal of its scale, so that
 // the value is what `holds` reads from its text and no cell can be refused): 1 it holds, 0 it does not.
 pub fn holds_value[&q](plan: &q query.Query, k: int, v: int) -> [] int {
-    let kind = query.cond_at(plan, k, 0);
-    let op = query.cond_at(plan, k, 2);
-    let first = query.cond_at(plan, k, 4);
-    var l = 0;
-    while l < query.cond_at(plan, k, 5) {
-        let w = query.lit_at(plan, first + l, 2);
-        var yes = false;
-        if kind == 2 || op == 0 {
-            yes = v == w;
-        } else if op == 1 {
-            yes = v != w;
-        } else if op == 2 {
-            yes = v < w;
-        } else if op == 3 {
-            yes = v <= w;
-        } else if op == 4 {
-            yes = v > w;
-        } else {
-            yes = v >= w;
-        }
-        if yes {
-            return 1;
-        }
-        l = l + 1;
-    }
-    return 0;
+    return against(plan, query.cond_at(plan, k, 0), query.cond_at(plan, k, 2), query.cond_at(plan, k, 4), query.cond_at(plan, k, 5), v);
 }
 
 pub fn holds[&q, &c](plan: &q query.Query, k: int, cell: &c [byte]) -> [] int {

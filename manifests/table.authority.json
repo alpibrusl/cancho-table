@@ -90,6 +90,7 @@
     "abort_of",
     "abs",
     "after_clause",
+    "against",
     "agg_at",
     "agg_bad",
     "agg_bucket",
@@ -1108,5 +1109,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 1891
+  "functions": 1892
 }
