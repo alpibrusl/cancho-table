@@ -136,6 +136,7 @@ DEMOS = {
     "select": "table --select customer,bytes --format csv orders.csv",
     "where": """table --where "bytes != '' and bytes:int > 100" --select id,customer --format csv orders.csv""",
     "group": """table --where "bytes != ''" --group customer --agg count,sum:bytes --sort -sum:bytes --format csv orders.csv""",
+    "having": """table --where "bytes != ''" --group customer --agg count,sum:bytes --having "count >= 2 or sum:bytes > 100" --format csv orders.csv""",
     "page1": "table --select id,customer --limit 2 orders.csv",
     "page2": "table --select id,customer --limit 2 --from 2 orders.csv",
     "csv": """table --where "status = 200" --format csv orders.csv""",
@@ -185,7 +186,7 @@ STDIN = {"stdin": "orders.csv"}
 SUMMARY = {"float_over": ["rule", "hint", "repair", "detail"], "float_bad": ["rule", "hint", "repair", "detail"], "dec_bad": ["rule", "hint", "repair"], "flow_bad": ["rule", "hint", "repair"], "notint": ["rule", "hint", "detail"], "retry_bad": ["rule", "hint", "repair"], "query_typo": ["rule", "hint", "repair", "detail"], "query_join_bare": ["rule", "hint", "repair", "detail"], "query_or": ["rule", "hint", "repair", "detail"], "join_collision": ["rule", "hint", "repair"], "join_typed": ["rule", "hint", "detail"]}
 # task name -> the demos shown for it
 TASKS = {
-    "select": ["select"], "filter": ["where", "where_or"], "decimal": ["dec", "dec_bad"], "decagg": ["dec_agg", "dec_minmax"], "float": ["float", "floatagg", "float_bad"], "floatsum": ["float_sum", "float_over"], "typedkeys": ["group_text", "group_dec", "order_text", "order_dec"], "report": ["report"], "sort": ["sort"], "group": ["group"], "rename": ["rename", "rename_query"], "join": ["join", "join_collision", "join_left", "join_anti", "join_typed", "join_where", "join_group"], "query": ["query", "query_typo", "query_or", "query_join", "query_join_bare"], "explain": ["explain"], "page": ["page1", "page2"],
+    "select": ["select"], "filter": ["where", "where_or"], "decimal": ["dec", "dec_bad"], "decagg": ["dec_agg", "dec_minmax"], "float": ["float", "floatagg", "float_bad"], "floatsum": ["float_sum", "float_over"], "typedkeys": ["group_text", "group_dec", "order_text", "order_dec"], "report": ["report"], "sort": ["sort"], "group": ["group", "having"], "rename": ["rename", "rename_query"], "join": ["join", "join_collision", "join_left", "join_anti", "join_typed", "join_where", "join_group"], "query": ["query", "query_typo", "query_or", "query_join", "query_join_bare"], "explain": ["explain"], "page": ["page1", "page2"],
     "csv": ["csv"], "cores": ["cores"], "refuse": ["notint"], "parquet": ["parquet", "parquet_order"],
 }
 QS = ["shape", "select", "group"]

@@ -485,30 +485,34 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                             borrow gv as &gr in {
                                 borrow bcfg as &bfr in {
                                     borrow bcols as &bcr in {
-                                        borrow jwcols as &jcr in {
-                                            borrow jwtree as &jq in {
-                                                borrow pdecl as &pdr in {
-                                                    borrow bdecl as &bdr in {
-                                                        borrow mut cellbox as &!cw in {
-                                                            let (rb2, rp2, bc2, pc2, rows2, scratch2, kept2, bkept2, facts2, prevd, curd, groupd) = jnmerge.merge_pass(heap, rb, bfile, rp, pfile, io, stdin, tree, contents(kr), contents(sr), contents(cw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, bdelim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, push_b, row_grouping, mode, groups, contents(gr), top, fmt.p_jsonl, pdr, fmt.b_jsonl, bdr, jq, contents(jcr), jw_on, contents(bcr), wlimit, contents(bfr));
-                                                            rb = rb2;
-                                                            rp = rp2;
-                                                            bcounts = bc2;
-                                                            c = pc2;
-                                                            out_rows = rows2;
-                                                            spare = scratch2;
-                                                            buffer.drop(heap, kept);
-                                                            kept = kept2;
-                                                            buffer.drop(heap, bkept);
-                                                            bkept = bkept2;
-                                                            unbox_slice(heap, mfacts);
-                                                            mfacts = facts2;
-                                                            buffer.drop(heap, mprev);
-                                                            mprev = prevd;
-                                                            buffer.drop(heap, mcur);
-                                                            mcur = curd;
-                                                            buffer.drop(heap, mgroup);
-                                                            mgroup = groupd;
+                                        borrow labels as &hlr in {
+                                            borrow lends as &hle in {
+                                                borrow jwcols as &jcr in {
+                                                    borrow jwtree as &jq in {
+                                                        borrow pdecl as &pdr in {
+                                                            borrow bdecl as &bdr in {
+                                                                borrow mut cellbox as &!cw in {
+                                                                    let (rb2, rp2, bc2, pc2, rows2, scratch2, kept2, bkept2, facts2, prevd, curd, groupd) = jnmerge.merge_pass(heap, rb, bfile, rp, pfile, io, stdin, tree, contents(kr), contents(sr), contents(cw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, bdelim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, push_b, row_grouping, mode, groups, contents(gr), top, fmt.p_jsonl, pdr, fmt.b_jsonl, bdr, jq, contents(jcr), jw_on, contents(bcr), wlimit, contents(bfr), hlr, hle);
+                                                                    rb = rb2;
+                                                                    rp = rp2;
+                                                                    bcounts = bc2;
+                                                                    c = pc2;
+                                                                    out_rows = rows2;
+                                                                    spare = scratch2;
+                                                                    buffer.drop(heap, kept);
+                                                                    kept = kept2;
+                                                                    buffer.drop(heap, bkept);
+                                                                    bkept = bkept2;
+                                                                    unbox_slice(heap, mfacts);
+                                                                    mfacts = facts2;
+                                                                    buffer.drop(heap, mprev);
+                                                                    mprev = prevd;
+                                                                    buffer.drop(heap, mcur);
+                                                                    mcur = curd;
+                                                                    buffer.drop(heap, mgroup);
+                                                                    mgroup = groupd;
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -957,27 +961,31 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                             borrow mut cellbox as &!cw in {
                                 borrow mut bcellbox as &!bw in {
                                     if push_p || row_grouping || fmt.p_jsonl {
-                                        borrow cls as &clr in {
-                                            borrow gv as &gr in {
-                                                if fmt.p_jsonl {
-                                                    borrow pdecl as &pdr in {
-                                                        let (rp2, pc, rows2, scratch2, kept2) = jnjson.probe_passj(heap, rp, pfile, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, row_grouping, mode, groups, contents(gr), top, pdr);
-                                                        rp = rp2;
-                                                        c = pc;
-                                                        out_rows = rows2;
-                                                        spare = scratch2;
-                                                        buffer.drop(heap, kept);
-                                                        kept = kept2;
+                                        borrow labels as &hlr in {
+                                            borrow lends as &hle in {
+                                                borrow cls as &clr in {
+                                                    borrow gv as &gr in {
+                                                        if fmt.p_jsonl {
+                                                            borrow pdecl as &pdr in {
+                                                                let (rp2, pc, rows2, scratch2, kept2) = jnjson.probe_passj(heap, rp, pfile, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, row_grouping, mode, groups, contents(gr), top, pdr, hlr, hle);
+                                                                rp = rp2;
+                                                                c = pc;
+                                                                out_rows = rows2;
+                                                                spare = scratch2;
+                                                                buffer.drop(heap, kept);
+                                                                kept = kept2;
+                                                            }
+                                                        } else {
+                                                            let (rp2, pc, rows2, scratch2, kept2, psrc2) = jn3pass.probe_pass3(heap, rp, pfile, psrc, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, row_grouping, mode, groups, contents(gr), top, full, hlr, hle);
+                                                            psrc = psrc2;
+                                                            rp = rp2;
+                                                            c = pc;
+                                                            out_rows = rows2;
+                                                            spare = scratch2;
+                                                            buffer.drop(heap, kept);
+                                                            kept = kept2;
+                                                        }
                                                     }
-                                                } else {
-                                                    let (rp2, pc, rows2, scratch2, kept2, psrc2) = jn3pass.probe_pass3(heap, rp, pfile, psrc, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, row_grouping, mode, groups, contents(gr), top, full);
-                                                    psrc = psrc2;
-                                                    rp = rp2;
-                                                    c = pc;
-                                                    out_rows = rows2;
-                                                    spare = scratch2;
-                                                    buffer.drop(heap, kept);
-                                                    kept = kept2;
                                                 }
                                             }
                                         }

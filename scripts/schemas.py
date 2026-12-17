@@ -143,7 +143,7 @@ def explain_document():
             "where": {"type": "array", "items": obj({
                 "column": column,
                 "type": type_,
-                "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "contains", "in"]},
+                "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "contains", "starts_with", "ends_with", "in"]},
                 "values": {"type": "array", "items": TB, "minItems": 1},
                 # only in a plan that has an `or` (docs/or-and-columns.md section 6.3): the condition run next when this one is true, and when it is false (an index into this array, or "accept" or "reject")
                 "if_true": {"oneOf": [NAT, {"enum": ["accept", "reject"]}]},
@@ -158,6 +158,8 @@ def explain_document():
             })},
             "order_by": {"type": "array", "items": obj({"column": column, "type": type_, "descending": {"type": "boolean"}})},
             "sort": {"oneOf": [{"type": "null"}, TB]},
+            # --having as given (docs/filter.md, Groups), its names the answer's columns
+            "having": {"oneOf": [{"type": "null"}, TB]},
             "top": NULLABLE_NAT,
             "limit": NULLABLE_NAT,
             "from": NAT,

@@ -389,6 +389,9 @@ pub fn reason_id(code: int) -> [] &static [byte] {
     if code == 11 {
         return "compute";
     }
+    if code == 12 {
+        return "having";
+    }
     return "unsupported";
 }
 
@@ -426,6 +429,9 @@ pub fn reason_text(code: int) -> [] &static [byte] {
     if code == 11 {
         return "--compute adds columns that a query has no word for";
     }
+    if code == 12 {
+        return "--having is the having of a query, which this version does not write";
+    }
     return "this plan has no spelling in --query";
 }
 
@@ -452,6 +458,9 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
     }
     if len(query.rename_text(tree)) > 0 || cli.has(parsed, table, "rename") {
         return (out, extra, 5);
+    }
+    if len(query.having_text(tree)) > 0 || cli.has(parsed, table, "having") {
+        return (out, extra, 12);
     }
     let ns = query.count_of(tree, 0);
     let nw = query.count_of(tree, 1);

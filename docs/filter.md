@@ -1,4 +1,4 @@
-# `table --where`, `--group`, `--agg`, `--sort`, `--top`: filter and group-count
+# `table --where`, `--group`, `--agg`, `--having`, `--sort`, `--top`: filter and group-count
 
 Design, the choices made, where it deviates from section 5 of cancho-tools'
 `docs/next-tools.md`, and what each claim rests on. `docs/select.md` covers the
@@ -230,8 +230,28 @@ decimal that reads back to it; `value.not-float`, `value.not-finite`, `value.flo
 **Output** is `table.v2` rows like a selection: `columns` (the group columns, then
 `count`, `sum:NAME`, ... spelled with the header's own name), `rows` of strings (numbers
 as decimal strings, like every other field), `row_count`, `truncated`, `next` and
-`group_count` (all the groups, before `--top` and the page). As CSV the same, header
+`group_count` (all the groups, or all that `--having` keeps, before `--top` and the page). As CSV the same, header
 first. A grouping of no rows is no groups, including the grouping of everything.
+
+**`--having EXPR` keeps the groups whose answer row satisfies `EXPR`** (2026-12-17), an expression of the `--where` grammar
+above (`and`, `or`, parentheses, `not ( )`, `in`, `contains`, `starts_with`, `ends_with`, `COLUMN OP (COLUMN)`) whose
+names are **the answer's columns as its header names them**: the group columns, then `count`, `sum:bytes`, `mean:price`, ...,
+after `--rename` (as `--sort` names them), or `#N`. A label with a colon may be written bare (`sum:bytes > 100`) or quoted
+(`'sum:bytes' > 100`). No type is written: **each column compares as it is printed**, a count or a distinct count as an
+integer, an untyped `sum`, `min` or `max` as an integer, a `:dec(S)` one as a decimal of `S` digits, a `:float` one as a
+double, a date as its type, `mean:x@N` as a decimal of `N` digits, a group column as its `--group` type (text, bytewise,
+when it has none). So `count > 9` compares numbers, and a value that is no integer against `count` (`count > 1.5`) is
+`where.syntax` at the value, as `--where` refuses a value that does not fit a typed column; two columns compared are of
+one type, or refused the same way. Each comparison is made on the text the answer prints, so no cell is ever refused;
+the one that does not fit its type is a sum past 64 bits, printed in full, which is larger than any value when positive
+and smaller when negative, and compared with another by its digits. The groups it keeps are decided after the
+grouping and before `--sort`'s `--top`, `--from` and `--limit`, which cut what it kept, and `group_count` counts them; on
+`--threads` no thread cuts its own top or writes the groups itself when `--having` is given, so the answer is the same
+on any number. `--having` needs `--group` or `--agg` (`args.required-flag`); its grammar is read before any file is
+opened (`where.syntax` and `where.mixed-and-or`, with the repair of both readings, each with `detail.flag` `--having`), and
+its names once the header is read and before any row (`column.unknown` and `column.ambiguous`, with `detail.flag`,
+`detail.column`, `detail.offset` and `detail.available`, the answer's labels). `--explain` writes it in the plan
+(`plan.having`), and has no statement for it yet (`sql` null, the note `sql.having`): a query has no `having`.
 
 **Order is defined and byte-stable.** `std.map` iterates in insertion order, which is
 the order of first appearance in the file; that order is **not** the output order, so
@@ -268,6 +288,7 @@ and 17 MB when 100,000 groups are kept (`--group id`, stopped by `--max-groups`)
 | the grammar's errors are at the stated offsets | `test_filter.py` (24 expressions, offset and wording) |
 | integers are exact, sums are exact and never wrap or refuse | `test_filter.py`: the edges of 64 bits, signs, 14 non-integers, sums past 64 bits against Python's `int` |
 | group order does not depend on the rows' order | `test_group_order_is_the_same_whatever_the_order_of_rows` |
+| `--having` keeps the groups its expression says, before the top and the page, on any number of threads and every reader | `tests/having.sh`: 94 checks, against awk's counts and sums over 997 groups of 21 to 1,267 rows; decimals, means, typed group columns, `--rename`, a `--top` past what was kept, sums past 64 bits, two columns compared, the refusals at their offsets, JSON lines, Parquet, both joins, `--explain`; 27 planted bugs, all caught |
 | paging a filter or a grouping equals slicing | `test_filter_pages`, `test_group_pages_and_csv` |
 | every rule has a fixture, exit code and summary | `test_rules.py` |
 | memory is flat and the group bounds hold | `test_memory.py` |

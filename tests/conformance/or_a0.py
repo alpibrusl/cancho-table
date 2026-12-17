@@ -599,8 +599,12 @@ SQL_MEMBERS = re.compile(r',"sql":(?:null|"(?:[^"\\]|\\.)*"),"sql_flags":\[[^\]]
 SQL_NOTE = re.compile(r'"sql\.[a-z-]+: (?:[^"\\]|\\.)*",?')
 
 
+# `--explain` gained `plan.having` too (docs/filter.md, Groups), null in every case here: taken out as well.
+HAVING_NULL = re.compile(r',"having":null(?=,"top":)')
+
+
 def before_sql(text):
-    text = SQL_MEMBERS.sub("", text)
+    text = HAVING_NULL.sub("", SQL_MEMBERS.sub("", text))
     return SQL_NOTE.sub("", text).replace(",]", "]")
 
 

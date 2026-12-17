@@ -1,0 +1,301 @@
+edition 5;
+
+module having;
+
+// `--having` (docs/filter.md, Groups): a --where expression over the answer's columns of a grouping, deciding which groups the answer keeps. It is read for its
+// grammar before any file is opened (`hvcheck.check`), resolved against the answer's labels once the header is read (`compile`, from `frame.prepare`), and decided for
+// each group, on the text its answer row prints, before --sort's order is cut by --top, --from and --limit (`keeps`, from `finish.finish_groups`).
+//
+// A column takes the type it is printed as (`kinds`): count and distinct integers, sum, min and max their own type (an untyped one is :int in the plan), a mean at N
+// digits :dec(N), a group column its --group type, text when it has none. No type is written in --having, so no cell is ever one its type refuses: every cell
+// is the tool's own printing. The one cell that does not fit its type is a sum past 64 bits, printed in full; a comparison with a value (which fits) is decided
+// by its sign, and two such cells compared with each other by their digits.
+
+import std.buffer;
+import std.bytes;
+import std.vec;
+import agg;
+import expr;
+import orparse;
+import plan;
+import query;
+
+// The type each column of the answer of `tree`'s grouping is printed as, in the answer's order: the group columns, then the aggregates.
+pub fn kinds[&h, &q](heap: &!h Heap, tree: &q query.Query) -> [heap] vec.Vec[int] {
+    var out = vec.empty(heap, 8, 0);
+    let ng = query.count_of(tree, 2);
+    var j = 0;
+    while j < ng {
+        // a bucket of a timestamp (`@day`, dtbucket.cho) is printed as the timestamp it begins at, so it keeps its type
+        out = vec.push(heap, out, query.gkind_at(tree, j));
+        j = j + 1;
+    }
+    var k = 0;
+    while k < query.agg_count(tree) {
+        let function = query.agg_at(tree, k, 0);
+        let t = query.agg_at(tree, k, 2);
+        let mean = query.agg_at(tree, k, 3);
+        var kind = t;
+        if function == 0 || function == 4 {
+            kind = 1;
+        } else if mean != 0 && mean != 100 {
+            // a mean at N digits (`mean:x@N`, 1 + N); one at its column's own scale (100: a :dec(S) or :float column) is printed as the column is
+            kind = 2 + mean - 1;
+        }
+        out = vec.push(heap, out, kind);
+        k = k + 1;
+    }
+    return out;
+}
+
+// The plan of `given` over the answer's columns, `labels` (where each ends in `lends`, after --rename) of types `kinds`, and the column of each of its names.
+// Answers the plan, the columns, the status (0, 1 a name that is no column, 2 one that is two, both from `plan.resolve`, 3 the expression does not parse
+// with these types, a literal that does not fit its column's), and for 1 and 2 the name that failed, for 3 what was expected (`expr.expected`) and where.
+pub fn compile[&h, &w, &l, &e, &k](heap: &!h Heap, given: &w [byte], labels: &l buffer.Buffer, lends: &e vec.Vec[int], kinds: &k vec.Vec[int]) -> [heap] (query.Query, Box[[int]], int, int, int) {
+    let base = query.with_defaults(heap, query.empty(heap), buffer.bytes(labels), lends, kinds);
+    let (p, what, at) = orparse.parse(heap, base, given);
+    var count = 0;
+    borrow p as &pr in {
+        count = query.name_count(pr);
+    }
+    var cols = box_slice(heap, count + 1, 0);
+    var status = 0;
+    var bad = 0;
+    if what == 0 {
+        borrow p as &pr in {
+            borrow mut cols as &!cw in {
+                let found = plan.resolve(heap, labels, lends, pr.names, pr.nends, pr.nkinds, contents(cw));
+                status = found.status;
+                bad = found.at;
+            }
+        }
+    } else {
+        status = 3;
+        bad = what;
+    }
+    return (p, cols, status, bad, at);
+}
+
+// The answer row of group `x`, each field as the csv answer prints it (unquoted), into `record`, and where each begins and ends into `cells` (3 integers a field).
+fn render[&h, &g, &q, &c](heap: &!h Heap, record: buffer.Buffer, groups: &g agg.Groups, tree: &q query.Query, x: int, cells: &!c [int]) -> [heap] buffer.Buffer {
+    var r = record;
+    borrow mut r as &!rw in {
+        buffer.clear(rw);
+    }
+    let ng = query.count_of(tree, 2);
+    var j = 0;
+    while j < ng + query.agg_count(tree) {
+        var begin = 0;
+        borrow r as &rr in {
+            begin = buffer.size(rr);
+        }
+        if j < ng && query.gkind_at(tree, j) != 0 {
+            r = agg.put_key(heap, r, groups, tree, x, j);
+        } else if j < ng {
+            r = buffer.append(heap, r, agg.key_field(groups, x, j));
+        } else {
+            r = agg.put_value(heap, r, groups, tree, x, j - ng);
+        }
+        var end = 0;
+        borrow r as &rr in {
+            end = buffer.size(rr);
+        }
+        cells[3 * j] = begin;
+        cells[3 * j + 1] = end;
+        cells[3 * j + 2] = 0;
+        j = j + 1;
+    }
+    return r;
+}
+
+// A printed integer (an optional -, digits) against another: -1, 0 or 1, exact whatever their length; two decimals at one scale compare the same way.
+fn compare_printed[&a, &b](a: &a [byte], b: &b [byte]) -> [] int {
+    let na = len(a) > 0 && int_of(a[0]) == '-';
+    let nb = len(b) > 0 && int_of(b[0]) == '-';
+    if na != nb {
+        if na {
+            return 0 - 1;
+        }
+        return 1;
+    }
+    var c = 0;
+    if len(a) != len(b) {
+        c = 1;
+        if len(a) < len(b) {
+            c = 0 - 1;
+        }
+    } else {
+        c = bytes.compare(a, b);
+        if c > 0 {
+            c = 1;
+        } else if c < 0 {
+            c = 0 - 1;
+        }
+    }
+    if na {
+        return 0 - c;
+    }
+    return c;
+}
+
+// What operator `op` says of a comparison whose result is `c` (-1, 0, 1).
+fn says(op: int, c: int) -> [] int {
+    var yes = false;
+    if op == 0 {
+        yes = c == 0;
+    } else if op == 1 {
+        yes = c != 0;
+    } else if op == 2 {
+        yes = c < 0;
+    } else if op == 3 {
+        yes = c <= 0;
+    } else if op == 4 {
+        yes = c > 0;
+    } else {
+        yes = c >= 0;
+    }
+    if yes {
+        return 1;
+    }
+    return 0;
+}
+
+// Condition `k` of the --having plan on the record: 1 or 0. A cell its type cannot hold (a sum past 64 bits, printed in full) is larger in size than any
+// value, so it is decided by its sign; two such cells compared with each other, by their digits.
+fn decide[&q, &c, &d, &e](plan: &q query.Query, k: int, cols: &c [int], record: &d [byte], cells: &e [int]) -> [] int {
+    let column = cols[query.cond_at(plan, k, 3)];
+    let cell = record[cells[3 * column]..cells[3 * column + 1]];
+    if query.cond_at(plan, k, 0) == 3 {
+        let right = cols[query.cond_at(plan, k, 4)];
+        let other = record[cells[3 * right]..cells[3 * right + 1]];
+        let (v, side) = expr.holds_columns(plan, k, cell, other);
+        if v < 2 {
+            return v;
+        }
+        return says(query.cond_at(plan, k, 2), compare_printed(cell, other));
+    }
+    let v = expr.holds(plan, k, cell);
+    if v < 2 {
+        return v;
+    }
+    // past the type: positive larger than every value, negative smaller; an `in` holds none of them
+    if query.cond_at(plan, k, 0) == 2 {
+        return 0;
+    }
+    var c = 1;
+    if len(cell) > 0 && int_of(cell[0]) == '-' {
+        c = 0 - 1;
+    }
+    return says(query.cond_at(plan, k, 2), c);
+}
+
+// Whether group `x` satisfies the --having plan: its conditions in order, all of them for a conjunction, the branch program for one with an `or` or a `not`.
+pub fn keeps[&h, &q, &c, &g, &t, &e](heap: &!h Heap, plan: &q query.Query, cols: &c [int], groups: &g agg.Groups, tree: &t query.Query, x: int, record: buffer.Buffer, cells: &!e [int]) -> [heap] (bool, buffer.Buffer) {
+    let r = render(heap, record, groups, tree, x, cells);
+    var kept = true;
+    borrow r as &rr in {
+        let rec = buffer.bytes(rr);
+        if query.flowed(plan) {
+            var k = 0;
+            var going = true;
+            while going {
+                let next = query.flow_at(plan, k, 1 - decide(plan, k, cols, rec, cells));
+                if next == 0 - 1 {
+                    kept = true;
+                    going = false;
+                } else if next == 0 - 2 {
+                    kept = false;
+                    going = false;
+                } else {
+                    k = next;
+                }
+            }
+        } else {
+            var k = 0;
+            while kept && k < query.count_of(plan, 1) {
+                kept = decide(plan, k, cols, rec, cells) == 1;
+                k = k + 1;
+            }
+        }
+    }
+    return (kept, r);
+}
+
+// The groups of `order[0..n]` (in the answer's order) that --having keeps, moved to its front in the same order: answers how many. The plan is compiled
+// again from the text, against the answer's `labels` (`frame.prepare` has refused a name that is no column of them already).
+pub fn filter[&h, &g, &t, &l, &e, &o](heap: &!h Heap, groups: &g agg.Groups, tree: &t query.Query, labels: &l buffer.Buffer, lends: &e vec.Vec[int], order: &!o [int], n: int) -> [heap] int {
+    let types = kinds(heap, tree);
+    var p = query.empty(heap);
+    var cols = box_slice(heap, 1, 0);
+    var status = 0;
+    borrow types as &tr in {
+        query.drop(heap, p);
+        unbox_slice(heap, cols);
+        let (p2, c2, s2, b2, at) = compile(heap, query.having_text(tree), labels, lends, tr);
+        p = p2;
+        cols = c2;
+        status = s2;
+    }
+    vec.drop(heap, types);
+    var kept = 0;
+    if status == 0 {
+        let width = query.count_of(tree, 2) + query.agg_count(tree);
+        var cells = box_slice(heap, 3 * (width + 1), 0);
+        var record = buffer.empty(heap, 256);
+        borrow p as &pr in {
+            borrow cols as &cr in {
+                borrow mut cells as &!cw in {
+                    var i = 0;
+                    while i < n {
+                        let x = order[i];
+                        let (yes, r2) = keeps(heap, pr, contents(cr), groups, tree, x, record, contents(cw));
+                        record = r2;
+                        if yes {
+                            order[kept] = x;
+                            kept = kept + 1;
+                        }
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+        unbox_slice(heap, cells);
+        buffer.drop(heap, record);
+    }
+    query.drop(heap, p);
+    unbox_slice(heap, cols);
+    return kept;
+}
+
+// Name `bad` of the --having plan, the one `frame.prepare` refused (abort 81 or 82), as written, and the offset in the expression of the first condition
+// that names it; for abort 83, no name, the offset at which the expression stopped reading and what was expected there (`expr.expected`). For the refusal
+// (finish.explain).
+pub fn bad_name[&h, &t, &l, &e](heap: &!h Heap, tree: &t query.Query, labels: &l buffer.Buffer, lends: &e vec.Vec[int], bad: int) -> [heap] (buffer.Buffer, int, int) {
+    let types = kinds(heap, tree);
+    var out = buffer.empty(heap, 32);
+    var offset = 0;
+    var expected = 0;
+    borrow types as &tr in {
+        let (p, cols, status, b0, at) = compile(heap, query.having_text(tree), labels, lends, tr);
+        if status == 3 {
+            offset = at;
+            expected = b0;
+        }
+        borrow p as &pr in {
+            if status != 3 && bad < query.name_count(pr) {
+                out = buffer.append(heap, out, query.name_at(pr, bad));
+            }
+            var k = query.count_of(pr, 1) - 1;
+            while status != 3 && k >= 0 {
+                if query.cond_at(pr, k, 3) == bad || query.cond_at(pr, k, 0) == 3 && query.cond_at(pr, k, 4) == bad {
+                    offset = query.cond_at(pr, k, 6);
+                }
+                k = k - 1;
+            }
+        }
+        query.drop(heap, p);
+        unbox_slice(heap, cols);
+    }
+    vec.drop(heap, types);
+    return (out, offset, expected);
+}

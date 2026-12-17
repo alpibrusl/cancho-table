@@ -3436,9 +3436,13 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
             if a[engine.k_abort()] == 0 {
                 borrow groups as &gr in {
                     borrow sel as &sr0 in {
-                        let (r2, s2) = finish.finish_groups(heap, io, finished, spare, gr, tree, contents(sr0), as_csv, delim, from, limit, top, budget, a);
-                        finished = r2;
-                        spare = s2;
+                        borrow labels as &hlr in {
+                            borrow lends as &hle in {
+                                let (r2, s2) = finish.finish_groups(heap, io, finished, spare, gr, tree, contents(sr0), as_csv, delim, from, limit, top, budget, a, hlr, hle);
+                                finished = r2;
+                                spare = s2;
+                            }
+                        }
                     }
                     if a[engine.k_total()] > 0 {
                         a[engine.k_groups()] = a[engine.k_total()];
