@@ -10,7 +10,6 @@ module qrepair;
 //   * a type named as SQL names it (`integer` for int, `decimal(2)` for dec(2), `double` for float),
 //   * `==` for `=`,
 //   * a double-quoted word where a value stands (`b = "x"` for `b = 'x'`),
-//   * `like '%x%'` for `contains 'x'`,
 //   * a select list that is not the grouping rewritten as the group by columns then the aggregates (`count(*)` when it had none, and the aggregate an order by names).
 //
 // and it is offered only when it translates: the option is the invocation as it was given, with the `--query` and its text replaced by the flags the corrected query stands for (and its
@@ -287,34 +286,6 @@ fn corrected[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], kind: int, 
         buffer.drop(heap, text);
         buffer.drop(heap, none);
         return (out, true);
-    }
-    if kind == 2 && code == 73 && word && ti + 1 < m[qarena.s_tokens()] && spelled(q, a, b, "like") && qarena.tok_kind(m, ti + 1) == qlex.t_str() {
-        let sa = qarena.tok_start(m, ti + 1);
-        let sb = qarena.tok_end(m, ti + 1);
-        // '%x%': a percent at each end and no pattern inside
-        if sb - sa >= 5 && int_of(q[sa + 1]) == '%' && int_of(q[sb - 2]) == '%' {
-            var plain = true;
-            var j = sa + 2;
-            while j < sb - 2 {
-                if int_of(q[j]) == '%' || int_of(q[j]) == '_' {
-                    plain = false;
-                }
-                j = j + 1;
-            }
-            if plain {
-                var text = buffer.append(heap, buffer.empty(heap, sb - sa + 12), "contains '");
-                text = buffer.append(heap, text, q[sa + 2..sb - 2]);
-                text = buffer.push(heap, text, byte_of(39));
-                var out = buffer.empty(heap, 1);
-                borrow text as &tr in {
-                    buffer.drop(heap, out);
-                    out = replaced(heap, q, a, sb, buffer.bytes(tr));
-                }
-                buffer.drop(heap, text);
-                buffer.drop(heap, none);
-                return (out, true);
-            }
-        }
     }
     return (none, false);
 }

@@ -187,10 +187,10 @@ class Reference(Base):
         self.assertEqual(rule("(" * 7 + "not a = 'x'" + ")" * 7), "ok")                       # 7 groups and the parenthesis the translation writes for the not: 8
         self.assertEqual(rule("(" * 8 + "not a = 'x'" + ")" * 8), ("query.syntax", 8, "fewer nested parentheses: the ceiling is 8"))      # the parenthesis of the translation would be the 9th, and it is refused at the not
         # what stays out, each by name
-        self.assertEqual(rule("a like 'x'"), ("query.unsupported", 2, "like"))
-        self.assertEqual(rule("a not like 'x'"), ("query.unsupported", 6, "like"))
+        self.assertEqual(rule("a like 'x%'"), ("query.unsupported", 2, "like"))
+        self.assertEqual(rule("a not like 'x%'"), ("query.unsupported", 6, "like"))
         self.assertEqual(rule("a not ilike 'x'"), ("query.unsupported", 6, "like"))
-        self.assertEqual(rule("a not between 1 and 2"), ("query.unsupported", 6, "between"))
+        self.assertEqual(rule("a not between 1 and 2"), "ok")
         self.assertEqual(rule("a is null"), ("query.unsupported", 2, "is-null"))
         self.assertEqual(rule("a is not null"), ("query.unsupported", 2, "is-null"))
         self.assertEqual(rule("a not = 'x'"), ("query.syntax", 6, "in or contains after not"))
@@ -204,13 +204,12 @@ class Reference(Base):
         d = doc_of(self.query("select id from 'q.csv' order by not a"))
         self.assertEqual((d["error"]["rule"], d["error"]["detail"]["offset"]), ("query.syntax", len("select id from 'q.csv' order by ")))
 
-    def test_not_like_with_percent_signs_has_the_repair_not_contains(self):
-        d = doc_of(self.query("select id from 'q.csv' where a not like '%x%'"))
-        self.assertEqual(d["error"]["rule"], "query.unsupported")
-        self.assertEqual(d["error"]["repair"]["kind"], "choose")
-        argv = d["error"]["repair"]["options"][0]["argv"]
-        self.assertEqual(argv[argv.index("--where") + 1], "a not contains 'x'")
-        self.assertTrue(doc_of(run_argv(argv)).get("ok"))
+    def test_not_like_with_percent_signs_is_not_contains(self):
+        # `like '%x%'` is read as contains (before, it was refused, and this was its repair)
+        got = doc_of(self.query("select id from 'q.csv' where a not like '%x%'"))
+        want = doc_of(self.flags("--select", "id", "--where", "a not contains 'x'"))
+        self.assertTrue(got.get("ok"), got)
+        self.assertEqual(got["data"], want["data"])
         d = doc_of(self.query("select id from 'q.csv' where a not like 'x%'"))
         self.assertEqual(d["error"]["repair"]["kind"], "none")
 

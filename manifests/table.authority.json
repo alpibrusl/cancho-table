@@ -1157,6 +1157,7 @@
     "width",
     "width_of",
     "width_of",
+    "wild",
     "window",
     "window_base",
     "with_hold",
@@ -1193,5 +1194,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 2048
+  "functions": 2051
 }

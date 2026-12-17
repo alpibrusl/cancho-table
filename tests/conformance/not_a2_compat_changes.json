@@ -20924,70 +20924,6 @@
 "reading"
 ],
 [
-"query-763b4e21d5c6",
-"query",
-"select a from 't.csv' where b not like 'x'",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-3b5b19e34cd0",
-"query",
-"select a from 't.csv' where b not like '%x%'",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-db045073a40a",
-"query",
-"select a from 't.csv' where b not ilike 'x'",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-1083f73ca8e6",
-"query",
-"select a from 't.csv' where b not between 1 and 2",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"between"
-],
-"reading"
-],
-[
 "query-6dcbc0e33be5",
 "query",
 "select a from 't.csv' where not",
@@ -21304,38 +21240,6 @@
 "reading"
 ],
 [
-"query-5b6445b8024a",
-"query",
-"select a from 't.csv' where not b not like 'x' or (a in (1) and b NOT IN (1) and d::dec(2) is not null and not not (not (i::int <> -2 or not f::float in (1) or d::dec(2) <> -2))) foo",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-da69afa9edf3",
-"query",
-"select a from 't.csv' where \"or\" not like 'x' and b not in ('y') and a = 1",
-[
-"unsupported",
-33,
-"not"
-],
-[
-"unsupported",
-37,
-"like"
-],
-"reading"
-],
-[
 "query-4d1d34052343",
 "query",
 "select a from 't.csv' where not not not not c <> 1 or (not #1 != 1) order by a",
@@ -21380,22 +21284,6 @@
 "reading"
 ],
 [
-"query-b3147d676733",
-"query",
-"select a from 't.csv' where not \"not\" not in ('', 'y', 'y') or i::int not in (-2, 5) or \"not\" not like 'x';",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-98,
-"like"
-],
-"reading"
-],
-[
 "query-9f6be6266eed",
 "query",
 "select a from 't.csv' where not (\"not\" not in ('it''s', 'it''s', 'x') or not (not t not in ('it''s', 1) and (a is not null) and a is not null and f::float is not null) or ((not (f::float >= 1 and not c not) or not (a is not null or i::int not like 'x')))) and not (c not and \"not\" not) and not (t not and d::dec(2) = 1 and \"or\" < 'x') and not not b not in ('', 'y') order by a desc limit 5",
@@ -21408,22 +21296,6 @@
 "unsupported",
 111,
 "is-null"
-],
-"reading"
-],
-[
-"query-268e19c596d3",
-"query",
-"select a from 't.csv' where not c NOT CONTAINS 1 or f::float >= 5 or not (t NOT IN ('x', '') or (c not like 'x')) or not t not like 'x' order by a",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-103,
-"like"
 ],
 "reading"
 ],
@@ -21588,22 +21460,6 @@
 "reading"
 ],
 [
-"query-050e1ac8c4e2",
-"query",
-"select a from 't.csv' where cast(i as int) = 07 and ((not (\"or\" not between 1 ,nd 2 and not #1 not in (1, 'y')) and \"or\" in ('y')) or (i::int not like 'x' and not a = 'it''s') or f::float not like 'x' or cast(i as int) not)",
-[
-"syntax",
-54,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-68,
-"between"
-],
-"reading"
-],
-[
 "query-342aae5d3809",
 "query",
 "select a from 't.csv' where not \"or\" NOT IN ('x', 1, 1) or not (not (not d::dec(2) = \"a b\") and f::float = \"a b\" and d::dec(2) = -2 and f::float is not null) limit 3 offset 1",
@@ -21616,22 +21472,6 @@
 "unsupported",
 85,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-eddf98f94318",
-"query",
-"select a from 't.csv' where \"or\" not in ('it''s') or #1 not like 'x'",
-[
-"unsupported",
-33,
-"not"
-],
-[
-"unsupported",
-60,
-"like"
 ],
 "reading"
 ],
@@ -21716,70 +21556,6 @@
 "reading"
 ],
 [
-"query-5dd47cd9b486",
-"query",
-"select a from 't.csv' where not #1 not like 'x' or #1 not like 'x' or \"a b\" is not null or not (cast(i as int) = \"not\" or cast(i as int) < 07 or \"or\" not in ('it''s', 'y'))",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-39,
-"like"
-],
-"reading"
-],
-[
-"query-f063851bcfce",
-"query",
-"select a from 't.csv' where c not like 'x' and a NOT IN ('') foo",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-885e1a960216",
-"query",
-"select a from 't.csv' where not (a = 'x' and \"not\" not between 1 and 2 and not (not cast(i as int) != 5) and not ((\"a b\" in ('it''s')) and not d::dec(2) = -2 and b NOT CONTAINS '' and c contains 'it''s')) or not #1 in (1) order by a desc limit 5",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-55,
-"between"
-],
-"reading"
-],
-[
-"query-803efc3938f1",
-"query",
-"select a from 't.csv' where d::dec(2) not between 1 and 2 and f::float <> 07 and i::int is not null and not b < 'y' foo",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
 "query-32272c82917e",
 "query",
 "select a from 't.csv' where b not = 1 limit 3 offset 1",
@@ -21808,22 +21584,6 @@
 "syntax",
 73,
 ", or )"
-],
-"reading"
-],
-[
-"query-77d2cc8e698e",
-"query",
-"select a from 't.csv' where d::dec(2) not like 'x' and f::float NOT IN (-2) order by a desc limit 5",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"like"
 ],
 "reading"
 ],
@@ -21860,22 +21620,6 @@
 "reading"
 ],
 [
-"query-110eef1ca31a",
-"query",
-"select a from 't.csv' where (\"a b\" = 1) and not (a contains '' and a < 1 and #1 not between 1 and 2 and a != '') and not not t not and not \"a b\" not between 1 and 2",
-[
-"syntax",
-44,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-84,
-"between"
-],
-"reading"
-],
-[
 "query-ab2b3b9e5611",
 "query",
 "select a from 't.csv' where not (((not i::int < 1 and not #1 = a and (not \"or\" is not null))) and not c not contains 'it''s' and not (a not like 'x' or (not not f::float = 07 or not (b not in ('y', 'y') and \"a b\" NOT IN (''))) or \"or\" not = 1) and not c < 1) and not (\"or\" <> '')",
@@ -21892,38 +21636,6 @@
 "reading"
 ],
 [
-"query-b306cb043748",
-"query",
-"select a from 't.csv' where cast(i as int) in (-2, -2, 1) or not (not cast(i as int) not between 1 and 2 or not (cast(i as int) not in (-2) or not (d::dec(2) not in (5) or cast(i as int) not or c < 1) or \"a b\" not = 1 or \"not\" <> '') or cast(i as int) not = 1 or \"not\" not) or not not c <> 'y';",
-[
-"syntax",
-61,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-89,
-"between"
-],
-"reading"
-],
-[
-"query-0fd5692f73d0",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' and d::dec(2) not in (1) and ((i::int not or not (not (b not in ('', 'x', '')) or i::int in (-2)) or \"a b\" != 1 or a not in (1)) and not (c <> '') and (not not cast(i as int) = \"not\" or d::dec(2) != -2 or t is not null or \"a b\" not like 'x') and #1 not in (''));",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
 "query-fac28a505bbe",
 "query",
 "select a from 't.csv' where not (#1 != 'x' or (a <> '') or not (not f::float = \"or\") or not (t >= 'it''s' and not (not (b != '' or d::dec(2) = f::float or c != 'x' or \"not\" not = 1) or not cast(i as int) < 07 or #1 != 'it''s' or b not = 1))) and not (not b = '' or \"or\" in ('') or not not a in (1, 'x', 1)) and \"a b\" != 'it''s' group by b",
@@ -21936,38 +21648,6 @@
 "unsupported",
 79,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-cb790e91d2d6",
-"query",
-"select a from 't.csv' where not not t not between 1 and not 2 or not a not = 1 or #1 >= 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
-"query-82725abd9c49",
-"query",
-"select a from 't.csv' where t < 'x' and not d::dec(2) not between 1 and 2 and not (i::int not like 'x') and \"not\" NOT IN ('y', 'y', 'y');",
-[
-"syntax",
-40,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-58,
-"between"
 ],
 "reading"
 ],
@@ -22100,38 +21780,6 @@
 "reading"
 ],
 [
-"query-ea6d7cd0e199",
-"query",
-"select a from 't.csv' where (c not between 1 and 2 or \"a b\" not in ('x', 'x', '') or not (cast(i as int) not in (1))) and c < '' and \"not\" not like 'x' group by b",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
-],
-"reading"
-],
-[
-"query-1054670bb947",
-"query",
-"select a from 't.csv' where \"a b\" < 'y' or b in ('it''s', 1) or d::dec(2) NOT IN (07) or not (not not (not (a not between 1 and 2) or c in (1, 1, 'it''s')) and not a NOT CONTAINS '' and \"or\" not in ('') and not not (not not i::int not = 1)) limit 3 offset 1",
-[
-"unsupported",
-74,
-"not"
-],
-[
-"unsupported",
-114,
-"between"
-],
-"reading"
-],
-[
 "query-3c50526b4526",
 "query",
 "select a from 't.csv' where \"or\" not or a contains 'y' or t >= 1 or cast(i as int) in (1, 07, -2)",
@@ -22144,22 +21792,6 @@
 "syntax",
 37,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-4756e4364c99",
-"query",
-"select a from 't.csv' where #1 not between 1 and 2 and not not (not c n",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
 ],
 "reading"
 ],
@@ -22208,22 +21840,6 @@
 "syntax",
 120,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-4116d9c96bdf",
-"query",
-"select a from 't.csv' where cast(i as int) not between 1 and 2 and f::float not in;(1, -2, 07) and \"or\" not in ('', 'it''s') and (\"or\" not like 'x' and cast(i as int) = 5 and \"a b\" = 1)",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"between"
 ],
 "reading"
 ],
@@ -22292,22 +21908,6 @@
 "reading"
 ],
 [
-"query-51afd7551d5e",
-"query",
-"select a from 't.csv' where ((i::int not between 1 and 2 or \"not\" NOT IN ('', '', 1) or (not not \"not\" NOT IN ('it''s', 1, 'it''s'))) and c not between 1 and 2 and i::int not = 1) order by a",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
 "query-b4ec86562732",
 "query",
 "select a from 't.csv' where not (c = 'y') and not not (b != '' or d::dec(2) NOT IN (1, 5, 07)) and not (not (c = a or d::dec(2) = 5 or t != '')) and a = 1",
@@ -22340,22 +21940,6 @@
 "reading"
 ],
 [
-"query-a25b5830fce0",
-"query",
-"select a from 't.csv' where not \"or\" not between 1 and 2 or not (f::float < 1) or not (#1 contains 1 and not \"a b\" NOT IN ('', 'y', 'it''s')) or a NOT IN ('it''s'",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
 "query-4065365ee8b9",
 "query",
 "select a from 't.csv' where not #1 not = 1 or c not in ('x') or a >= 'it''s' group by b",
@@ -22372,38 +21956,6 @@
 "reading"
 ],
 [
-"query-108374ca9444",
-"query",
-"select a from 't.csv' where \"not\" >= 1 or b not between 1 and 2 or not not \"a b\" not or a not between 1 and 2 or",
-[
-"unsupported",
-44,
-"not"
-],
-[
-"unsupported",
-48,
-"between"
-],
-"reading"
-],
-[
-"query-4cdd0afb6339",
-"query",
-"select a from 't.csv' where cast(i as int) != 07 and cast(i as int) not in (1) and not #1 not between 1 and 2 and a = 1",
-[
-"unsupported",
-68,
-"not"
-],
-[
-"unsupported",
-94,
-"between"
-],
-"reading"
-],
-[
 "query-46b07c6997ec",
 "query",
 "select a from 't.csv' where (a not contains 'y' and \"not\" = \"not\" and t not) order by a",
@@ -22416,38 +21968,6 @@
 "unsupported",
 60,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-dbf72bdc1acc",
-"query",
-"select a from 't.csv' where t not in ('x', 1) and d::dec(2) not like 'x' and i::int not or",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-64,
-"like"
-],
-"reading"
-],
-[
-"query-867bf19b6653",
-"query",
-"select a from 't.csv' where not t not like 'x' and not not (not not t not in ('', 'y', 'x') and \"or\" >= 'y')",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-38,
-"like"
 ],
 "reading"
 ],
@@ -22544,22 +22064,6 @@
 "reading"
 ],
 [
-"query-35358d50a4f1",
-"query",
-"select a from 't.csv' where \"a b\" not between 1 and 2 order by a",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"between"
-],
-"reading"
-],
-[
 "query-5399db9e83ba",
 "query",
 "select a from 't.csv' where i::int not or not (#1 in ('x', 1)) or (d::dec(2) = c or cast(i as int) < -2 or not not not a is not null or \"a b\" not contains 'x') order by a desc limit 5",
@@ -22576,38 +22080,6 @@
 "reading"
 ],
 [
-"query-4fac6e912902",
-"query",
-"select a from 't.csv' where (not i::int in (-2, 07, 07) or ((i::int not between 1 and 2 and c <> '' and not b = f::float and cast(i as int) < 07) or not not a not in ('y', 'x', 1)) or c != 'y' or not \"or\" >= 1) or not not \"or\" = c or not not (b not) or",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-72,
-"between"
-],
-"reading"
-],
-[
-"query-c53589d3a770",
-"query",
-"select a from 't.csv' where \"not\" not between 1 and 2 and not not \"a b\" = 1 limit 3 offset 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"between"
-],
-"reading"
-],
-[
 "query-64519a948349",
 "query",
 "select a from 't.csv' where t NOT IN ('x') or not #1 in ('', 'y') or (b = f::float) or f::f",
@@ -22620,22 +22092,6 @@
 "unsupported",
 74,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-ab05a2968f8a",
-"query",
-"select a from 't.csv' where not b not like 'x'",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-38,
-"like"
 ],
 "reading"
 ],
@@ -22734,38 +22190,6 @@
 "reading"
 ],
 [
-"query-6450dc89bbaa",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' and i::int < 1 and c <> '' and \" or  b\" is not null;",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-1b951e263b4f",
-"query",
-"select a from 't.csv' where (b not in ('', 'y', '')) or \"not\" not between 1 and 2 or \"or\" is not null foo",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-66,
-"between"
-],
-"reading"
-],
-[
 "query-c72c0645b6e6",
 "query",
 "select a from 't.csv' where i::int not = 1 and f::float not between 1 and 2 and #1 not and \"not\" not group by b",
@@ -22840,22 +22264,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-d489329b613a",
-"query",
-"select a from 't.csv' where not not (a = '' or i::int = 07 or \"not\" not like 'x' or not not (\"a b\" NOT IN ('', 1, 1))) and \"not\" = #1 and c not = 1 and b >= 'it''s' and a = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-72,
-"like"
 ],
 "reading"
 ],
@@ -22987,54 +22395,6 @@
 "reading"
 ],
 [
-"query-424c01a141c1",
-"query",
-"select a from 't.csv' where not not (not not i::int in (5) and not (cast(i as int) not between 1 and 2 or not c not = 1) and #1 != 'y') and \"or\" is not null and a = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-87,
-"between"
-],
-"reading"
-],
-[
-"query-4453c3ae748f",
-"query",
-"select a from 't.csv' where t not like 'x' and a not in ('') and not (c not between 1 and 2) and not (#1 NOT IN ('', '', 1) or not \"not\" not)",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-7eece901e425",
-"query",
-"select a from 't.csv' where (not (not not #1 not like 'x') or cast(i as int) not = 1 or not (b <> '' and a not between 1 and 2 and d::dec(2) < -2 and not (d::dec(2) is not null or cast(i as int) >= -2 or not (d::dec(2) not in (07) or;\"not\" not in ('y', 'y')) or \"not\" = '')) or (d::dec(2) = -2 and \"a b\" not and not (c != 'y') and i::int >= -2))",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-49,
-"like"
-],
-"reading"
-],
-[
 "query-3774b6aa896a",
 "query",
 "select a from 't.csv' where not not (not (c = \"or\" and t != 'y') or \"not\" not = 1 or d::dec(2) is not null or \"not\" = \"a b\") or not (#1 not = 1 or #1 < 'y' or t NOT IN ('it''s', 1)) or \"not\" NOT CONTAINS 'y' or",
@@ -23083,54 +22443,6 @@
 "reading"
 ],
 [
-"query-74dc8faa6b50",
-"query",
-"select a from 't.csv' where not not a not in ('it''s', '') and c not between 1 and 2 and",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-69,
-"between"
-],
-"reading"
-],
-[
-"query-b4613d18865a",
-"query",
-"select a from 't.csv' where (\"a b\" not between 1 and 2 or i::int not like 'x') or \"or\" not in (1, 'y', 1)",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"between"
-],
-"reading"
-],
-[
-"query-3fceaf89c30c",
-"query",
-"select a from 't.csv' where not (\"a b\" <> '') and d::dec(2) not between 1 and 2;",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-64,
-"between"
-],
-"reading"
-],
-[
 "query-ecc26e52374b",
 "query",
 "select a from 't.csv' where not (a = i::int and \"not\" >= 'x' and cast(i as int) = \"not\") or cast(i as int) not or (not i::int not = 1 and d::dec(2) not = 1 and i::int = -2 and not (not ((t not in ('x') or f::float in (-2) or d::dec(2) not between 1 and 2 or c = \"or\")) or cast(i as int) NOT IN (07, 07) or \"or\" is not null or #1 NOT IN ('it''s')));",
@@ -23143,22 +22455,6 @@
 "unsupported",
 37,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-2d485c60ff9b",
-"query",
-"select a from 't.csv' where (not cast(i as int) not in (5) or (b not between 1 and 2 and not not b is not null and not (\"a b\" not in ('y') or \"or\" <> 'x' or not cast(i as int) not between 1 and 2)) or not (t >= 1 and \"not\" not = 1) or t <> 1) or c != ''",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-69,
-"between"
 ],
 "reading"
 ],
@@ -23195,22 +22491,6 @@
 "reading"
 ],
 [
-"query-369c39bbfa68",
-"query",
-"select a from 't.csv' where (not not not a not between 1 and 2 or c = 'it''s') and b not and #1 NOT IN ('y', 'x') and not (not not (c is not null and \"not\" != '') and not not i::int not in (1, 5) and (not not (\"or\" not = 1 and a not and d::dec(2) = \"or\")) and a = '')",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-47,
-"between"
-],
-"reading"
-],
-[
 "query-228fd03cfdab",
 "query",
 "select a from 't.csv' where d::dec(2) not in (-2, 07)",
@@ -23221,22 +22501,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-a297f720d200",
-"query",
-"select a from 't.csv' where not (not (cast(i as int) not like 'x' or not t not in ('it''s', 'it''s', 1)) or ((not (t in ('y', 'it''s', 'it''s') and b NOT CONTAINS 'y' and t not and not cast(i as int) not) and not (cast(i as int) <> 1 and not c <> '' and \"a b\" not like 'x' and f::float = -2) and (not f::float = c or \"or\" not like 'x') and a not like 'x') or cast(i as int) NOT IN (07) or cast(i as int) <> 07 or a not between 1 and 2)) and (not (b <> '' or cast(i as int) not like 'x')) and b < 'y' and not #1 < 'x'",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-57,
-"like"
 ],
 "reading"
 ],
@@ -23253,38 +22517,6 @@
 "syntax",
 34,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-93a2d9aeff84",
-"query",
-"select a from 't.csv' where not (\"not\" not between 1 and 2 and \"or\" = #1)",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-43,
-"between"
-],
-"reading"
-],
-[
-"query-1f48c2f8998e",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' limit 3 offset 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
 ],
 "reading"
 ],
@@ -23397,38 +22629,6 @@
 "reading"
 ],
 [
-"query-f42439865925",
-"query",
-"select a from 't.csv' where (c not like 'x' and \"a b\" < 1) and \"or\" not in ('x', '') order by a",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"like"
-],
-"reading"
-],
-[
-"query-213fb8c5fec9",
-"query",
-"select a from 't.csv' where not (a < '' or (#1 not contains 'it''s' or (cast(i as int) not in (-2, 5, -2)) or \"or\" >= '' or (d::dec(2) not like 'x' or (\"not\" < 'x' and \"or\" = b and f::float NOT IN (07) and #1 in ('y')) or \"a b\" NOT CONTAINS 'x')) or (not a not between 1 and 2 and #1 not between 1 and 2 and cast(i as int) = c and #1 not in ('')) or #1 not) and not a not in ('x', 'it''s', 'y');",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-139,
-"like"
-],
-"reading"
-],
-[
 "query-ef40f4020cc1",
 "query",
 "select a from 't.csv' where (b NOT CONTAINS 'x' and not f::float not = 1 and not not (not d::dec(2) NOT IN (-2, 07) and (not \"a b\" not = 1 and #1 = 1) and not (i::int = -2 and \"a b\" not = 1 and \"not\" < '' and \"not\" >= 'y')) and not #1 <> '') or c not = 1",
@@ -23457,38 +22657,6 @@
 "syntax",
 45,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-9a96e7042ce7",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' or \"not\" = 'y' or not t = #1 or \"or\" is not null",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-8e5c182fe268",
-"query",
-"select a from 't.csv' where \"a b\" < 1 and not a not between 1 and 2 limit 3 offset 1",
-[
-"syntax",
-42,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-52,
-"between"
 ],
 "reading"
 ],
@@ -23573,22 +22741,6 @@
 "reading"
 ],
 [
-"query-9d572fbe1276",
-"query",
-"select a from 't.csv' where cast(i as int) not like 'x' or",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"like"
-],
-"reading"
-],
-[
 "query-6c3ab421db00",
 "query",
 "select a from 't.csv' where a >= 'it''s' and \"or\" not or",
@@ -23621,22 +22773,6 @@
 "reading"
 ],
 [
-"query-1b0527c989a2",
-"query",
-"select a from 't.csv' where not (\"a b\" not between 1 and 2 or d::dec(2) >= 1) and (not (f::float is not null and not cast(i as int) != 07 and cast(i as int) not in (5)) and not (\"not\" not = 1 and i::int < 1)) and not not (i::int not like 'x' or f::float not like 'x') and not #1 not in ('it''s', 1)",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-43,
-"between"
-],
-"reading"
-],
-[
 "query-4d41e2fc7c24",
 "query",
 "select a from 't.csv' where cast(i as int) != 1 or cast(i as int) not in (5, 1, -2) or \"or\" = d::dec(2)",
@@ -23653,22 +22789,6 @@
 "reading"
 ],
 [
-"query-3d18ba5dc211",
-"query",
-"select a from 't.csv' where not (b not like 'x' and not (not \"not\" not in ('it''s', 'y', 'x')",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-39,
-"like"
-],
-"reading"
-],
-[
 "query-37eb87ed8400",
 "query",
 "select a from 't.csv' where c = 'it''s' and c != 'x' and d::dec(2) not in (1, 1, 1) and \"a b\" < ''",
@@ -23679,22 +22799,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-43182af3decd",
-"query",
-"select a from 't.csv' where #1 NOT IN (1, 1, 'y') and b not like 'x' foo",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-60,
-"like"
 ],
 "reading"
 ],
@@ -23775,22 +22879,6 @@
 "reading"
 ],
 [
-"query-372dd1e8b5da",
-"query",
-"select a from 't.csv' where (\"not\" >= 'y') or not c not like 'x' or #1 NOT IN ('x', 'x', 'y') or not (i::int is not null or c is not null or not f::float < 5 or not f::float >= 1) and a = 1",
-[
-"syntax",
-46,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-56,
-"like"
-],
-"reading"
-],
-[
 "query-b15a11e77076",
 "query",
 "select a from 't.csv' where \"or\" < 'x' and not not i::int not and t = 1 and b is not null",
@@ -23833,22 +22921,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-a9391a462fda",
-"query",
-"select a from 't.csv' where ((\"not\" not in ('y', 'y', 1) or (not d::dec(2) not like 'x' or not b = \"a b\" or c = b or t contains '') or \"or\" not in ('x', 'x', '')) and not not (not (a in ('it''s', 'it''s', 1) and not \"not\" not contains 'it''s' and #1 = \"a b\") or d::dec(2) <> -2 or #1 < '' or \"a b\" not) and t = 'y') or not (f::float is not null) or not a not in ('y') or \"or\" not between 1 and 2 foo",
-[
-"unsupported",
-36,
-"not"
-],
-[
-"unsupported",
-79,
-"like"
 ],
 "reading"
 ],
@@ -23995,54 +23067,6 @@
 "reading"
 ],
 [
-"query-e0cb953e0c42",
-"query",
-"select a from 't.csv' where d::dec(2) not between 1 and 2",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
-"query-9ada6f76531d",
-"query",
-"select a from 't.csv' where \"a b\" not like 'x' and (b not between 1 and 2 or \"a b\" not = 1 or cast(i as int) not = 1 or not f::float NOT IN (-2, 07)) and i::int = 1 limit 3 offset 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-c20911664d3c",
-"query",
-"select a from 't.csv' where t <> 'it''s' or c not in ('x') or not not (c not like 'x' or a >= 1 or \"not\" not) or",
-[
-"unsupported",
-46,
-"not"
-],
-[
-"unsupported",
-77,
-"like"
-],
-"reading"
-],
-[
 "query-edaf3e428a01",
 "query",
 "select a from 't.csv' where b contains 'y' or not not not (a not in ('') or \"or\" >= '' or not a = '') or not b < '' or",
@@ -24055,22 +23079,6 @@
 "syntax",
 118,
 "a column"
-],
-"reading"
-],
-[
-"query-1a6384b84425",
-"query",
-"select a from 't.csv' where not (\"not\" not like 'x') or not i::int = \"a b\" or a = \"a b\" group by b",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-43,
-"like"
 ],
 "reading"
 ],
@@ -24091,22 +23099,6 @@
 "reading"
 ],
 [
-"query-332cc2611ab8",
-"query",
-"select a from 't.csv' where b not between 1 and 2 or i::int not like 'x' or #1 not in ('y')",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"between"
-],
-"reading"
-],
-[
 "query-b8ca22b99586",
 "query",
 "select a from 't.csv' where c NOT CONTAINS 'y' and a < 'y'",
@@ -24117,38 +23109,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-6156b39b4951",
-"query",
-"select a from 't.csv' where not not ((cast(i as int) not like 'x' or (not #1 not between 1 and 2 or \"not\" != 1 or f::float = d::dec(2)) or cast(i as int) < 5) and \"not\" = i::int) and not cast(i as int) < 1 order by a desc limit 5",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-57,
-"like"
-],
-"reading"
-],
-[
-"query-3cc780ebddfa",
-"query",
-"select a from 't.csv' where not d::dec(2) not in (-2, 1, 5) or f::float not between 1 and 2 order by a desc limit 5",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-76,
-"between"
 ],
 "reading"
 ],
@@ -24265,22 +23225,6 @@
 "reading"
 ],
 [
-"query-7dc676f9b332",
-"query",
-"select a from 't.csv' where not not d::dec(2) not like 'x' and not (cast(i as int) not or i::int in (5, 1)) and #1 is not null and a in ('', 'it''s')",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-50,
-"like"
-],
-"reading"
-],
-[
 "query-3be19491b744",
 "query",
 "select a from 't.csv' where not (\"or\" contains 'y' or b = 'it''s') or \"not\" not = 1 or not (d::dec(2) in (-2, 5, -2) or d::dec(2) not = 1) or (\"not\" not like 'x') group by b",
@@ -24293,22 +23237,6 @@
 "syntax",
 80,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-0807563be2ab",
-"query",
-"select a from 't.csv' where cast(i as int) not between 1 and 2 or i::int not = 1 or not d::dec(2) not in (1, 07, 5) or not (not not ((\"or\" not between 1 and 2 or a not in ('y')) or \"or\" = #1) and c not in ('it''s', 'x')) or",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"between"
 ],
 "reading"
 ],
@@ -24345,22 +23273,6 @@
 "reading"
 ],
 [
-"query-21f8bc59fa0b",
-"query",
-"select a from 't.csv' where #1 not like 'x' or #1 not or not (d::dec(2) is not null) and a = 1",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"like"
-],
-"reading"
-],
-[
 "query-f8819fd8a7aa",
 "query",
 "select a from 't.csv' where \"not\" <> 'x' and not ((#1 = #1 or not \"or\" >= '') and f::float = cast(i as int)) and c not and d::dec(2) in (-2, -2, 07)",
@@ -24373,22 +23285,6 @@
 "unsupported",
 56,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-ea19c3e38761",
-"query",
-"select a from 't.csv' where a in ('it''s', 'x', 'it''s') or not (not #1 <> 1 or (a not like 'x' or i::int <> -2) or f::float = t or not (not b not like 'x')) group by b",
-[
-"syntax",
-60,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-87,
-"like"
 ],
 "reading"
 ],
@@ -24549,38 +23445,6 @@
 "reading"
 ],
 [
-"query-be42171816e4",
-"query",
-"select a from 't.csv' where not not ((not (t not between 1 and 2 and a NOT IN ('', 1))) or cast(i as int) in (07, -2, 5)) and i::int in (-2, -2) and a = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-49,
-"between"
-],
-"reading"
-],
-[
-"query-980283723637",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' and \"not\" not like 'x' and not (\"or\" not or d::dec(2) is not null) foo",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
 "query-ff5837461ac6",
 "query",
 "select a from 't.csv' where (not not t not in ('') or \"or\" contains 'x' or \"not\" nonot () or #1 in ('') or not not a not between 1 and 2 or",
@@ -24593,22 +23457,6 @@
 "syntax",
 81,
 "= != <> < <= > >= contains in"
-],
-"reading"
-],
-[
-"query-08df72c97fac",
-"query",
-"select a from 't.csv' where b not between 1 and 2 order by a desc limit 5",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"between"
 ],
 "reading"
 ],
@@ -24629,22 +23477,6 @@
 "reading"
 ],
 [
-"query-7d6e44d13620",
-"query",
-"select a from 't.csv' where (f::float >= -2 or c not in ('y', 'it''s') or not (\"or\" not like 'x')) or not #1 not in ('x', 'it''s') or b >= 'it''s' or not \"a b\" is not null;",
-[
-"unsupported",
-49,
-"not"
-],
-[
-"unsupported",
-88,
-"like"
-],
-"reading"
-],
-[
 "query-48ef49b1aba1",
 "query",
 "select a from 't.csv' where not (\"not\" = a and \"or\" < '') or not (\"or\" NOT IN ('x', '') or cast(i as int) = \"or\" or #1 != '') or not #1 = d::dec(2)",
@@ -24657,22 +23489,6 @@
 "unsupported",
 41,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-49cb03ddc248",
-"query",
-"select a from 't.csv' where not t not in ('x', 'x') or not (not (not not \"not\" = 'x' and f::float not between 1 and 2) or a contains 'it''s' or not ((d::dec(2) != 1 and d::dec(2) = \"a b\") or \"or\" NOT CONTAINS 'x' or not (b not contains 'x'))) or cast(i as int) in (5, 5) or (f::float not in (1) or t is not null)",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-102,
-"between"
 ],
 "reading"
 ],
@@ -24741,38 +23557,6 @@
 "reading"
 ],
 [
-"query-a5b9f60a47cf",
-"query",
-"select a from 't.csv' where f::float not between 1 and 2 and not (not c not and (i::int not in (-2, 1, 5) or cast(i as int) not or i::int in (07, 1, 07)) and d::dec(2) = 1) group by b",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
-"query-678c1f46d4a6",
-"query",
-"select a from 't.csv' where \"not\" not between 1 and 2 or i::int = i::int or not (c not = 1 and c NOT IN (1, 'x')) and a = 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"between"
-],
-"reading"
-],
-[
 "query-07445932ce43",
 "query",
 "select a from 't.csv' where \"or\" < 'x' and f::float not = 1 and not cast(i as int) != -2 and i::int n",
@@ -24837,22 +23621,6 @@
 "reading"
 ],
 [
-"query-2397e1b3e4c3",
-"query",
-"select a from 't.csv' where \"a b\" >= 'it''s' and \"a b\" not between 1 and 2 and b not between 1 and 2 and b = ''",
-[
-"unsupported",
-55,
-"not"
-],
-[
-"unsupported",
-59,
-"between"
-],
-"reading"
-],
-[
 "query-b39ff85e0230",
 "query",
 "select a from 't.csv' where not (f::float >= -2 and \"or\" not and d::dec(2) <> 1 and (not not cast(i as int) is not null or \"not\" not between 1 and 2)) and \"or\" not group by b",
@@ -24899,22 +23667,6 @@
 "reading"
 ],
 [
-"query-867df41d7a5f",
-"query",
-"select a from 't.csv' where a = '' and b not between 1 and 2 and f::float < 07 and not f::float <> 07 order by a",
-[
-"unsupported",
-41,
-"not"
-],
-[
-"unsupported",
-45,
-"between"
-],
-"reading"
-],
-[
 "query-1b4a4b80cf43",
 "query",
 "select a from 't.csv' where b NOT CONTAINS 'y' and \"not\" NOT IN ('x', 'y', 'it''s') and \"a b\" not in ('y', '') group bnot ( b",
@@ -24947,22 +23699,6 @@
 "reading"
 ],
 [
-"query-6adae035c475",
-"query",
-"select a from 't.csv' where not (c NOT IN ('x') and #1 != '' and (not not f::float in (5) and not (not \"or\" not in ('y') and f::float not between 1 and 2) and not (\"not\" NOT IN ('y', '', 'y') and not cast(i as int) NOT IN (-2)) and b not like 'x')) and c not = 1 and \"not\" not in ('', 'y');",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-138,
-"between"
-],
-"reading"
-],
-[
 "query-d9c0d8822874",
 "query",
 "select a from 't.csv' where \"a b\" not and #1 not and not not \"or\" = t and a <> 1 foo",
@@ -24991,22 +23727,6 @@
 "unsupported",
 60,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-82424f64807b",
-"query",
-"select a from 't.csv' where not #1 not like 'x' or cast(i as int) not = 1 limit 3 offset 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-39,
-"like"
 ],
 "reading"
 ],
@@ -25089,22 +23809,6 @@
 "reading"
 ],
 [
-"query-28078bff6c58",
-"query",
-"select a from 't.csv' where c not like 'x' or a != '' or \"or\" in ('it''s', 1, 'x')",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
 "query-9aac9cccfc52",
 "query",
 "select a from 't.csv' where i::int not in (1) and not \"or\" not in ('y') and cast(i as int) is not null and \"or\" not = 1 and a = 1",
@@ -25165,22 +23869,6 @@
 "syntax",
 50,
 "a column"
-],
-"reading"
-],
-[
-"query-b63ad730e955",
-"query",
-"select a from 't.csv' where not ((t not between 1 and 2 or f::float >= -2) or cast(i as int) = 5 or not (not b < '' and a != 'it''s' and not (d::dec(2) not in (1) or f::float is not null or not (t = cast(i as int) or \"or\" not = 1 or cast(i as int) not in (1, 1, 1)) or not (c is not null)) and \"or\" = 'x') or not cast(i as int) NOT IN (-2, -2)) and c not between 1 and 2 or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-40,
-"between"
 ],
 "reading"
 ],
@@ -25265,38 +23953,6 @@
 "reading"
 ],
 [
-"query-579fed2407e2",
-"query",
-"select a from 't.csv' where not d::dec(2) not like 'x' and \"a b\" = \"a b\" and not (\"or\" = 'y' or (#1 >= 'y' and \"not\" not = 1)) and #1 not contains 1 or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-46,
-"like"
-],
-"reading"
-],
-[
-"query-5a3effad800f",
-"query",
-"select a from 't.csv' where not (cast(i as int) not like 'x') or not i::int not like 'x' or f::float NOT IN (1) group by b",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-52,
-"like"
-],
-"reading"
-],
-[
 "query-9ca51d3c2fd5",
 "query",
 "select a from 't.csv' where not a not and \"not\" not between 1 and 2 limit 3 offset 1",
@@ -25361,38 +24017,6 @@
 "reading"
 ],
 [
-"query-7953442f4dfc",
-"query",
-"select a from 't.csv' where t != 'it''s' and not not c not between 1 a",
-[
-"syntax",
-45,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-59,
-"between"
-],
-"reading"
-],
-[
-"query-763de86f1be9",
-"query",
-"select a from 't.csv' where (c not between 1 and 2 and not d::dec(2) not like 'x' and (not (f::float not and f::float != 07 and not f::float != 5) and t != 'it''s' and \"not\" not contains 'y' and #1 not in ('it''s')) and not ((c NOT CONTAINS 'y' or d::dec(2) >= 07 or cast(i as int) NOT IN (-2, -2, 07)) or not (b not between 1 and 2 or b not or a not = 1) or \"a b\" >= 1 or ((not a is not null or b not)))) or",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
-],
-"reading"
-],
-[
 "query-4d018e155a87",
 "query",
 "select a from 't.csv' where f::float != -2 and d::dec(2) = \"not\" and not b < 1;",
@@ -25419,22 +24043,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-0656f73fc1f0",
-"query",
-"select a from 't.csv' where not b not in ('') or c not between 1 and 2 or cast(i as int) is not null or not (a <> 'x' and (\"not\" NOT IN ('y', 'y', ''))) or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-55,
-"between"
 ],
 "reading"
 ],
@@ -25483,22 +24091,6 @@
 "syntax",
 42,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-87447a14f941",
-"query",
-"select a from 't.csv' where \"or\" not between 1 and 2 and i::int = -2",
-[
-"unsupported",
-33,
-"not"
-],
-[
-"unsupported",
-37,
-"between"
 ],
 "reading"
 ],
@@ -25661,22 +24253,6 @@
 "reading"
 ],
 [
-"query-d31866a4bd1e",
-"query",
-"select a from 't.csv' where #1 <> 1 or (i::int not between 1 and 2 or f::float is not null) or t not like 'x' or",
-[
-"unsupported",
-47,
-"not"
-],
-[
-"unsupported",
-51,
-"between"
-],
-"reading"
-],
-[
 "query-941da352aa54",
 "query",
 "select a from 't.csv' where i::int not = 1 or \"a b\" not between 1 and 2 order by a desc limit 5",
@@ -25772,22 +24348,6 @@
 "reading"
 ],
 [
-"query-7db76b4d8348",
-"query",
-"select a from 't.csv' where i::int not like 'x' or #1 contains 'it''s' foo",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"like"
-],
-"reading"
-],
-[
 "query-17409900ae11",
 "query",
 "select a from 't.csv' where not c not or not c < 'x' or cast(i as int) >= 1 foo",
@@ -25868,22 +24428,6 @@
 "reading"
 ],
 [
-"query-fbbf1e74f109",
-"query",
-"select a from 't.csv' where (d::dec(2) not like 'x' or i::int NOT IN (07, 1) or d::dec(2) <> 07 or (i::int not = 1 or not not a not between 1 and 2 or cast(i as int) not = 1 or cast(i as int) = 5))",
-[
-"unsupported",
-39,
-"not"
-],
-[
-"unsupported",
-43,
-"like"
-],
-"reading"
-],
-[
 "query-e82194184635",
 "query",
 "select a from 't.csv' where (not b not in ('y', 'x', 'x') or t NOT IN ('it''s')) and cast(i as int) = -2 and i::int < 1 and not (not not (f::float in (-2, 5, -2) and a not in ('x', '', 'x') and not cast(i as int) >= 5 and not (c < 'it''s')) or not not not #1 not = 1) order by a desc limit 5",
@@ -25928,22 +24472,6 @@
 "syntax",
 77,
 "the end of the query (one statement)"
-],
-"reading"
-],
-[
-"query-726d94d6943b",
-"query",
-"select a from 't.csv' where i::int not between 1 and 2 or f::float not like 'x' or",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"between"
 ],
 "reading"
 ],
@@ -25993,22 +24521,6 @@
 "reading"
 ],
 [
-"query-0b703e4e7e16",
-"query",
-"select a from 't.csv' where i::int not between 1 and 2 or a is not null or cast(i as int) != 1 order by a desc limit 5",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"between"
-],
-"reading"
-],
-[
 "query-da6659146ae9",
 "query",
 "select a from 't.csv' where not \"or\" not and cast(i as int) is not null and \"or\" not in ('y', 'x', 'y')",
@@ -26037,22 +24549,6 @@
 "unsupported",
 65,
 "is-null"
-],
-"reading"
-],
-[
-"query-38824f2120f9",
-"query",
-"select a from 't.csv' where not (f::float not between 1 and 2 and b <> 'y' and not d::dec(2) = 07 and a is not null) and f::float = a",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-46,
-"between"
 ],
 "reading"
 ],
@@ -26117,22 +24613,6 @@
 "syntax",
 46,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-23ddaedf7c51",
-"query",
-"select a from 't.csv' where #1 not in ('y') or a >= 'y' or i::int not between 1 and 2 foo",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-70,
-"between"
 ],
 "reading"
 ],
@@ -26265,54 +24745,6 @@
 "reading"
 ],
 [
-"query-8e89674ea648",
-"query",
-"select a from 't.csv' where not \"not\" not between 1 and 2;",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
-"query-546e6307e79e",
-"query",
-"select a from 't.csv' where (d::dec(2) NOT IN (1) and not not not cast(i as int) not in (5, -2, 5) and not not not \"or\" not like 'x') and b <> 1 and a = 1",
-[
-"unsupported",
-39,
-"not"
-],
-[
-"unsupported",
-124,
-"like"
-],
-"reading"
-],
-[
-"query-ea7c0d725f07",
-"query",
-"select a from 't.csv' where i::int not in (1, 07, 1) or not not ((not (#1 not between 1 and 2 and i::int not between 1 and 2) and not not b not in ('x', 'y', '')) or b != 1) or not \"or\" is not null",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-78,
-"between"
-],
-"reading"
-],
-[
 "query-adce35e0c80c",
 "query",
 "select a from 't.csv' where (b contains 'x' and not (not (#1 not = 1 and #1 <> 'it''s' and cast(i as int) = \"a b\"))) and not #1 not in ('it''s', 'y', 'x') and not cast(i as int) >= -2 and not t < '' order by a desc limit 5",
@@ -26376,22 +24808,6 @@
 "reading"
 ],
 [
-"query-31364599d5fc",
-"query",
-"select a from 't.csv' where f::float not in (07) or c not contains 1 or t not contains 'y' or not (not not not i::int not like 'x' or d::dec(2) <> -2 or b not like 'x' or (f::float = c or not not d::dec(2) not or c NOT IN (1))) or",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-122,
-"like"
-],
-"reading"
-],
-[
 "query-5aad7c544ac4",
 "query",
 "select a from 't.csv' where c not = 1 and a = 1",
@@ -26440,38 +24856,6 @@
 "reading"
 ],
 [
-"query-7583a7124d08",
-"query",
-"select a from 't.csv' where not #1 not between 1 and 2",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-39,
-"between"
-],
-"reading"
-],
-[
-"query-d6933bb81278",
-"query",
-"select a from 't.csv' where f::float <> 1 or not (cast(i as int) not like 'x') limit 3 offset 1",
-[
-"syntax",
-45,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-69,
-"like"
-],
-"reading"
-],
-[
 "query-995faecd3c04",
 "query",
 "select a from 't.csv' where (not cast(i as int) not or not (cast(i as int) not in (-2, 1, 07) or (\"a b\" in ('x') and f::float <> -2) or not (i::int = #1 and \"a b\" not like 'x' and f::float not between 1 and 2)) or i::int != -2 or \"a b\" is not null) and #1 contains 'y' and \"or\" is not null and b not contains ''",
@@ -26488,22 +24872,6 @@
 "reading"
 ],
 [
-"query-8bfeb5f1997e",
-"query",
-"select a from 't.csv' where not (a not between 1 and 2 or d::dec(2) not like 'x' or not not (cast(i as int) not = 1 and i::int not between 1 and 2 and \"a b\" NOT CONTAINS '')) or not a NOT IN ('x', 'x', 1) or c contains 'y' limit 3 offset 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-39,
-"between"
-],
-"reading"
-],
-[
 "query-fdb70c978165",
 "query",
 "select a from 't.csv' where \"a b\" >= 'x' or t not = 1 or \"not\" in ('it''s') or t not and a = 1",
@@ -26516,22 +24884,6 @@
 "syntax",
 50,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-8b56acab9e67",
-"query",
-"select a from 't.csv' where d::dec(2) not between 1 and 2 and (b = \"or\" or not (\"not\" < 'x' or t = \"or\" or c not between 1 and 2 or c <> 'x') or \"or\" not between 1 and 2) and #1 not contains 'it''s';",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"between"
 ],
 "reading"
 ],
@@ -26598,22 +24950,6 @@
 "reading"
 ],
 [
-"query-c005e783d99e",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' or",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
 "query-51778d7ef7e4",
 "query",
 "select a from 't.csv' where t not and \"not\" != '' limit 3 offset 1",
@@ -26630,22 +24966,6 @@
 "reading"
 ],
 [
-"query-f022da6bff60",
-"query",
-"select a from 't.csv' where b not like 'x' or i::int >= 5 foo",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
 "query-0e83be6c8258",
 "query",
 "select a from 't.csv' where not i::int not in (5, -2) or not cast(i as int) < 5 or \"a b\" is not null foo",
@@ -26658,22 +24978,6 @@
 "unsupported",
 89,
 "is-null"
-],
-"reading"
-],
-[
-"query-c0d66a76bf4d",
-"query",
-"select a from 't.csv' where (not a in (1, 1, 'it''s') or i::int not in (-2, -2) or not b NOT IN ('it''s', '')) or \"or\" not in ('y', 'it''s', 'y') or ((b not between 1 and 2 and (f::float not in (5, -2) and d::dec(2) NOT IN (5) and cast(i as int) not in (1) and i::int <> 1) and not (c = 'it''s' and d::dec(2) <> -2 and not #1 != 1 and \"not\" >= 'x')) or not (\"not\" <> '' or not \"or\" is not null or cast(i as int) not = 1 or t NOT IN ('')) or (i::int in (1, 5, -2)) or i::int < 07)",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-157,
-"between"
 ],
 "reading"
 ],
@@ -26732,22 +25036,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-f8e126fceb02",
-"query",
-"select a from 't.csv' where d::dec(2) < -2 and (\"or\" != 'x') and not c not like 'x' order by a desc limit ",
-[
-"syntax",
-65,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-75,
-"like"
 ],
 "reading"
 ],
@@ -26816,54 +25104,6 @@
 "reading"
 ],
 [
-"query-59dde11f06c2",
-"query",
-"select a from 't.csv' where not (not d::dec(2) not between 1 and 2) and \"or\" not like 'x' and not (d::dec(2) < 5) or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-51,
-"between"
-],
-"reading"
-],
-[
-"query-0fc272095a8d",
-"query",
-"select a from 't.csv' where f::float >= 5 and not (not (cast(i as int) >= -2 and f::float not between 1 and 2 and not not \"not\" not and \"not\" != '') or i::int >= 07 or cast(i as int) not) and \"or\" not like 'x' or",
-[
-"syntax",
-46,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-94,
-"between"
-],
-"reading"
-],
-[
-"query-406be9227e7c",
-"query",
-"select a from 't.csv' where ((i::int not between 1 and 2 and t <> 'x' and not (\"or\" NOT IN ('x', 'it''s') or d::dec(2) < -2 or (d::dec(2) not like 'x') or \"not\" != 'y')) or i::int < 07)",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
 "query-e1ba6e599a9a",
 "query",
 "select a from 't.csv' where f::float not limit 3 offset 1",
@@ -26892,22 +25132,6 @@
 "unsupported",
 38,
 "is-null"
-],
-"reading"
-],
-[
-"query-79ad750f5300",
-"query",
-"select a from 't.csv' where t not like 'x' and \"not\" not and b = 'y' limit 3 offset 1",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
 ],
 "reading"
 ],
@@ -26956,22 +25180,6 @@
 "syntax",
 87,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-087931b88daa",
-"query",
-"select a from 't.csv' where \"not\" not between 1 and 2 or d::dec(2) in (5, -2) or b not or t not like 'x' limit 3 offset 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"between"
 ],
 "reading"
 ],
@@ -27084,38 +25292,6 @@
 "reading"
 ],
 [
-"query-01ac8609ceb2",
-"query",
-"select a from 't.csv' where ((not \"not\" not between 1 and 2 and not cast(i as int) >= -2 and (not not \"a b\" not in ('it''s', 'it''s', 'x')) and not #1 not i",
-[
-"syntax",
-30,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-44,
-"between"
-],
-"reading"
-],
-[
-"query-29b2b071d442",
-"query",
-"select a from 't.csv' where c not between 1 and 2 order by a",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"between"
-],
-"reading"
-],
-[
 "query-4e38fad34807",
 "query",
 "select a from 't.csv' where not (\"or\" = \"a b\" or b NOT CONTAINS 'it''s') or a <> 1",
@@ -27128,22 +25304,6 @@
 "unsupported",
 40,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-8860c9599ce1",
-"query",
-"select a from 't.csv' where \"not\" not like 'x' or f::floa; >= -2",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
 ],
 "reading"
 ],
@@ -27196,22 +25356,6 @@
 "reading"
 ],
 [
-"query-f162d12c0cdc",
-"query",
-"select a from 't.csv' where f::float not between 1 and 2 or \"a b\" < 'it''s' or \"not\" in ('y', 'y', 'x') or (\"not\" = 1 and cast(i as int) not in (5, -2) and cast(i as int) is not null and d::dec(2) = t) order by a",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
 "query-117afca67930",
 "query",
 "select a from 't.csv' where not (c = \"a b\" or i::int not = 1 or b = 1) and cast(i as int) = \"not\" limit 3 offset 1",
@@ -27224,38 +25368,6 @@
 "unsupported",
 37,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-d33f451c3d7f",
-"query",
-"select a from 't.csv' where d::dec(2) not like 'x' or d::dec(2) is not null or not ((#1 <> 'x' or cast(i as int) not in (5, 07, 07) or c >= 'it''s') or not (a not = 1 or cast(i as int) >= 07 or \"a b\" contains 'it''s' or \"a b\" not between 1 and 2) or a not contains 'y' or #1 NOT IN ('x', 1)) foo",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"like"
-],
-"reading"
-],
-[
-"query-ee6a0ae6da8d",
-"query",
-"select a from 't.csv' where not (b != 1 and (b >= 'x') and c not like 'x' and (b < '' and not (\"or\" NOT IN ('y', 'x', '') and f::float not in (1, -2, 1) and d::dec(2) not) and \"a b\" = 1 and cast(i as int) <> 07));",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-65,
-"like"
 ],
 "reading"
 ],
@@ -27352,54 +25464,6 @@
 "reading"
 ],
 [
-"query-dc970da11ce8",
-"query",
-"select a from 't.csv' where #1 not between 1 and 2 and \"a b\" not and \"a b\" = d::dec(2) limit 3 offset 1",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
-],
-"reading"
-],
-[
-"query-99723b194592",
-"query",
-"select a from 't.csv' where f::float = 5 or b not like 'x' or c < 1 or not not cast(i as int) not like 'x'",
-[
-"unsupported",
-46,
-"not"
-],
-[
-"unsupported",
-50,
-"like"
-],
-"reading"
-],
-[
-"query-f5e7ec88b70d",
-"query",
-"select a from 't.csv' where t not like 'x' or t < '' or \"not\" != '' or \"a b\" not like 'x' order by a desc limit 5",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
 "query-27d457cd03f7",
 "query",
 "select a from 't.csv' where b NOT IN ('it''s');",
@@ -27410,22 +25474,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-2d67dd6135cd",
-"query",
-"select a from 't.csv' where #1 not like 'x' order by a desc limit 5",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"like"
 ],
 "reading"
 ],
@@ -27458,22 +25506,6 @@
 "syntax",
 34,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-30d1fd418ac5",
-"query",
-"select a from 't.csv' where c NOT IN ('it''s', 'it''s', 'y') or \"or\" not like 'x' and a = 1",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-73,
-"like"
 ],
 "reading"
 ],
@@ -27536,22 +25568,6 @@
 "syntax",
 182,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-88d5a877c4e6",
-"query",
-"select a from 't.csv' where (t not between 1 and 2 and not \"not\" NOT IN ('it''s', '', 'x')) or i::int not",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
 ],
 "reading"
 ],
@@ -27682,38 +25698,6 @@
 "reading"
 ],
 [
-"query-a45b36331275",
-"query",
-"select a from 't.csv' where not i::int not between 1 and 2 or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-43,
-"between"
-],
-"reading"
-],
-[
-"query-4b6f6999dbd8",
-"query",
-"select a from 't.csv' where (d::dec(2) in (1, 07) or (c != '' or (\"a b\" not like 'x' or d::dec(2) not in (1, 07) or d::dec(2) not = 1 or \"not\" = 1) or not ((i::int = 1 and \"or\" not like 'x' and \"not\" not between 1 and 2) or \"a b\" < 'y' or i::int not))) or b >= '' or (not not (not #1 not like 'x' or \"or\" = \"not\" or f::float >= 5));",
-[
-"unsupported",
-72,
-"not"
-],
-[
-"unsupported",
-76,
-"like"
-],
-"reading"
-],
-[
 "query-d13d55ab18f8",
 "query",
 "select a from 't.csv' where not not i::int < 5 orde",
@@ -27794,22 +25778,6 @@
 "reading"
 ],
 [
-"query-6c8837468a5a",
-"query",
-"select a from 't.csv' where i::int <> 07 or i::int not like 'x' or not b not contains '' and",
-[
-"unsupported",
-51,
-"not"
-],
-[
-"unsupported",
-55,
-"like"
-],
-"reading"
-],
-[
 "query-404c58c75f25",
 "query",
 "select a from 't.csv' where not (\"or\" = b or not \"a b\" = \"a b\") and #1 <> 'it''s' order by a desc limit 5",
@@ -27842,22 +25810,6 @@
 "reading"
 ],
 [
-"query-fc719ca8818a",
-"query",
-"select a from 't.csv' where b not like 'x' and d::dec(2) not between 1 and 2 and f::float = 5 group by b",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
 "query-7635fafdb3a4",
 "query",
 "select a from 't.csv' where c NOT IN ('y') and c not and \"not\" not in ('x', 'it''s', 'it''s') order by a desc limit 5",
@@ -27870,22 +25822,6 @@
 "syntax",
 53,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-176e53eecfa3",
-"query",
-"select a from 't.csv' where f::float not like 'x' or d::dec(2) not like 'x';",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"like"
 ],
 "reading"
 ],
@@ -27978,22 +25914,6 @@
 "group-mismatch",
 7,
 "the select list is the group by columns in the same order, then the aggregates"
-],
-"reading"
-],
-[
-"query-dc8ebfa2cae3",
-"query",
-"select a from 't.csv' where \"a b\" not between 1 and 2 limit 3 offset 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"between"
 ],
 "reading"
 ],
@@ -28154,22 +26074,6 @@
 "reading"
 ],
 [
-"query-505df146cd94",
-"query",
-"select a from 't.csv' where not (\"or\" not in ('y') or t not like 'x' or \"or\" >= 'y') and not (not (\"or\" not and not (b not in ('y') or not \"not\" NOT IN ('', '', 'y')) and not c != '') or a not in ('it''s') or not not \"a b\" >= 'y') or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-60,
-"like"
-],
-"reading"
-],
-[
 "query-11f75fe13b66",
 "query",
 "select a from 't.csv' where \"or\" contains 'x' and (not (f::float = 07 or \"not\" NOT CONTAINS 1) or not \"a b\" not = 1) and d::dec(2) = t foo",
@@ -28182,54 +26086,6 @@
 "syntax",
 112,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-c02a1589160d",
-"query",
-"select a from 't.csv' where not not not not (\"a b\" not between 1 and 2 or not \"a b\" is not null) and (\"not\" NOT IN ('x', 'y') or not not (not b not in ('') or not \"or\" = 'x') or cast(i as int) = 07 or a is not null) and c NOT IN (1) and \"or\" not in ('it''s')",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-55,
-"between"
-],
-"reading"
-],
-[
-"query-f4a66c1af1ec",
-"query",
-"select a from 't.csv' where not ((not (d::dec(2) not like 'x' and t >= 'x' and d::dec(2) not in (07) and \"not\" not in ('')) or (cast(i as int) = cast(i as int) and i::int not in (1, 1) and not cast(i as int) in (07) and not (a NOT CONTAINS 'it''s')) or b not like 'x' or \"not\" NOT IN ('it''s')) or i::int < 5)",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-53,
-"like"
-],
-"reading"
-],
-[
-"query-35ba56083ea1",
-"query",
-"select a from 't.csv' where c = 1 or c not between 1 and 2 or not (cast(i as int) = \"a b\") or not not (\"a b\" <> 1 and cast(i as int) = f::float) foo",
-[
-"unsupported",
-39,
-"not"
-],
-[
-"unsupported",
-43,
-"between"
 ],
 "reading"
 ],
@@ -28280,22 +26136,6 @@
 "reading"
 ],
 [
-"query-8339128178a0",
-"query",
-"select a from 't.csv' where d::dec(2) not between 1 and 2 group by b",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
 "query-c79164db4fe8",
 "query",
 "select a from 't.csv' where t NOT CONTAINS 'y' and not (i::int not in (-2, 1, 1)) and a = 1",
@@ -28306,70 +26146,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-4c9c619b0f4c",
-"query",
-"select a from 't.csv' where \"a b\" not like 'x' or not not not f::float >= -2 or \"or\" >= 1",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-7f42ae56ed1c",
-"query",
-"select a from 't.csv' where (not (not (\"not\" not in (1, 'x') and c != '' and not (cast(i as int) <> 07) and \"or\" contains '')) and t not like 'x') and c not in ('y', 1) and not (cast(i as int) not like 'x' or (\"not\" NOT CONTAINS '' and (#1 < 'x' and \"a b\" <> 'it''s')) or not (b not = 1)) or",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-137,
-"like"
-],
-"reading"
-],
-[
-"query-d1ea8fb12d0c",
-"query",
-"select a from 't.csv' where cast(i as int) not between 1 and 2",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"between"
-],
-"reading"
-],
-[
-"query-184171d247af",
-"query",
-"select a from 't.csv' where \"a b\" NOT IN ('it''s') and b not like 'x' and not c <> 'x' and \"not\" not between 1 and 2 order by a desc limit 5",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-61,
-"like"
 ],
 "reading"
 ],
@@ -28390,22 +26166,6 @@
 "reading"
 ],
 [
-"query-595667b976e7",
-"query",
-"select a from 't.csv' where #1 not like 'x' or",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"like"
-],
-"reading"
-],
-[
 "query-9537d097517a",
 "query",
 "select a from 't.csv' where not a not in ('it''s') foo",
@@ -28418,22 +26178,6 @@
 "syntax",
 51,
 "the end of the query (one statement)"
-],
-"reading"
-],
-[
-"query-5a58ba6a7e02",
-"query",
-"select a from 't.csv' where not (f::float not between 1 and 2 or d::d,c(2) in (1, 5))",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-46,
-"between"
 ],
 "reading"
 ],
@@ -28486,22 +26230,6 @@
 "reading"
 ],
 [
-"query-c7eca8dfeac9",
-"query",
-"select a from 't.csv' where #1 >= 'x' and not f::float in (5, 5) and \"not\" not like 'x' or",
-[
-"syntax",
-42,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-79,
-"like"
-],
-"reading"
-],
-[
 "query-494e025e2097",
 "query",
 "select a from 't.csv' where (\"not\" != 'it''s' and not a != 'y' and #1 not = 1) and (\"or\" != '');",
@@ -28514,54 +26242,6 @@
 "syntax",
 74,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-cacfe6eca83a",
-"query",
-"select a from 't.csv' where \"a b\" not like 'x' and \"or\" not like 'x' and \"or\" not = 1 and not (\"a b\" <> '')",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-21ad694a203a",
-"query",
-"select a from 't.csv' where (not \"or\" not like 'x' and (not not c is not null and t contains 1 and \"a b\" != '') and not (not c not between 1 and 2 or \"not\" not between 1 and 2 or t not between 1 and 2 or t != 'y')) or d::dec(2) is not null or i::int not l)ke 'x' or (f::float not like 'x') or",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-42,
-"like"
-],
-"reading"
-],
-[
-"query-1d69eb5c04ff",
-"query",
-"select a from 't.csv' where not not not (\"or\" not like 'x') and c not and a in ('', '', '') and \"or\" not in (1, 'x') group by b",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-50,
-"like"
 ],
 "reading"
 ],
@@ -28582,38 +26262,6 @@
 "reading"
 ],
 [
-"query-08060ae015bb",
-"query",
-"select a from 't.csv' where a not between 1 and 2 or cast(i as int) >= 07 or c not = 1 and a = 1",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"between"
-],
-"reading"
-],
-[
-"query-0a19b21f2ba3",
-"query",
-"select a from 't.csv' where cast(i as int) not between 1 and 2 and cast(i as int) not in (-2, 07) and i::int < 1 and t not between 1 and 2 or",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"between"
-],
-"reading"
-],
-[
 "query-662983c13466",
 "query",
 "select a from 't.csv' where b not in (1) or (#1 = '' or ((f::float is not null) and not d::dec(2) not) or not (not (f::float = 5 or f::float NOT IN (5, 1)) and not (#1 NOT IN (1, '', '') or not \"not\" not = 1 or c not = 1) and \"a b\" not between 1 and 2) or (\"or\" not or \"or\" >= '' or f::float not in (-2, 1, 5))) or i::int not = 1",
@@ -28626,54 +26274,6 @@
 "unsupported",
 67,
 "is-null"
-],
-"reading"
-],
-[
-"query-e36f681ac77a",
-"query",
-"select a from 't.csv' where d::dec(2) not between 1 and 2 and b = 'it''s' and not not (not not not \"not\" not in (1) or (i::int not between 1 and 2)) and #1 <> '' and a = 1",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
-"query-19dea0525ec9",
-"query",
-"select a from 't.csv' where \"a b\" != '' or i::int not between 1 and 2 or cast(i as int) = f::float or",
-[
-"unsupported",
-50,
-"not"
-],
-[
-"unsupported",
-54,
-"between"
-],
-"reading"
-],
-[
-"query-4926b5d8976c",
-"query",
-"select a from 't.csv' where not (not (\"not\" in ('y') and f::float < 07 and cast(i as int) not like 'x') or \"a b\" is not null or cast(i as int) = 1 or cast(i as int) not between 1 and 2) or not cast(i as int) = 07 or \"or\" < 'x'",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-94,
-"like"
 ],
 "reading"
 ],
@@ -28722,22 +26322,6 @@
 "unsupported",
 63,
 "is-null"
-],
-"reading"
-],
-[
-"query-1d5424872bcc",
-"query",
-"select a from 't.csv' where not ((a not in (1, 'it''s', 'x') or not (i::int not between 1 and 2 or not (\"not\" not = 1 or cast(i as int) is not null)) or not d::dec(2) not = 1 or c is not null)) and a != 'x' and not (not f::float in (07, 07, 07) and f::float not = 1 and i::int not and b not like 'x') and (\"or\" >= 'y') or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-80,
-"between"
 ],
 "reading"
 ],
@@ -28848,22 +26432,6 @@
 "reading"
 ],
 [
-"query-26798dec4fed",
-"query",
-"select a from 't.csv' where not t not between 1 and 2 or #1 not in ('it''s', 'x', '') or \"a b\" not contains 'y' group by b",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-38,
-"between"
-],
-"reading"
-],
-[
 "query-b0ad55d92c3e",
 "query",
 "select a from 't.csv' where b != 1 and b not in ('', 'x', '') and f::float not and cast(i as int) not order by a",
@@ -28928,22 +26496,6 @@
 "reading"
 ],
 [
-"query-b96b2478a17a",
-"query",
-"select a from 't.csv' where not (not (b not like 'x') and d::dec(2) NOT IN (1, 07) and not f::float not in (1, -2, 5) and f::float not) or cast(i as int) in (07) foo",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-44,
-"like"
-],
-"reading"
-],
-[
 "query-25c636e36ff0",
 "query",
 "select a from 't.csv' where not not not i::int not and not (\"not\" = 'x' or f::float != 5 or d::dec(2) not or not (\"a b\" >= 'x'",
@@ -28992,22 +26544,6 @@
 "reading"
 ],
 [
-"query-168c97773cc8",
-"query",
-"select a from 't.csv' where #1 NOT CONTAINS 1 and i::int not between 1 and 2 group by b",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-61,
-"between"
-],
-"reading"
-],
-[
 "query-2ba470082117",
 "query",
 "select a from 't.csv' where not (\"a b\" not = 1 or i::int not between 1 and 2) or c is not null",
@@ -29040,22 +26576,6 @@
 "reading"
 ],
 [
-"query-0276ec2da18f",
-"query",
-"select a from 't.csv' where not (not a not between 1 and 2) and i::int NOT IN (-2, 5, -2) and not (not not (not (\"or\" NOT CONTAINS 'y' and t not like 'x' and d::dec(2) not like 'x') or not a = 'it''s' or \"a b\" = f::float or c not in ('x')) and d::dec(2) NOT IN (5) and #1 not and (not (not \"a b\" < 'x' and not (b <> 'y' and not cast(i as int) not like 'x' and \"or\" = cast(i as int) and cast(i as int) not in (1, 5)) and not (not \"not\" not like 'x' or not \"not\" not = 1)) and (#1 = t and not (i::int not in (07, 1, 07) and f::float not like 'x' and b in ('') and cast(i as int) < 5) and d::dec(2) is not null))) and \"or\" not",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-43,
-"between"
-],
-"reading"
-],
-[
 "query-b647aa7ddaec",
 "query",
 "select a from 't.csv' where cast(i as int) not = 1 or \"or\" != 'x' or #1 not in ('x', 'it''s');",
@@ -29068,54 +26588,6 @@
 "syntax",
 47,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-1c20d685bee7",
-"query",
-"select a from 't.csv' where not i::int not like 'x' )imit 3 offset 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-43,
-"like"
-],
-"reading"
-],
-[
-"query-7050d0dd0f12",
-"query",
-"select a from 't.csv' where f::float not between 1 and 2 and not \"or\" not in ('x') and t is not null",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
-"query-bdea052c5c18",
-"query",
-"select a from 't.csv' where c <> 'it''s' or c not like 'x' or #1 not between 1 a(d 2 limit 3 offset 1",
-[
-"unsupported",
-46,
-"not"
-],
-[
-"unsupported",
-50,
-"like"
 ],
 "reading"
 ],
@@ -29134,22 +26606,6 @@
 "reading"
 ],
 [
-"query-9ea6527f0399",
-"query",
-"select a from 't.csv' where a not like 'x' and (\"or\" <> 'it''s' or (d::dec(2) not between 1 and 2 or #1 = 1 or d::dec(2) not = 1 or (not \"or\" = \"or\")) or \"not\" <> '') and (not f::float <> 1 and not \"not\" not contains 'it''s') and not (d::dec(2) not = 1 or a in ('')) limit 3 offset 1",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
 "query-b793494dc45a",
 "query",
 "select a from 't.csv' where f::float = 07 or \"or\" not = 1 or not not ((not c = f::float or t not in (1) or not (not \"not\" not like ",
@@ -29162,38 +26618,6 @@
 "syntax",
 54,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-dce5f8a02f4b",
-"query",
-"select a from 't.c\"v' where (\"not\" not between 1 and 2) or \"not\" not in ('x', 1) or (not cast(i as int) is not null) or",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"between"
-],
-"reading"
-],
-[
-"query-283f445c09ed",
-"query",
-"select a from 't.csv' where not not (a != 'it''s' or a not between 1 and 2 or #1 not in ('it''s') or b not) and \"or\" = d::dec(2) foo",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-59,
-"between"
 ],
 "reading"
 ],
@@ -29230,22 +26654,6 @@
 "reading"
 ],
 [
-"query-6b801566697a",
-"query",
-"select a from 't.csv' where f::float not like 'x' and c != 'y' limit 3 offset 1",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"like"
-],
-"reading"
-],
-[
 "query-4b2b64c20611",
 "query",
 "select a from 't.csv' where not (not not not c in ('x', 1, 'y')) and a = 1",
@@ -29270,38 +26678,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-6d176a2a2786",
-"query",
-"select a from 't.csv' where (not (f::float not like 'x' and not (not \"not\" in ('', 'it''s') or f::float not in (",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-47,
-"like"
-],
-"reading"
-],
-[
-"query-1c8223601475",
-"query",
-"select a from 't.csv' where not c = 'y' and not ((f::float not like 'x' or \"a b\" is not null or c is not null) and not (b not and t is not null and not (\"not\" = 'x' and \"not\" < '') and i::int not like 'x')) limit 3 offset 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-63,
-"like"
 ],
 "reading"
 ],
@@ -29354,22 +26730,6 @@
 "reading"
 ],
 [
-"query-3bdbdfb0b59a",
-"query",
-"select a from 't.csv' where not (not (\"a b\" < '' or a != 'x' or f::float != -2)) and not (not (not \"not\" in ('x') or b not like 'x' or not \"or\" not = 1) or not a not in (1, '')) order by a desc limit 5",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-123,
-"like"
-],
-"reading"
-],
-[
 "query-ca3125403d4e",
 "query",
 "select a from 't.csv' where cast(i as int) not = 1 and \"a b\" not like 'x' order by a",
@@ -29412,22 +26772,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-afaf39665b62",
-"query",
-"select a from 't.csv' where not \"not\" NOT CONTAINS 'it''s' or i::int not like 'x' or #1 not between 1 and 2 group by b",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-73,
-"like"
 ],
 "reading"
 ],
@@ -29480,22 +26824,6 @@
 "reading"
 ],
 [
-"query-024adbab7e2e",
-"query",
-"select a from 't.csv' where d::dec(2) in (1, -2) or not ((\"or\" not like 'x' or cast(i as int) not between 1 and 2 or f::float not like 'x' or b not between 1 and 2) or a <> 1 or i::int is not null) or not f::float != -2 or t >= 'y' foo",
-[
-"syntax",
-52,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-67,
-"like"
-],
-"reading"
-],
-[
 "query-875ace25e298",
 "query",
 "select a from 't.csv' where \"not\" not = 1 and t != 'y' and t not in (1, 'it''s', 'y') limit 3 offset 1",
@@ -29508,22 +26836,6 @@
 "syntax",
 38,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-d6f3689a46b0",
-"query",
-"select a from 't.csv' where not (f::float not between 1 and 2 or not a = cast(i as int)) or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-46,
-"between"
 ],
 "reading"
 ],
@@ -29592,22 +26904,6 @@
 "reading"
 ],
 [
-"query-57635cc63e0a",
-"query",
-"select a from 't.csv' where not d::dec(2) not between 1 and 2 or (c not between 1 and 2) or a is not null group by b",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-46,
-"between"
-],
-"reading"
-],
-[
 "query-6974ff606c5d",
 "query",
 "select a from 't.csv' where a not order by a desc liminot ( 5",
@@ -29652,22 +26948,6 @@
 "unsupported",
 81,
 "column-comparison"
-],
-"reading"
-],
-[
-"query-10bfb06655e1",
-"query",
-"select a from 't.csv' where not not ((#1 <> '') and not t not between 1 and 2 and not b not like 'x' and not not \"a b\" NOT CONTAINS 1) or a < 'x' or not c is not null",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-62,
-"between"
 ],
 "reading"
 ],
@@ -29720,22 +27000,6 @@
 "reading"
 ],
 [
-"query-bb2a325c1cf2",
-"query",
-"select a from 't.csv' where i::int <> 07 or #1 not between 1 and 2 limit 3 offset 1",
-[
-"unsupported",
-47,
-"not"
-],
-[
-"unsupported",
-51,
-"between"
-],
-"reading"
-],
-[
 "query-5b316bb5d75b",
 "query",
 "select a from 't.csv' where cast(i as int) NOT IN (-2, 5, -2) or not (not b not in ('x', '', 'y') or not (not b = \"a b\" or a in ('it''s', 'it''s', 'it''s') or c is not null or not (i::int not like 'x' and not a NOT CONTAINS 'y')))",
@@ -29782,22 +27046,6 @@
 "reading"
 ],
 [
-"query-6e95c635f375",
-"query",
-"select a from 't.csv' where \"not\" NOT CONTAINS 'it''s' and d::dec(2) >= 5 and not ((not (\"a b\" in ('y') or not (#1 not between 1 and 2 and f::float = #1) or not (b not between 1 and 2 and cast(i as int) < 5) or \"or\" in ('y'))) and (a < 'x' and not not (i::int not like 'x' or #1 not = 1 or \"a b\" != 'it''s')))",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-119,
-"between"
-],
-"reading"
-],
-[
 "query-7d403b1eca93",
 "query",
 "select a from 't.csv' where not t not in ('y', 'it''s', '') or \"not\" >= 'it''s' or d::dec(2) in (07)",
@@ -29824,22 +27072,6 @@
 "syntax",
 156,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-96d63fa13178",
-"query",
-"select a from 't.csv' where not not (\"a b\" not like 'x' and not \"not\" not = 1 and \"not\" not = 1 and not \"a b\" = 'it''s') and (\"not\" not = 1 and ((i::int != 07 or \"or\" != 1 or (i::int NOT IN (-2, 1) and a not))) and not (not d::dec(2) < 5 and d::dec(2) not in (07, 1) and not t not = 1 and not \"a b\" not = 1) and d::dec(2) not = 1) and f::float not = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-47,
-"like"
 ],
 "reading"
 ],
@@ -29890,22 +27122,6 @@
 "reading"
 ],
 [
-"query-f1b5efa24a9f",
-"query",
-"select a from 't.csv' where t not in ('', '') and a not like 'x' and c = d::dec(2) or",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-56,
-"like"
-],
-"reading"
-],
-[
 "query-98faecf738ff",
 "query",
 "select a from 't.csv' where (cast(i as int) <> -2 or b not in ('', 'y') or \"a b\" >= 'x') and c = f::float and b not group by b",
@@ -29950,22 +27166,6 @@
 "syntax",
 87,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-872e1675b2a2",
-"query",
-"select a from 't.csv' where f::float not between 1 and 2 and not (not cast(i as int) not like 'x' and i::int is not null) and c not between 1 and 2 and #1 not;",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
 ],
 "reading"
 ],
@@ -30044,22 +27244,6 @@
 "reading"
 ],
 [
-"query-fddf29940d1b",
-"query",
-"select a from 't.csv' where a >= '' and c not between 1 and 2 and c NOT CONTAINS 'x' foo",
-[
-"unsupported",
-42,
-"not"
-],
-[
-"unsupported",
-46,
-"between"
-],
-"reading"
-],
-[
 "query-d0dcd3b602fb",
 "query",
 "select a from 't.csv' where not (not t = 1 or not not not i::int = f::float or not not not (\"not\" is not null or cast(i as int) not like 'x' or cast(i as int) = \"not\")) and \"or\" not like 'x' or",
@@ -30108,38 +27292,6 @@
 "reading"
 ],
 [
-"query-9d19cac26d6f",
-"query",
-"select a from 't.csv' where cast(i as int) = -2 or not (d::dec(2) not between 1 and 2 and (f::float not = 1 and b not and (not d::dec(2) NOT IN (1, -2) and i::int is not null and #1 <> 'it''s' and \"or\" not like 'x') and not \"not\" NOT IN (1, '', 'it''s'))) or \"or\" <> '' foo",
-[
-"syntax",
-51,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-70,
-"between"
-],
-"reading"
-],
-[
-"query-71b36216a959",
-"query",
-"select a from 't.csv' where not ((t not in ('it''s', 'x', '') and #1 not contains 'y') and not (\"a b\" NOT CONTAINS 'x' or not a not like 'x' or a not or i::int not =  not ) and not d::dec(2) is not null and \"or\" not) and a = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-132,
-"like"
-],
-"reading"
-],
-[
 "query-005c7fe42e1d",
 "query",
 "select a from 't.csv' where not (not \"a b\" = #1 or i::int = not 07 or \"a b\" < 'x' or d::dec(2) NOT IN (1)) or",
@@ -30172,22 +27324,6 @@
 "reading"
 ],
 [
-"query-9bbb49c18c33",
-"query",
-"select a from 't.csv' where #1 not between 1 and 2 and i::int = f::float and a = 1",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
-],
-"reading"
-],
-[
 "query-b5fb5c862217",
 "query",
 "select a from 't.csv' where #1 not and d::dec(2) not = 1 and #1 is not null and not (not b = cast(i as int) or d::dec(2) not = 1 or n",
@@ -30216,22 +27352,6 @@
 "syntax",
 153,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-e1f4f49ccd82",
-"query",
-"select a from 't.csv' where cast(i as int) not like 'x' and a = 'it''s' and \"or\" = 'it''s'",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"like"
 ],
 "reading"
 ],
@@ -30284,22 +27404,6 @@
 "reading"
 ],
 [
-"query-98875390c804",
-"query",
-"select a from 't.csv' where not \"or\" not between 1 and 2 and not (#1 = \"or\" or not (not (#1 in ('') or not f::float not between 1 and 2 or f::float = \"a b\") and \"not\" not in ('y', 1))) and \"a b\" not between 1 and 2 and not i::int = 07 foo",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-41,
-"between"
-],
-"reading"
-],
-[
 "query-f67b93275890",
 "query",
 "select a from 't.csv' where \"a b\" not in (1, 'x') or a = 1 group by b",
@@ -30328,22 +27432,6 @@
 "syntax",
 66,
 "a column"
-],
-"reading"
-],
-[
-"query-ec33e1338f15",
-"query",
-"select a from 't.csv' where (c not between 1 and 2) foo",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
 ],
 "reading"
 ],
@@ -30396,38 +27484,6 @@
 "reading"
 ],
 [
-"query-a39385ecdf8a",
-"query",
-"select a from 't.csv' where not not not (t not like 'x' or b not contains 'y' or not \"not\" not in ('x') or not f::float not = 1) or not (\"a b\" not like 'x' and \"or\" is not null and d::dec(2) in (-2, 5)) or c not = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-47,
-"like"
-],
-"reading"
-],
-[
-"query-1afcb8507561",
-"query",
-"select a from 't.csv' where not \"a b\" < 'x' and c not between 1 and 2 and not (b not contains 1 and not i::int not like 'x' and not (#1 not contains 'it''s' or (i::int not = 1 or \"or\" < 'x' or f::float NOT IN (5, 1, 1) or not i::int not = 1) or not t not = 1) and \"or\" = '')",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-54,
-"between"
-],
-"reading"
-],
-[
 "query-447dd8c1c493",
 "query",
 "select a from 't.csv' where not (not ((#1 not or b < 'x' or cast(i as int) < -2 or \"a b\" not like 'x') or \"or\" not contains 1) or (not c is not null and not (not (i::int not like 'x' or c in ('it''s', 'y') or not f::float not like 'x')) and (\"a b\" <> 'y')) or not not (#1 = 1) or not (\"or\" NOT IN ('y') and not (not #1 NOT CONTAINS 'x' or cast(i as int) < 07) and f::float not like 'x')) or not cast(i as int) not like 'x' limit 3 offset 1",
@@ -30444,38 +27500,6 @@
 "reading"
 ],
 [
-"query-dc163368bcb0",
-"query",
-"select a from 't.csv' where \"not\" <> 'x' and (\"or\" < 'y' or f::float not between 1 and 2 or d::dec()) != 07)",
-[
-"unsupported",
-69,
-"not"
-],
-[
-"unsupported",
-73,
-"between"
-],
-"reading"
-],
-[
-"query-f1617b5f4496",
-"query",
-"select a from 't.csv' where d::dec(2) not like 'x' and a = 1",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"like"
-],
-"reading"
-],
-[
 "query-0834d7f3685b",
 "query",
 "select a from 't.csv' where \"not\" >= 'x' or not \"or\" NOT IN ('it''s') foo",
@@ -30488,22 +27512,6 @@
 "syntax",
 70,
 "the end of the query (one statement)"
-],
-"reading"
-],
-[
-"query-dab765ecad56",
-"query",
-"select a from 't.csv' where \"or\" not between 1 and 2 and not not (not c = f::float or a not between 1 and 2) and not (f::float != 07 or not (t not between 1 and 2 and (#1 not in (1, '') or not (f::float != 1 or cast(i as int) = t) or (c not and b >= 'x' and \"a b\" not)) and not (t not and not not d::dec(2) not like 'x')) or (not not (#1 >= 'it''s' or \"a b\" not = 1 or not d::dec(2) in (1, 07, -2)) or b not like 'x' or not i::int not like 'x') or i::int not = 1) and \"a b\" < 'y' and a = 1",
-[
-"unsupported",
-33,
-"not"
-],
-[
-"unsupported",
-37,
-"between"
 ],
 "reading"
 ],
@@ -30536,70 +27544,6 @@
 "syntax",
 42,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-fc6b5d1c0daf",
-"query",
-"select a from 't.csv' where #1 not between 1 and 2 and t not between 1 and 2 order by a",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
-],
-"reading"
-],
-[
-"query-b6f2d34f2cd4",
-"query",
-"select a from 't.csv' where not not \"a b\" != '' or t not like 'x' or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-57,
-"like"
-],
-"reading"
-],
-[
-"query-baf4ded12a9c",
-"query",
-"select a from 't.csv' where a not like 'x' or f::float not in (-2, 07) or (not \"not\" not or not (c <> 'x' and b = \"or\")) or #1 != '';",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-424a3c2531e7",
-"query",
-"select a from 't.csv' where (not i::int not like 'x' or (c != 'y')) and ((a >= '';and #1 not = 1) or t is not null or d::dec(2) >= 5)",
-[
-"syntax",
-29,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-44,
-"like"
 ],
 "reading"
 ],
@@ -30662,38 +27606,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-41d9b9dedb74",
-"query",
-"select a from 't.csv' where ((not (\"or\" in (1, 'it''s', '') and not (f::float != 07 or b not in ('y', 'y', 1) or a NOT IN (1, 'y')) and not f::float not between 1 and 2 and (not d::dec(2) >= -2)) or not ",
-[
-"syntax",
-30,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-153,
-"between"
-],
-"reading"
-],
-[
-"query-6dc68a15759a",
-"query",
-"select a from 't.csv' where (i::int != 07 or not (#1 not between 1 and 2 or c contains 'it''s' or not \"not\" not like 'x') or a not like 'x') or ((not \"or\" not contains 'it''s' or not (not cast(i as int) not like 'x' or \"not\" not like 'x' or not t is not null or d::dec(2) in (-2)) or a is not null) and not \"or\" <> 1 and a not in ('x') and not i::int not like 'x') or cast(i as int) != 1 or t not like 'x' order by a desc limit 5",
-[
-"syntax",
-45,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-57,
-"between"
 ],
 "reading"
 ],
@@ -30810,22 +27722,6 @@
 "reading"
 ],
 [
-"query-0357c2f88afd",
-"query",
-"select a from 't.csv' where b < '' or (\"not\" <> '') or \"not\" not like 'x' limit 3 offset 1",
-[
-"unsupported",
-61,
-"not"
-],
-[
-"unsupported",
-65,
-"like"
-],
-"reading"
-],
-[
 "query-5e2c407eb42d",
 "query",
 "select a from 't.csv' where not (t contains 'it''s' and #1 >= 1 and (\"a b\" <> '' or \"or\" is not null or not i::int = -2)) or \"or\" not contains '' or ((not t in ('', '', 'x') or c = \"or\") and a < 'y' and not f::float <> 5) group by b",
@@ -30842,22 +27738,6 @@
 "reading"
 ],
 [
-"query-6d3377c8cb42",
-"query",
-"select a from 't.csv' where not not ((not b not between 1 and 2) or not (not #1 != 'y') or i::int = i::int or i::int NOT IN (-2, 1, 5)) order by a",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-48,
-"between"
-],
-"reading"
-],
-[
 "query-e2f7e6e6ab41",
 "query",
 "select a from 't.csv' where (not f::float not = 1 and not not (not (not a not = 1 or \"not\" = #1 or not \"a b\" = cast(i as int)) and i::int = t) and not (i::int is not null and f::float is not null) and (b NOT CONTAINS 'it''s' and i::int >= 07 and not (t <> 'it''s'))) or \"a b\" not contains 'it''s' or not \"a b\" >= 1 or not f::float NOT IN (-2) foo",
@@ -30870,22 +27750,6 @@
 "syntax",
 46,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-0fd0bcdade93",
-"query",
-"select a from 't.csv' where #1 not between 1 and 2 and not \"a b\" not like 'x' and d::dec(2) not or",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-35,
-"between"
 ],
 "reading"
 ],
@@ -30916,22 +27780,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-abd1238c2629",
-"query",
-"select a from 't.csv' where (a not in ('x', 'x') and cast(i as int) not like 'x' and not a <> '' and not (\"not\" = 'it''s' or cast(i as int) NOT IN (-2, -2, 1))) or \"or\" not contains 1 or cast(i as int) not in (07, 07, 1);",
-[
-"unsupported",
-31,
-"not"
-],
-[
-"unsupported",
-72,
-"like"
 ],
 "reading"
 ],
@@ -30968,70 +27816,6 @@
 "reading"
 ],
 [
-"query-c4f16ad24012",
-"query",
-"select a from 't.csv' where d::dec(2) not between 1 and 2 and no or  d::dec(2) not = 1 and not b in ('y', 'x') and not (c is not null) foo",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"between"
-],
-"reading"
-],
-[
-"query-c3e0ab25b365",
-"query",
-"select a from 't.csv' where not not not (not (not b not between 1 and 2) and (\"or\" contains 1 or not \"a b\" NOT IN ('y', '', '') or i::int not between 1 and 2 or a not contains '') and not t != '' and not (\"or\" != '')) and t not like 'x' and (c not between 1 and 2 or (a not in ('x', 'y', 'it''s') or d::dec(2) not in (-2, -2) or \"or\" NOT CONTAINS 'it''s' or not (i::int not between 1 and 2 and not t = 1 and t >= 'it''s')) or d::dec(2) <> 5) and cast(i as int) is not null;",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-56,
-"between"
-],
-"reading"
-],
-[
-"query-b986fb36efb6",
-"query",
-"select a from 't.csv' where d::dec(2) <> 5 and not (not ((d::dec(2) NOT IN (1, -2, 07) and \"a b\" not between 1 and 2)) or not i::int = 1 or cast(i as int) != 07) and i::int not in (-2) and i::int is not null order by a",
-[
-"syntax",
-47,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-101,
-"between"
-],
-"reading"
-],
-[
-"query-0cb936549230",
-"query",
-"select a from 't.csv' where i::int not between 1 and 2 and b <> 'y' foo",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"between"
-],
-"reading"
-],
-[
 "query-f3e7f69383e0",
 "query",
 "select a from 't.csv' where not (f::float not and b is not null and not ((i::int not = 1) and b >= 1 and \"or\" <> 'it''s')) or a != 'y' or b <> 'it''s' group by b",
@@ -31060,38 +27844,6 @@
 "syntax",
 77,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-5d7d88d0ee6a",
-"query",
-"select a from 't.csv' where b <> 1 and d::dec(2) not between 1 and 2 and not not not (t NOT IN ('', 'y', 'x'))",
-[
-"unsupported",
-49,
-"not"
-],
-[
-"unsupported",
-53,
-"between"
-],
-"reading"
-],
-[
-"query-67c5ceff4bc8",
-"query",
-"select a from 't.csv' where (\"a b\" not like 'x' and not ((\"or\" = 'x' and not i::int = 07) or not ((\"a b\" not contains 1) and b not = 1) or f::float >= 1)) and (b not like 'x' or i::int NOT IN (5, 07, -2) or #1 not contains 1 or d::dec(2) not) and not (not (not #1 not like 'x') or b NOT IN ('y', 1) or (i::int not = 1 and t not like 'x') or (\"a b\" < '' or cast(i as int) not between 1 and 2 or \"or\" not like 'x' or \"a b\" not like 'x')) and not (not not ((#1 = 1) and cast(i as int) not in (1, 5, 07)) and not (not not #1 not contains 1 or \"a b\" >= 'it''s') and t >= 'it''s' and a <> 'y') and a = 1",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"like"
 ],
 "reading"
 ],
@@ -31160,22 +27912,6 @@
 "reading"
 ],
 [
-"query-5bcbe11c04bf",
-"query",
-"select a from 't.csv' where c NOT IN ('it''s', 'it''s') or not not \"a b\" not like 'x' or not c in ('y') or \"or\" not in ('y', 'y')",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-77,
-"like"
-],
-"reading"
-],
-[
 "query-f0c8f93af973",
 "query",
 "select a from 't.csv' where cast(i as int) not in (1, 5) and \"a b\" contains '' and a = 1",
@@ -31238,22 +27974,6 @@
 "reading"
 ],
 [
-"query-ad800d12911f",
-"query",
-"select a from 't.csv' where a not between 1 and 2 or b contains 'x' or not (t in (1, 'y')) or f::float not like 'x'",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"between"
-],
-"reading"
-],
-[
 "query-f6766ba7d4c3",
 "query",
 "select a from 't.csv' where f::float != 07 and not (\"or\" not contains 'y' and \"a b\" in ('it''s', '', 1) and not (#1 not or c not in ('x')))",
@@ -31266,38 +27986,6 @@
 "syntax",
 120,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-f3c56d98fdd2",
-"query",
-"select a from 't.csv' where f::float not like 'x' or (not \"or\" not in ('y') or cast(i as int) not in (1, 1) or f::float >= -2 or not (not (c not = 1 and a not contains 1 and not t <> 'it''s') or f::float not between 1 and 2 ",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"like"
-],
-"reading"
-],
-[
-"query-427ce39397e7",
-"query",
-"select a from 't.csv' where (\"not\" NOT CONTAINS 'x') or c >= 'it''s' or cast(i as int) not between 1 and 2 order by a",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-91,
-"between"
 ],
 "reading"
 ],
@@ -31346,54 +28034,6 @@
 "group-mismatch",
 7,
 "the select list is the group by columns in the same order, then the aggregates"
-],
-"reading"
-],
-[
-"query-fcdb24770c17",
-"query",
-"select a from 't.csv' where b not like 'x' and \"not\" not between 1 and 2 and cast(i as int) not and not (d::dec(2) not or not \"not\" = 'it''s' or \"not\" >= 1) foo",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
-"query-a0087f710498",
-"query",
-"select a from 't.csv' where cast(i as int) not between 1 and 2 and \"not\" in ('y', 'y', 1) and ((not not (t in ('') and not \"not\" not between 1 and 2 and b >= 'x' and i::int not between 1 and 2) and not (not cast(i as int) <> 1) and (not (\"not\" not = 1 and \"a b\" not = 1 and not f::float in (1) and #1 not) or not (cast(i as int) not between 1 and 2 and not i::int is not null))) or b is not null) or",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"between"
-],
-"reading"
-],
-[
-"query-269a2a2800b2",
-"query",
-"select a from 't.csv' where d::dec(2) in (07, 07) and not (t >= 1 or not (f::float not like 'x') or \"or\" not in ('y') or not (\"not\" in (1, 'y', '') and (d::dec(2) not in (5, 5) and not d::dec(2) >= 1) and not (not f::float not between 1 and 2 or i::int not = 1 or cast(i as int) not like 'x' or \"not\" <> 1) and t != 1)) and c not in ('it''s', 'it''s', 'x') group by b",
-[
-"syntax",
-54,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-87,
-"like"
 ],
 "reading"
 ],
@@ -31470,22 +28110,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-69ba98447a0a",
-"query",
-"select a from 't.csv' where not (cast(i as int) not in (-2, -2) or i::int not like 'x' or #1 >= 'y')",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-78,
-"like"
 ],
 "reading"
 ],
@@ -31616,38 +28240,6 @@
 "reading"
 ],
 [
-"query-fa05da94fce4",
-"query",
-"select a from 't.csv' where \"a b\" not like 'x' group by b",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"like"
-],
-"reading"
-],
-[
-"query-e97de76f3b94",
-"query",
-"select a from 't.csv' where \"not\" not between 1 and 2 and t not in ('', '', '') order by a",
-[
-"unsupported",
-34,
-"not"
-],
-[
-"unsupported",
-38,
-"between"
-],
-"reading"
-],
-[
 "query-0eca823d8314",
 "query",
 "select a from 't.csv' where not (t <> '' or not (\"or\" not or not (b <> 'y') or not \"or\" not = 1 or not t <> 1) or d::dec(2) not between 1 and 2) and not \"not\" = \"or\" and a = 1 order by a",
@@ -31660,22 +28252,6 @@
 "syntax",
 58,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-f25a4c74bc6f",
-"query",
-"select a from 't.csv' where (c < 'x' and \"not\" not between 1 and 2 and not (\"not\" not between 1 and 2 or cast(i as int) = 07 or not (b NOT IN ('', 'x') or not i::int not in (-2, 07, 1) or not c not between 1 and 2 or b < 'x')) and (not (#1 is not null or t not or d::dec(2) not in (1, 5) or a >= 'y'))) or t = 'y' or",
-[
-"unsupported",
-47,
-"not"
-],
-[
-"unsupported",
-51,
-"between"
 ],
 "reading"
 ],
@@ -31740,22 +28316,6 @@
 "syntax",
 42,
 "the end of the query (one statement)"
-],
-"reading"
-],
-[
-"query-289ca7cf2044",
-"query",
-"select a from 't.csv' where not (not (not not a not like 'x' and a NOT CONTAINS '')) and cast(i as int) = 5 or",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-52,
-"like"
 ],
 "reading"
 ],
@@ -31850,22 +28410,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-f285da5b6af8",
-"query",
-"select a from 't.csv' where \"not\" = 'y' or \"a b\" contains 'y' or \"not\" not between 1 and 2 or d::dec(2) is not null group by b",
-[
-"unsupported",
-71,
-"not"
-],
-[
-"unsupported",
-75,
-"between"
 ],
 "reading"
 ],
@@ -31981,36 +28525,20 @@
 "reading"
 ],
 [
-"query-9878fa184b16",
+"query-549db1a825e6",
 "query",
-"select a from 't.csv' where d::dec(2) != 5 and not \"not\" = 'it''s' and not (not (#1 NOT IN ('') and \"a b\" not like 'x') and b <> 'it''s')",
+"select a from 't.csv' where i::int >= 1 and \"a b\" = \"a b\" and c not between 1 and 2 and \"a b\" >= 'it''s' order by a",
 [
-"syntax",
-47,
-"a column (a name that is a keyword is written \"like this\")"
+"unsupported",
+52,
+"column-comparison"
 ],
 [
 "unsupported",
-110,
-"like"
+52,
+"column-comparison"
 ],
-"reading"
-],
-[
-"query-4262f729ef86",
-"query",
-"select a from 't.csv' where c not like 'x' and not \"not\" is not null and i::int NOT IN (07) group by b",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
+"repair"
 ],
 [
 "query-aeac8e9c5887",
@@ -32045,22 +28573,6 @@
 "reading"
 ],
 [
-"query-cadc4b207554",
-"query",
-"select a from 't.csv' where cast(i as int) not like 'x' limit 3 offset 1",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"like"
-],
-"reading"
-],
-[
 "query-84a247e12f32",
 "query",
 "select a from 't.csv' where #1 not or b >= 'it''s' or i::int <> -2 order by a desc limit 5",
@@ -32087,22 +28599,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-37e9f37b83eb",
-"query",
-"select a from 't.csv' where c not like 'x' or \"or\" <> 1 or c is not null or i::int != 07 or",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
 ],
 "reading"
 ],
@@ -32267,38 +28763,6 @@
 "reading"
 ],
 [
-"query-7931d74d1b3d",
-"query",
-"select a from 't.csv' where not not not cast(i as int) = 1 and not t not like 'x' and \"not\" not and a = 1",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-73,
-"like"
-],
-"reading"
-],
-[
-"query-f93cc0f42019",
-"query",
-"select a from 't.csv' where not (not (d::dec(2) not between 1 and 2 or d::dec(2) not like 'x') or not d::dec(2) not in (07, -2, -2)) or a <> 'x' or not not (f::float not like 'x' or (not not b not = 1 and (b not in ('y', '', 'x') or not d::dec(2) not or not \"a b\" not or cast(i as int) != 1) and not (not \"not\" not and f::float != 07) and t NOT CONTAINS '')) or not (not t < 'it''s' or a != ",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-52,
-"between"
-],
-"reading"
-],
-[
 "query-f0c342f6840f",
 "query",
 "select a from 't.csv' where b not foo",
@@ -32327,22 +28791,6 @@
 "syntax",
 49,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-06e2a9d8d05e",
-"query",
-"select a from 't.csv' where d::dec(2) = 1 or i::int >= 07 or (b not like 'x' and not \"or\" not between 1 and 2 and i::int not = 1) or b < 'x'",
-[
-"unsupported",
-64,
-"not"
-],
-[
-"unsupported",
-68,
-"like"
 ],
 "reading"
 ],
@@ -32437,22 +28885,6 @@
 ],
 [
 "ok"
-],
-"reading"
-],
-[
-"query-448c2b3bc114",
-"query",
-"select a from 't.csv' where a not in ('') and f::float not like 'x' order by a",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-59,
-"like"
 ],
 "reading"
 ],
@@ -32598,22 +29030,6 @@
 "reading"
 ],
 [
-"query-8bc45c5fc04d",
-"query",
-"select a from 't.csv' where (f::float not like 'x' and f::float = -2 and d::dec(2) >= 07 and cast(i as int) >= 1) and not b != '' limit 3 offset 1",
-[
-"unsupported",
-38,
-"not"
-],
-[
-"unsupported",
-42,
-"like"
-],
-"reading"
-],
-[
 "query-00fbcc41ca47",
 "query",
 "select a from 't.csv' where i::int in (1) and not a <> '' and not #1 != 'it''s' ",
@@ -32692,38 +29108,6 @@
 "reading"
 ],
 [
-"query-dc04bffe1ec0",
-"query",
-"select a from 't.csv' where cast(i as int) not like 'x' order by a",
-[
-"unsupported",
-43,
-"not"
-],
-[
-"unsupported",
-47,
-"like"
-],
-"reading"
-],
-[
-"query-5fe6f6f711e6",
-"query",
-"select a from 't.csv' where i::int NOT IN (5, 5) or not d::dec(2) not like 'x'",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-70,
-"like"
-],
-"reading"
-],
-[
 "query-f76dfd4f671f",
 "query",
 "select a from 't.csv' where not (cast(i a) int) != -2 and t not and cast(i as int) not = 1) or d::dec(2) <> 1",
@@ -32736,22 +29120,6 @@
 "syntax",
 40,
 "as and a type"
-],
-"reading"
-],
-[
-"query-ccdd5f66f7b2",
-"query",
-"select a from 't.csv' where i::int not like 'x' or c NOT IN (1, '', 1)",
-[
-"unsupported",
-35,
-"not"
-],
-[
-"unsupported",
-39,
-"like"
 ],
 "reading"
 ],
@@ -32784,22 +29152,6 @@
 "syntax",
 34,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-2b7d1e334b0a",
-"query",
-"select a from 't.csv' where not (not \"not\" not like 'x' and \"or\" not = 1) and b not like 'x' and not not (i::int = f::float and t not = 1) and b is not null",
-[
-"syntax",
-28,
-"a column (a name that is a keyword is written \"like this\")"
-],
-[
-"unsupported",
-47,
-"like"
 ],
 "reading"
 ],
@@ -32852,22 +29204,6 @@
 "reading"
 ],
 [
-"query-db8f2558e778",
-"query",
-"select a from 't.csv' where t not like 'x' group by b",
-[
-"unsupported",
-30,
-"not"
-],
-[
-"unsupported",
-34,
-"like"
-],
-"reading"
-],
-[
 "query-aa36978a5e2d",
 "query",
 "select a from 't.csv' where not a <> 1 or not (\"not\" not) or \"not\" contains 1 or \"not\" not in ('it''s', 1);",
@@ -32912,22 +29248,6 @@
 "syntax",
 78,
 "in or contains after not"
-],
-"reading"
-],
-[
-"query-bf156cebd24f",
-"query",
-"select a from 't.csv' where f::float not between 1 and 2 foo",
-[
-"unsupported",
-37,
-"not"
-],
-[
-"unsupported",
-41,
-"between"
 ],
 "reading"
 ],
@@ -33756,6 +30076,6 @@
 "reading"
 ]
 ],
-"count":2162,
-"same":3423
+"count":1932,
+"same":3653
 }

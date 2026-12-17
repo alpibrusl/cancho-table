@@ -7,7 +7,7 @@ that were valid before the join, and to the refusals of the grammar before it, a
 The cases: every accepted query and every worked example of query_cases.py, with the fixtures it names, as csv and as json; the seeded random plans of query_gen.py (the same generator the
 equivalence gate of docs/query.md uses) as queries over their own tables; a hand list of the words the join makes contextual (`semi`, `anti`, `left`, `join`, `a`, `b`, `as`: as names of
 columns, as aliases, quoted and bare, in every clause); and the refusals of the grammar without a join (those that name the feature `join` or `subquery` changed their hint on purpose and
-are not here, and neither are the refusals that expect "a type" (slice T3 added three to the types they list), nor those that name `cast-in-group`, whose hint slice T2 extended with the flag of a period: test_datetime_t2.py holds it). A query that was valid is byte for byte the same; a refusal is the same bytes, hint included.
+are not here, nor are those of `like` and `between`, which docs/query.md section 17 made answers or gave a new hint, and neither are the refusals that expect "a type" (slice T3 added three to the types they list), nor those that name `cast-in-group`, whose hint slice T2 extended with the flag of a period: test_datetime_t2.py holds it). A query that was valid is byte for byte the same; a refusal is the same bytes, hint included.
 """
 
 import hashlib
@@ -76,10 +76,19 @@ def cases(randoms=None):
         query = row[0]
         if row[1] == "unsupported" and row[3] in ("join", "subquery", "cast-in-group"):
             continue
+        if "refusal %d" % i in q17_left_out():
+            continue
         if row[1] == "syntax" and row[3] == "a type: int, dec(N), float, date, datetime or timestamp":
             continue
         out.append(("refusal %d" % i, ["--query", query], None, "fixed"))
     return out
+
+
+def q17_left_out():
+    """The refusals of `like` and `between` that the golden holds and that docs/query.md section 17 made answers or gave a new hint: no longer main's bytes, held by query_cases.py
+    (ACCEPTED, LB_PINNED) and tests/query_like_between.sh."""
+    rows = query_cases.REFUSALS + query_cases.NOT_PINNED + query_cases.B_PINNED
+    return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] in ("like", "between")}
 
 
 def digest(binary, p):

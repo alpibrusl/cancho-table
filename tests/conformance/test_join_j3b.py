@@ -307,13 +307,10 @@ class Refusals(Base):
         by_precedence = self.q("select a.id from 'p.csv' as a left join 'b.csv' as b on a.id = b.id and b.n > 100 where a.v = '10' or (a.v = '20' and b.city = 'x')", "--format", "csv")
         left_to_right = self.q("select a.id from 'p.csv' as a left join 'b.csv' as b on a.id = b.id and b.n > 100 where (a.v = '10' or a.v = '20') and b.city = 'x'", "--format", "csv")
         self.assertEqual(sorted(answers), sorted([by_precedence.stdout, left_to_right.stdout]))
-        # a refusal that has a correction (like -> contains) offers the whole join again
-        r = self.q("select a.id from 'p.csv' as a semi join 'b.csv' as b on a.id = b.id and b.city = 'y' where a.name like '%o%'")
-        e = doc(r)["error"]
-        self.assertEqual((e["rule"], e["repair"]["kind"]), ("query.unsupported", "choose"), e)
-        again = run(*e["repair"]["options"][0]["argv"][1:], "--format", "csv", cwd=self.cwd)
-        self.assertEqual(again.status, 0, again)
-        self.assertEqual(again.stdout, self.q("select a.id from 'p.csv' as a semi join 'b.csv' as b on a.id = b.id and b.city = 'y' where a.name contains 'o'", "--format", "csv").stdout)
+        # `like '%o%'` in a join is `contains 'o'` (docs/query.md section 17; it was refused with that as its repair, which offered the whole join again)
+        r = self.q("select a.id from 'p.csv' as a semi join 'b.csv' as b on a.id = b.id and b.city = 'y' where a.name like '%o%'", "--format", "csv")
+        self.assertEqual(r.status, 0, r)
+        self.assertEqual(r.stdout, self.q("select a.id from 'p.csv' as a semi join 'b.csv' as b on a.id = b.id and b.city = 'y' where a.name contains 'o'", "--format", "csv").stdout)
 
 
 # ---- Q-EQ -------------------------------------------------------------------------------------------------------------------------------------
@@ -500,7 +497,9 @@ class Compat(unittest.TestCase):
         golden = json.loads(K.GOLDEN.read_text())
         want = golden["cases"]
         got = K.compute(binary(), golden["random"])
-        bad = sorted(k for k in want if want[k] != got.get(k))
+        left_out = K.q17_left_out()
+        self.assertEqual(len(left_out), 6)
+        bad = sorted(k for k in want if k not in left_out and want[k] != got.get(k))
         self.assertEqual(bad, [], "answers that are not main's (query_join_main_golden.json)")
         self.assertGreater(len(want), 350)
 

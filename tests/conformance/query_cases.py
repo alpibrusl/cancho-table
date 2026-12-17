@@ -180,6 +180,9 @@ PINNED = [
 # Slice A2 (`not`, docs/or-and-columns.md section 17) turned this row into an answer. It stays in PINNED because the goldens of the earlier slices name their cases by the text of the query
 # (or_a0.QUERY_HAND), and it is listed under ACCEPTED below as what it is now.
 RETIRED = [row for row in PINNED if row[0] in ("select a from 'f' where b not in (1)", "select a as b from 'f'")]
+# docs/query.md section 17 turned `like` with no wildcard or as '%text%', and `between`, into answers. Their rows stay where they are (the goldens name cases by their place in these
+# lists), are left out of what is pinned as a refusal, and are under ACCEPTED.
+LIKE_BETWEEN = ("select a from 'f' where b like '%x%'", "select a from 'f' where b between 1 and 2", "select a from 'f' where b not like 'x'", "select a from 'f' where b not between 1 and 2")
 # (slice B1 turned `select a as b from 'f'`, which was query.unsupported "alias" at 9, into an answer: it is under ACCEPTED, and `as` is read by the places of B_PINNED)
 
 # The places the grammar of `not` can fail (slice A2), each pinned: the rule, the byte offset, the words or the feature. The offsets are the reference front end's and were read by hand.
@@ -229,7 +232,20 @@ B_PINNED = [
     ("select a as x from 'f' group by x", 'group-mismatch', 7, 'the select list is the group by columns in the same order, then the aggregates', 'a as x', 'x'),
 ]
 REFUSALS = [row for row in PINNED if row not in RETIRED]
-ALL_REFUSALS = REFUSALS + NOT_PINNED + B_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
+# The places the grammar of `like` and `between` can fail (docs/query.md section 17); the offsets were read by hand.
+LB_PINNED = [
+    ("select a from 'f' where b like 'x%'", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b like '%'", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b like '_'", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b like 5", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b not like '%x'", 'unsupported', 30, 'like'),
+    ("select a from 'f' where b::int like 'x'", 'syntax', 31, 'a typed column is compared with = != < <= > >= or in, not contains'),
+    ("select a from 'f' where b between 1", 'syntax', 35, 'and, then the upper bound of between'),
+    ("select a from 'f' where b between 1 or 2", 'syntax', 36, 'and, then the upper bound of between'),
+    ("select a from 'f' where b between and 2", 'syntax', 34, "a value: a number or a 'quoted string'"),
+    ("select a from 'f' where " + "(" * 8 + "b between 1 and 2" + ")" * 8, 'syntax', 34, 'fewer nested parentheses: the ceiling is 8'),
+]
+ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN] + B_PINNED + LB_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
 
 # (query, the flags it translates to, the source)
 ACCEPTED = [
@@ -251,6 +267,14 @@ ACCEPTED = [
     ("select a from 'f' order by a::dec(2) desc, b::int", ['--select', 'a', '--order-by', '-a:dec(2),b:int'], ('file', 'f')),
     ("select a from 'f.csv' where c::float > 1E-1 and c::float < 2.5e+3 and b != .5 and b != 5. and b != -5.5e-1 and b != +5", ['--select', 'a', '--where', 'c:float > 1E-1 and c:float < 2.5e+3 and b != .5 and b != 5. and b != -5.5e-1 and b != +5'], ('file', 'f.csv')),
     ("select a from 'f.csv' where c::float >= 0.5E0 and c::float <= 1e2 and b in (1e3, 1E3, 1e-3, 1e+3, 0.5, .5, 5., -1, +1)", ['--select', 'a', '--where', 'c:float >= 0.5E0 and c:float <= 1e2 and b in (1e3, 1E3, 1e-3, 1e+3, 0.5, .5, 5., -1, +1)'], ('file', 'f.csv')),
+    # docs/query.md section 17
+    ("select a from 'f' where b like '%x%'", ['--select', 'a', '--where', "b contains 'x'"], ('file', 'f')),
+    ("select a from 'f' where b like '%it''s%'", ['--select', 'a', '--where', "b contains 'it''s'"], ('file', 'f')),
+    ("select a from 'f' where b like '%%'", ['--select', 'a', '--where', "b contains ''"], ('file', 'f')),
+    ("select a from 'f' where b not like 'x'", ['--select', 'a', '--where', "b != 'x'"], ('file', 'f')),
+    ("select a from 'f' where b between 1 and 2", ['--select', 'a', '--where', '(b >= 1 and b <= 2)'], ('file', 'f')),
+    ("select a from 'f' where b not between 1 and 2", ['--select', 'a', '--where', 'not (b >= 1 and b <= 2)'], ('file', 'f')),
+    ("select a from 'f' where c = 1 or b::dec(2) between 1.5 and 2.25 or b like 'y'", ['--select', 'a', '--where', "c = 1 or (b:dec(2) >= 1.5 and b:dec(2) <= 2.25) or b = 'y'"], ('file', 'f')),
 ]
 
 # The worked examples of docs/query.md section 4: the fixtures they run on, and for each (query, the flags as a shell would write them, the file operand or None,

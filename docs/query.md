@@ -52,7 +52,9 @@ source    = string | "stdin" ;
 conds     = level ;
 level     = unit { ( "and" | "or" ) unit } ;                 (* all "and" or all "or": a mix is query.mixed-and-or *)
 unit      = cond | "(" level ")" ;                            (* at most 8 levels of parentheses *)
-cond      = typed cmp value | column "contains" value | typed "in" "(" value { "," value } ")" ;
+cond      = typed cmp value | column [ "not" ] "contains" value | typed [ "not" ] "in" "(" value { "," value } ")"
+          | typed [ "not" ] "between" value "and" value                 (* section 17: ( x >= a and x <= b ) *)
+          | column [ "not" ] "like" string ;                            (* section 17: 'text' is =, '%text%' is contains; no other pattern *)
 cmp       = "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" ;
 keys      = key { "," key } ;
 key       = ( typed | aggregate ) [ "asc" | "desc" ] ;
@@ -79,8 +81,8 @@ A query that names such a column writes it `"like"`; reserving them *now* is wha
 
 | feature | what the hint says |
 |---|---|
-| `like`, `ilike` | `col contains 'text'` finds a substring; there are no patterns |
-| `between`, `is null`, `null`, booleans | write two conditions; there is no null (an empty cell is the empty text: `= ''`) |
+| `like` with any pattern but `'text'` and `'%text%'` (section 17), `ilike` | `like` takes `'text'` (the same as `=`) or `'%text%'` (the same as `contains`), with no other `%` and no `_`; there is no `ilike` |
+| `is null`, `null`, booleans | there is no null (an empty cell is the empty text: `= ''`) |
 | `count(col)` | `count(*)` counts rows, `count(distinct col)` counts values: `count(col)` would count the empty cells too |
 | `col = other_col` | a condition compares a column with a value |
 | an expression, a function, `cast` in the select list | a type says how a column is *read* in a condition, a sort or an aggregate; selecting returns its text |
@@ -591,4 +593,13 @@ $ table --explain --group host --agg count,sum:bytes --sort -sum:bytes --top 2 s
 **What the statement does not show**, and `notes` still says: the flags that are not part of the question (`--root`, `--delimiter`, `--format`, `--threads`, the `--max-*` bounds) are not in it, a text compares bytewise unless a column is typed, a typed read refuses a cell that is not of the type and an empty one too, and the order of `--order-by` is bytewise: SQL cannot show these, as the issue says.
 
 **Gates.** `tests/conformance/test_sql_explain.py`: the round trip on the random plans of the equivalence gate of section 8 (`query_gen`: awkward header names, typed conditions, groups, orders, pages; 1,000 plans, as json and as csv), pinned statements for each clause, every reason for no statement, and a path with a quote. Mutants for each clause in `scripts/sql_mutants.py`. **Not measured:** a corpus with joins or renames (they have no statement); whether people or agents read the statement correctly; the cost of the rendering (it is one pass over the plan and the text of `--where`, in `--explain`, which reads only the header).
+
+## 17. `between` and `like` (2026-12-17)
+
+> Built. Everything below is a **choice** unless it says *measured*.
+
+* **`x between a and b`** is `(x >= a and x <= b)`, and **`x not between a and b`** is `not (x >= a and x <= b)`: the bounds are included, the column's type (`x::int`, `cast(x as dec(2))`) is each condition's, and each bound is a value as in any condition, refused where its type refuses it. It is written in parentheses, so it is one unit in an `and` or an `or` level (`a = 1 or x between 1 and 2` is not `query.mixed-and-or`), and so its parenthesis is a level of the ceiling of 8 and its two conditions two of the 64 (each refused at the word `between`). A `between` with no `and` is `query.syntax` expecting "and, then the upper bound of between".
+* **`x like 'text'`** with no `%` and no `_` is `x = 'text'`; **`x like '%text%'`**, a `%` at each end and no other `%` or `_`, is `x contains 'text'` (and `'%%'` is `contains ''`, every row). `not like` is `!=` and `not contains`. There is no escape character, so a literal `%` or `_` cannot be searched for with `like` (write `contains`). Any other pattern (a prefix `'x%'`, a suffix `'%x'`, a `_`, a `%` inside), a `like` of a number, and `ilike` stay `query.unsupported` (feature `like`), with a hint that names what is read and no repair; a typed column is refused as it is for `contains`. Before this section `like '%x%'` was refused with `contains 'x'` as its repair; it is now that answer.
+* **`--explain`** writes the conditions they stand for (`sql` shows `x >= a and x <= b`, `contains`), as for any condition.
+* **The gates.** `tests/query_like_between.sh` (shell, run by CI): 15 queries answer the bytes of the flags they stand for, in csv and json (typed, decimal and text bounds, `between` in an `or` and under `not`, in a grouping; `like` as `=`, `!=`, `contains`, `not contains`, with a quote, `''` and `'%%'`); the refusals of a prefix, a suffix, `_`, a `%` inside, `ilike`, a number, a typed column, a missing `and` and a bound the type refuses; the ceilings of 64 conditions and 8 levels at their edges; and the statement `--explain` writes. **44 checks.** The Python conformance suite was changed minimally, on the maintainer's decision: the reference front end (`query_ref.py`) reads `between` and `like` (and, under `before_q17()`, as it did before, for the goldens of the earlier slices); the four pinned refusals that are answers now stay in their place in `query_cases.py` and are listed under `ACCEPTED`, with ten new refusals (`LB_PINNED`); the tests of the old repair test that it is the answer now; the goldens of main leave out the queries this section reads differently or answers with the new hint (`q17_changed`, `q17_left_out`), and `not_a2_compat_changes.json` was rewritten (231 cases of `like` or `between` left it; one case, refused for a column compared with a column, gained a repair, because the rest of its query now translates).
 

@@ -278,7 +278,19 @@ def b1_changed(text):
     import query_ref
     import query_ref_a2
     lat = text.encode("utf-8").decode("latin-1")
-    return reading_of(lat, query_ref_a2) != reading_of(lat, query_ref)
+    with query_ref.before_q17():
+        return reading_of(lat, query_ref_a2) != reading_of(lat, query_ref)
+
+
+def q17_changed(text):
+    """Whether docs/query.md section 17 (`like` and `between`) reads this query differently from the grammar before it, or gave its refusal a new hint (a refusal of the feature `like`, whose hint now
+    says which patterns are read). The goldens of the earlier slices hold their other cases to main's bytes; query_cases.py (ACCEPTED, LB_PINNED) and tests/query_like_between.sh hold these."""
+    import query_ref
+    lat = text.encode("utf-8").decode("latin-1")
+    with query_ref.before_q17():
+        before = reading_of(lat, query_ref)
+    now = reading_of(lat, query_ref)
+    return before != now or len(now) == 3 and now[0] == "unsupported" and now[2] == "like"
 
 
 def j3b_hint_moved(text):

@@ -7,6 +7,9 @@ module qtext;
 // what to write instead (`query.unsupported`, kind 2). The words are the ones the reference front end of the tests uses (tests/conformance/query_ref.py): they are compared.
 
 pub fn expected(code: int) -> [] &static [byte] {
+    if code == 121 {
+        return "and, then the upper bound of between";
+    }
     if code == 1 {
         return "select";
     }
@@ -201,9 +204,6 @@ pub fn feature(code: int) -> [] &static [byte] {
     if code == 73 {
         return "like";
     }
-    if code == 74 {
-        return "between";
-    }
     if code == 75 {
         return "is-null";
     }
@@ -318,10 +318,7 @@ pub fn hint(code: int) -> [] &static [byte] {
         return "there is no null (an empty cell is the empty text: = '') and no boolean type";
     }
     if code == 73 {
-        return "contains 'text' finds a substring; there are no patterns";
-    }
-    if code == 74 {
-        return "write two conditions: x >= a and x <= b";
+        return "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike";
     }
     if code == 75 {
         return "there is no null: an empty cell is the empty text, x = ''";

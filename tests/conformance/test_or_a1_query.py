@@ -247,11 +247,13 @@ class Same(Base):
         self.assertEqual([r[0] for r in a["data"]["rows"]], ["1", "2", "3"])
 
     def test_what_stays_unsupported(self):
-        for q, feature in (("a like 'x'", "like"), ("a between 1 and 2", "between"), ("a is null", "is-null"), ("a = null", "null"), ("a = b", "column-comparison")):
+        for q, feature in (("a like 'x%'", "like"), ("a is null", "is-null"), ("a = null", "null"), ("a = b", "column-comparison")):
             d = doc_of(self.query("select id from 'q.csv' where " + q))
             self.assertEqual((d["error"]["rule"], d["error"]["detail"]["feature"]), ("query.unsupported", feature), q)
         # slice A2: `not` is in the subset (test_not_a2_query.py holds the grammar); what A1 refused as the feature `not` and as a syntax error now answers
-        for q in ("select id from 'q.csv' where not a = 'x'", "select id from 'q.csv' where not (a = 'x')", "select id from 'q.csv' where a not in (1)"):
+        # and `between` and `like` without a pattern or as '%text%' are in it too (docs/query.md section 17)
+        for q in ("select id from 'q.csv' where not a = 'x'", "select id from 'q.csv' where not (a = 'x')", "select id from 'q.csv' where a not in (1)",
+                  "select id from 'q.csv' where a between 1 and 2", "select id from 'q.csv' where a like 'x'"):
             self.assertTrue(doc_of(self.query(q)).get("ok"), q)
         d = doc_of(self.query("select id from 'q.csv' order by id or a"))
         self.assertEqual((d["error"]["rule"], d["error"]["detail"]["expected"]), ("query.syntax", "the end of the query (one statement)"))
