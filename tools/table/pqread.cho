@@ -11,6 +11,8 @@ module pqread;
 //   * the shape is the footer's: no page is read for it. A file is read on one core, and standard input is not read (the footer is at the end of a file).
 
 import std.buffer;
+import std.list;
+import std.option;
 import std.bytes;
 import std.vec;
 import agg;
@@ -886,7 +888,7 @@ fn rows_of[&m](m: &m meta.Meta, from: int, to: int) -> [] int {
 // read its rows as the sequential read does with nothing it would stop at or note, and the merge could not answer otherwise; anything else, and the parent reads the
 // file itself on one core (`read`), from the first row.
 //
-// A thread's parameters, `par`: 0 the columns read, 1 the file's columns, 2 the column grouped by index or -1, 3 the delimiter, 4 not used, 5 `--absent` empty,
+// A thread's parameters, `par`: 0 the columns read, 1 the file's columns, 2 the column grouped by index or -1, 3 the delimiter, 4 1 to read filter first (`pfilter`), 5 `--absent` empty,
 // 6 `--max-line-bytes`, 7 `--max-groups`, 8 `--max-distinct`, 9 `--max-state-bytes`, 10 `--max-rows`, 11 its first row group, 12 the one after its last, 13 the rows
 // before its first, 14 1 when the fast path may add in place (`engine.fast_ok`), 15 1 when there is a `--where`. Its slot: 0 0 when it is to be taken and 1 when not,
 // 8 its rows, 16 the bytes of its groups (`agg.serialize`), and from 32 those bytes.
@@ -918,6 +920,9 @@ fn ints_of[&h, &s](heap: &!h Heap, from: &s [int]) -> [heap] Box[[int]] {
 
 // A thread: its row groups read and grouped as `read` reads and groups them, row for row, and its answer written into its slot.
 fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
+    if contents(w.par)[4] == 1 {
+        return pfilter(w);
+    }
     let n = contents(w.par)[0];
     let nfields = contents(w.par)[1];
     let place = contents(w.par)[2];
@@ -1312,6 +1317,941 @@ fn threaded[&h, &f, &x, &y, &z, &m, &q, &c, &w, &b, &g, &r, &s](heap: &!h Heap, 
     return (ok, groups, records);
 }
 
+// Filter first (docs/parquet.md section 3). A grouping by index (`by_index`) whose `--where` is only `and`s of conditions on its own columns' values, each
+// read bare or with its dictionary indexes (`kept_rows` without a branch program), reads its row groups a column at a time, a stretch of `filter_rows()` rows
+// at a time: the first condition's column for every row of the stretch, and each other column (`filter_order`) only at the rows the conditions before it
+// kept (`column.ints_at`), so a selective `--where` decodes little of the rest. The rows kept are grouped by index as `index_add` groups a batch, and each
+// index's first row in its row group is taken as the sequential read takes any row, its text made from its words. So its groups are the sequential read's,
+// or it is not taken and the file is read as before: `filter_plan` takes a plan whose every row group read has no null in a column it reads, the pages of its
+// columns of text all of their dictionary, and an integer key within its row group's least and most; `filtered` gives up at anything else it meets (a page
+// not of that form, a refusal, a group past a bound, a row that could be longer than `--max-line-bytes`, a fault) before an answer is written.
+
+// The rows of a stretch (`filtered`): its arrays are this long, one a column read.
+fn filter_rows() -> [] int {
+    return 32768;
+}
+
+// The place in `which` of the column condition `k` names, or -1.
+fn cond_place[&q, &c, &w](tree: &q query.Query, cols: &c [int], which: &w [int], k: int) -> [] int {
+    let column = cols[query.cond_at(tree, k, 3)];
+    var i = 0;
+    while i < len(which) {
+        if which[i] == column {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// Whether `p` is one of o[0..on].
+fn listed[&o](o: &o [int], on: int, p: int) -> [] bool {
+    var i = 0;
+    while i < on {
+        if o[i] == p {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// Whether a plan of groups by index (the key at `place`, `bare` as `read` made it) is read filter first (`filtered`), from what the footer says alone.
+fn filter_plan[&q, &c, &m, &w, &b, &s](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &b [int], place: int, skip: &s [int]) -> [] bool {
+    let nc = query.count_of(tree, 1);
+    if nc == 0 || place < 0 || query.flowed(tree) || query.has_between(tree) || query.hold_of(tree) > 0 {
+        return false;
+    }
+    var i = 0;
+    while i < len(which) {
+        if bare[i] != 1 && bare[i] != 2 {
+            return false;
+        }
+        i = i + 1;
+    }
+    var k = 0;
+    while k < nc {
+        if query.cond_at(tree, k, 0) == 3 || cond_place(tree, cols, which, k) < 0 {
+            return false;
+        }
+        k = k + 1;
+    }
+    let ints = query.gkind_raw_at(tree, 0) != 0;
+    var g = 0;
+    while g < meta.group_count(m) {
+        if skip[g] == 0 && meta.rows(m, g) > 0 {
+            i = 0;
+            while i < len(which) {
+                if meta.chunk(m, g, which[i], 7) != 0 {
+                    return false;
+                }
+                if bare[i] == 2 && meta.chunk(m, g, which[i], 9) != 1 {
+                    return false;
+                }
+                i = i + 1;
+            }
+            if ints {
+                let (lo, span) = key_range(m, g, which[place]);
+                if span <= 0 {
+                    return false;
+                }
+            }
+        }
+        g = g + 1;
+    }
+    return true;
+}
+
+// The order the columns are read in a stretch (`filtered`): the column of each condition, in the order of its first, and then the others.
+fn filter_order[&q, &c, &w, &o](tree: &q query.Query, cols: &c [int], which: &w [int], o: &!o [int]) -> [] int {
+    var on = 0;
+    var k = 0;
+    while k < query.count_of(tree, 1) {
+        let p = cond_place(tree, cols, which, k);
+        if !listed(o, on, p) {
+            o[on] = p;
+            on = on + 1;
+        }
+        k = k + 1;
+    }
+    var i = 0;
+    while i < len(which) {
+        if !listed(o, on, i) {
+            o[on] = i;
+            on = on + 1;
+        }
+        i = i + 1;
+    }
+    return on;
+}
+
+// The next `cn` rows of the column at place `p`, a page at a time: every one into vals[p * kk..] (`all`), or those at the places sel[0..kept] alone, as
+// integers (a column of text: its dictionary indexes). Answers the column, the room, and 0, or 1 when the stretch is not read so (a null, a page not of the
+// form, a fault).
+fn filter_read[&h, &f, &v, &t, &l](heap: &!h Heap, file: &!f File, given: column.Column, room: buffer.Buffer, vals: &!v [int], tmp: &!t [int], sel: &l [int], kept: int, p: int, kk: int, cn: int, as_index: bool, all: bool) -> [heap, file_read] (column.Column, buffer.Buffer, int) {
+    var c = given;
+    var raw = room;
+    var bad = 0;
+    var got = 0;
+    var j = 0;
+    let nm = column.null_mark();
+    while bad == 0 && got < cn {
+        var left = 0;
+        borrow c as &cr in {
+            left = column.values(cr);
+        }
+        if left == 0 {
+            let (c2, r2, why) = column.turn(heap, file, c, raw, reader.most_held());
+            c = c2;
+            raw = r2;
+            borrow c as &cr in {
+                if why != 0 || column.values(cr) == 0 {
+                    bad = 1;
+                }
+            }
+        } else {
+            var take = left;
+            if take > cn - got {
+                take = cn - got;
+            }
+            if all {
+                let (c2, why) = column.ints(heap, c, vals, p * kk + got, take, as_index);
+                c = c2;
+                if why != 0 {
+                    bad = 1;
+                } else {
+                    var r = p * kk + got;
+                    while r < p * kk + got + take {
+                        if vals[r] == nm {
+                            bad = 1;
+                        }
+                        r = r + 1;
+                    }
+                }
+            } else {
+                let j0 = j;
+                let (c2, why, j2) = column.ints_at(c, tmp, sel, j, kept, got, take);
+                c = c2;
+                var to = j2;
+                var coded = true;
+                if why == column.whole() {
+                    // a page with no dictionary (a bare column's): read whole, and the places picked from it
+                    let (c3, w3) = column.ints(heap, c, tmp, got, take, as_index);
+                    c = c3;
+                    coded = false;
+                    if w3 != 0 {
+                        bad = 1;
+                    }
+                    to = j0;
+                    while to < kept && sel[to] < got + take {
+                        to = to + 1;
+                    }
+                } else if why != 0 {
+                    bad = 1;
+                }
+                if bad == 0 {
+                    borrow c as &cr in {
+                        var q = j0;
+                        while q < to {
+                            let r = sel[q];
+                            var x = tmp[r];
+                            if x == nm {
+                                bad = 1;
+                            } else if coded && !as_index {
+                                x = column.word_int(cr, x);
+                            }
+                            vals[p * kk + r] = x;
+                            q = q + 1;
+                        }
+                    }
+                }
+                j = to;
+            }
+            got = got + take;
+        }
+    }
+    return (c, raw, bad);
+}
+
+// The rows of a stretch the conditions on the column at place `p` keep, of all `cn` of them (`all`) or of sel[0..kept], into sel in their order: how many, or
+// -1 when a condition cannot be decided here (a refusal). A condition of text is decided once an index of row group `g` (`text_said`).
+fn filter_keep[&q, &c, &w, &d, &v, &l, &o](tree: &q query.Query, cols: &c [int], which: &w [int], col: &d column.Column, vals: &v [int], sel: &!l [int], kept: int, p: int, kk: int, cn: int, all: bool, as_index: bool, memo: &!o [int], g: int) -> [] int {
+    var count = kept;
+    var whole = all;
+    var k = 0;
+    while k < query.count_of(tree, 1) {
+        if cond_place(tree, cols, which, k) == p {
+            var to = count;
+            if whole {
+                to = cn;
+            }
+            var w = 0;
+            if as_index {
+                // a word's answer, once an index of the row group (`text_said`'s memo): the rows whose answer is remembered in a loop of their own
+                let stamp = (g + 1) * 4;
+                let at = k * memo_size();
+                var j = 0;
+                while j < to {
+                    let (w2, j2) = kept_known(vals, sel, p * kk, kk, to, whole, memo, at, stamp, w, j);
+                    w = w2;
+                    j = j2;
+                    if j < to {
+                        var r = j;
+                        if !whole {
+                            r = sel[j];
+                        }
+                        let x = vals[p * kk + r];
+                        let said = text_said(tree, k, x, memo, g, column.word(col, x));
+                        if said < 0 {
+                            return 0 - 1;
+                        }
+                        sel[w] = r;
+                        w = w + said;
+                        j = j + 1;
+                    }
+                }
+            } else if query.cond_at(tree, k, 5) != 1 {
+                var j = 0;
+                while j < to {
+                    var r = j;
+                    if !whole {
+                        r = sel[j];
+                    }
+                    sel[w] = r;
+                    w = w + expr.holds_value(tree, k, vals[p * kk + r]);
+                    j = j + 1;
+                }
+            } else {
+                // one value: its operator and the value read once, as `kept_rows` reads them
+                var op = query.cond_at(tree, k, 2);
+                if query.cond_at(tree, k, 0) == 2 {
+                    op = 0;
+                }
+                let v = query.lit_at(tree, query.cond_at(tree, k, 4), 2);
+                w = kept_by(vals, sel, p * kk, to, whole, op, v);
+            }
+            count = w;
+            whole = false;
+        }
+        k = k + 1;
+    }
+    return count;
+}
+
+// The rows of sel[0..to] (or of 0 to `to`, `whole`) whose value, vals[at + the row], is to `v` as operator `op` says (0 =, 1 !=, 2 <, 3 <=, 4 >, 5 >=),
+// into sel in their order: how many. (Each row is written and counted only if kept, with no branch on its value: a branch costs more than the write; over
+// a whole stretch, a loop an operator.)
+fn kept_by[&v, &l](vals: &v [int], sel: &!l [int], at: int, to: int, whole: bool, op: int, v: int) -> [] int {
+    let x = vals[at..len(vals)];
+    var w = 0;
+    var j = 0;
+    if whole {
+        if op == 0 {
+            while j < to {
+                sel[w] = j;
+                w = w + ones(x[j] == v);
+                j = j + 1;
+            }
+        } else if op == 1 {
+            while j < to {
+                sel[w] = j;
+                w = w + ones(x[j] != v);
+                j = j + 1;
+            }
+        } else if op == 2 {
+            while j < to {
+                sel[w] = j;
+                w = w + ones(x[j] < v);
+                j = j + 1;
+            }
+        } else if op == 3 {
+            while j < to {
+                sel[w] = j;
+                w = w + ones(x[j] <= v);
+                j = j + 1;
+            }
+        } else if op == 4 {
+            while j < to {
+                sel[w] = j;
+                w = w + ones(x[j] > v);
+                j = j + 1;
+            }
+        } else {
+            while j < to {
+                sel[w] = j;
+                w = w + ones(x[j] >= v);
+                j = j + 1;
+            }
+        }
+        return w;
+    }
+    while j < to {
+        let r = sel[j];
+        let y = x[r];
+        sel[w] = r;
+        if op == 0 {
+            w = w + ones(y == v);
+        } else if op == 1 {
+            w = w + ones(y != v);
+        } else if op == 2 {
+            w = w + ones(y < v);
+        } else if op == 3 {
+            w = w + ones(y <= v);
+        } else if op == 4 {
+            w = w + ones(y > v);
+        } else {
+            w = w + ones(y >= v);
+        }
+        j = j + 1;
+    }
+    return w;
+}
+
+// `filter_keep` for a condition of text from row j (and w kept): the rows whose index's answer is remembered (memo[mat + the index], `stamp` and the
+// answer), up to the first that is not. Answers w and j then.
+fn kept_known[&v, &l, &o](vals: &v [int], sel: &!l [int], at: int, kk: int, to: int, whole: bool, memo: &o [int], mat: int, stamp: int, w0: int, j0: int) -> [] (int, int) {
+    let x = vals[at..at + kk];
+    let mm = memo[mat..mat + memo_size()];
+    let ms = memo_size();
+    var w = w0;
+    var j = j0;
+    if whole {
+        while j < to {
+            let i = x[j];
+            if i >= ms {
+                return (w, j);
+            }
+            let y = mm[i] - stamp;
+            if y < 0 || y > 1 {
+                return (w, j);
+            }
+            sel[w] = j;
+            w = w + y;
+            j = j + 1;
+        }
+    } else {
+        while j < to {
+            let r = sel[j];
+            let i = x[r];
+            if i >= ms {
+                return (w, j);
+            }
+            let y = mm[i] - stamp;
+            if y < 0 || y > 1 {
+                return (w, j);
+            }
+            sel[w] = r;
+            w = w + y;
+            j = j + 1;
+        }
+    }
+    return (w, j);
+}
+
+// `index_add` for the rows a stretch kept (sel[0..count]; the column at place i is vals[i * kk..]): each index's first row in its row group noted in
+// `touched` with its place in sel, and the others added to `part`. Answers how many indexes are met now, or -1 for an integer key outside its row group's
+// span (`key_range`).
+fn kept_add[&v, &l, &g, &s, &p, &o](vals: &v [int], sel: &l [int], kk: int, count: int, place: int, aggs: &g [int], seen: &!s [int], part: &!p [int], touched: &!o [int], met: int, lo: int, span: int) -> [] int {
+    let na = len(aggs);
+    let keys = vals[place * kk..place * kk + kk];
+    var now = met;
+    var j = 0;
+    while j < count {
+        let r = sel[j];
+        var k = keys[r];
+        if span >= 0 {
+            if k < lo || k > lo + (span - 1) {
+                return 0 - 1;
+            }
+            k = k - lo;
+        }
+        if seen[k] == 0 {
+            touched[2 * now] = k;
+            touched[2 * now + 1] = j;
+            now = now + 1;
+            var g = 0;
+            while g < na {
+                part[4 * (k * na + g)] = 0;
+                part[4 * (k * na + g) + 1] = 0;
+                part[4 * (k * na + g) + 2] = 9223372036854775807;
+                part[4 * (k * na + g) + 3] = 0 - 9223372036854775807 - 1;
+                g = g + 1;
+            }
+        } else {
+            var g = 0;
+            while g < na {
+                if aggs[g] >= 0 {
+                    let v = vals[aggs[g] * kk + r];
+                    let q = 4 * (k * na + g);
+                    part[q] = (v & 0xffffffff) + part[q];
+                    part[q + 1] = (v >> 32) + part[q + 1];
+                    if part[q + 2] > v {
+                        part[q + 2] = v;
+                    }
+                    if part[q + 3] < v {
+                        part[q + 3] = v;
+                    }
+                }
+                g = g + 1;
+            }
+        }
+        seen[k] = seen[k] + 1;
+        j = j + 1;
+    }
+    return now;
+}
+
+// A list of columns the other way round.
+fn columns_turned[&h](heap: &!h Heap, l: list.List[column.Column]) -> [heap] list.List[column.Column] {
+    var todo = l;
+    var out = list.List::Empty;
+    var going = true;
+    while going {
+        match list.pop(heap, todo) {
+            option.Option::None => {
+                todo = list.List::Empty;
+                going = false;
+            }
+            option.Option::Some(got) => {
+                let (one, rest) = got;
+                todo = rest;
+                out = list.push(heap, out, one);
+            }
+        }
+    }
+    columns_drop(heap, todo);
+    return out;
+}
+
+fn columns_drop[&h](heap: &!h Heap, l: list.List[column.Column]) -> [heap] int {
+    match l {
+        list.List::Empty => {
+            return 0;
+        }
+        list.List::Cons(one, rest) => {
+            column.drop(heap, one);
+            return columns_drop(heap, unbox(heap, rest));
+        }
+    }
+}
+
+// The words of each new index's first row (`touched` from `since` to `met`, the j-th kept row of a stretch at sel[j], `vals` as `filtered` holds them), a column of text at a time, appended to `rec`, and
+// where each is, tb[2 * (n * (t - since) + i)] and the one after.
+fn first_texts[&h, &w, &b, &r, &l, &o, &t](heap: &!h Heap, columns: list.List[column.Column], rec: buffer.Buffer, which: &w [int], bare: &b [int], vals: &r [int], sel: &l [int], kk: int, touched: &o [int], tb: &!t [int], n: int, since: int, met: int) -> [heap] (list.List[column.Column], buffer.Buffer) {
+    var todo = columns;
+    var done = list.List::Empty;
+    var out = rec;
+    var going = true;
+    while going {
+        match list.pop(heap, todo) {
+            option.Option::None => {
+                todo = list.List::Empty;
+                going = false;
+            }
+            option.Option::Some(got) => {
+                let (one, rest) = got;
+                todo = rest;
+                borrow one as &cr in {
+                    let i = place_of(which, column.index(cr));
+                    if bare[i] == 2 {
+                        var t = since;
+                        while t < met {
+                            let row = touched[2 * t + 1];
+                            var b = 0;
+                            borrow out as &ob in {
+                                b = buffer.size(ob);
+                            }
+                            out = buffer.append(heap, out, column.word(cr, vals[i * kk + sel[row]]));
+                            tb[2 * (n * (t - since) + i)] = b;
+                            borrow out as &ob in {
+                                tb[2 * (n * (t - since) + i) + 1] = buffer.size(ob);
+                            }
+                            t = t + 1;
+                        }
+                    }
+                }
+                done = list.push(heap, done, one);
+            }
+        }
+    }
+    columns_drop(heap, todo);
+    return (columns_turned(heap, done), out);
+}
+
+// The place in `which` of file column `c`.
+fn place_of[&w](which: &w [int], c: int) -> [] int {
+    var i = 0;
+    while i < len(which) {
+        if which[i] == c {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// A stretch of `cn` rows of row group `g` from row `pos`, its columns in their order (`filter_order`): each read (`filter_read`) and its conditions kept
+// (`filter_keep`). Answers the columns, the room, how many rows are kept (in sel), how many words the key's dictionary has, and false when it is not read so.
+fn stretch[&h, &f, &m, &q, &c, &w, &b, &v, &t, &l, &o](heap: &!h Heap, file: &!f File, m: &m meta.Meta, tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int], columns: list.List[column.Column], room: buffer.Buffer, vals: &!v [int], tmp: &!t [int], sel: &!l [int], memo: &!o [int], g: int, pos: int, cn: int, kk: int, place: int) -> [heap, file_read] (list.List[column.Column], buffer.Buffer, int, int, bool) {
+    var todo = columns;
+    var done = list.List::Empty;
+    var raw = room;
+    var count = 0;
+    var words = 0;
+    var ok = true;
+    var step = 0;
+    var going = true;
+    while going {
+        match list.pop(heap, todo) {
+            option.Option::None => {
+                todo = list.List::Empty;
+                going = false;
+            }
+            option.Option::Some(got) => {
+                let (one, rest) = got;
+                todo = rest;
+                var c = one;
+                var p = 0;
+                borrow c as &cr in {
+                    p = place_of(which, column.index(cr));
+                }
+                if pos == 0 {
+                    borrow mut c as &!cw in {
+                        column.start(cw, m, g);
+                    }
+                }
+                if ok {
+                    let (c2, r2, bad) = filter_read(heap, file, c, raw, vals, tmp, sel, count, p, kk, cn, bare[p] == 2, step == 0);
+                    c = c2;
+                    raw = r2;
+                    if bad != 0 {
+                        ok = false;
+                    }
+                }
+                if ok {
+                    borrow c as &cr in {
+                        let k2 = filter_keep(tree, cols, which, cr, vals, sel, count, p, kk, cn, step == 0, bare[p] == 2, memo, g);
+                        if k2 < 0 {
+                            ok = false;
+                        } else {
+                            count = k2;
+                        }
+                        if p == place {
+                            words = column.words_known(cr);
+                        }
+                    }
+                }
+                done = list.push(heap, done, c);
+                step = step + 1;
+            }
+        }
+    }
+    columns_drop(heap, todo);
+    return (columns_turned(heap, done), raw, count, words, ok);
+}
+
+// The groups of row groups `from_g` to `to_g` - 1 read filter first (a plan `filter_plan` takes; `base` the rows before them): true, the groups and their
+// rows; or false when anything is met that the sequential read could answer otherwise.
+fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, m: &m meta.Meta, tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int], aggs: &g [int], skip: &s [int], from_g: int, to_g: int, base: int, nfields: int, place: int, cap: int, most: int, max_groups: int, max_distinct: int, max_state: int) -> [heap, file_read] (bool, agg.Groups, int) {
+    let n = len(which);
+    let na = query.agg_count(tree);
+    let ints = query.gkind_raw_at(tree, 0) != 0;
+    let kk = filter_rows();
+    var groups = agg.start(heap, tree);
+    let total = rows_of(m, from_g, to_g);
+    if base + total > most {
+        return (false, groups, 0);
+    }
+    var order = box_slice(heap, n + 1, 0);
+    var todo = list.List::Empty;
+    borrow mut order as &!ow in {
+        filter_order(tree, cols, which, contents(ow));
+        var i = n;
+        while i > 0 {
+            i = i - 1;
+            let p = contents(ow)[i];
+            var c = column.empty(heap, m, which[p]);
+            borrow mut c as &!cw in {
+                if bare[p] == 1 {
+                    column.set_bare(cw);
+                } else {
+                    column.set_indexed(cw);
+                }
+            }
+            todo = list.push(heap, todo, c);
+        }
+    }
+    var vals = box_slice(heap, n * kk + 1, 0);
+    var tmp = box_slice(heap, kk + 1, 0);
+    var sel = box_slice(heap, kk + 1, 0);
+    var tb = box_slice(heap, 2 * n * kk + 1, 0);
+    var memo = box_slice(heap, query.count_of(tree, 1) * memo_size() + 1, 0);
+    var seen = box_slice(heap, 1, 0);
+    var part = box_slice(heap, 1, 0);
+    var touched = box_slice(heap, 2, 0);
+    var entries = box_slice(heap, 1, 0);
+    var cells = box_slice(heap, 3 * (nfields + 1), 0);
+    var tally = box_slice(heap, engine.k_size(), 0);
+    var raw = buffer.empty(heap, 65536);
+    var rec = buffer.empty(heap, 256);
+    var escr = buffer.empty(heap, 16);
+    var kept = buffer.empty(heap, 64);
+    var room = 0;
+    var met = 0;
+    var ok = true;
+    borrow mut tally as &!tw in {
+        let t = contents(tw);
+        t[engine.k_columns()] = nfields;
+        var before = base;
+        var g = from_g;
+        while ok && g < to_g {
+            let rows = meta.rows(m, g);
+            if skip[g] == 0 && rows > 0 {
+                // no row of the row group can be longer than `--max-line-bytes`, or the sequential read is to say which is
+                var widest = 0;
+                var i = 0;
+                while i < n {
+                    if bare[i] == 1 {
+                        widest = widest + 24 + scale_of(m, which[i]);
+                    } else {
+                        let l = reader.longest(heap, file, m, g, which[i]);
+                        if l < 0 {
+                            ok = false;
+                        }
+                        widest = widest + l;
+                    }
+                    i = i + 1;
+                }
+                if widest > cap {
+                    ok = false;
+                }
+                // a new row group has a new dictionary: what was counted of the last is added first
+                if met > 0 {
+                    borrow mut groups as &!gw in {
+                        borrow touched as &tr in {
+                            borrow mut seen as &!sw in {
+                                borrow part as &pr in {
+                                    borrow entries as &er in {
+                                        index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    met = 0;
+                }
+                var lo = 0;
+                var span = 0 - 1;
+                if ints {
+                    let (l2, s2) = key_range(m, g, which[place]);
+                    lo = l2;
+                    span = s2;
+                }
+                var pos = 0;
+                while ok && pos < rows {
+                    var cn = rows - pos;
+                    if cn > kk {
+                        cn = kk;
+                    }
+                    // the columns in their order, each read at the rows the ones before kept
+                    var count = 0;
+                    var words = 0;
+                    borrow mut vals as &!vw in {
+                        borrow mut tmp as &!xw in {
+                            borrow mut sel as &!sw in {
+                                borrow mut memo as &!mw in {
+                                    let (l2, r2, c2, w2, ok2) = stretch(heap, file, m, tree, cols, which, bare, todo, raw, contents(vw), contents(xw), contents(sw), contents(mw), g, pos, cn, kk, place);
+                                    todo = l2;
+                                    raw = r2;
+                                    count = c2;
+                                    words = w2;
+                                    if !ok2 {
+                                        ok = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if ok && count > 0 {
+                        var need = words;
+                        if ints {
+                            need = span;
+                        }
+                        if need > room {
+                            // larger arrays: what the row group counted so far is added first
+                            if met > 0 {
+                                borrow mut groups as &!gw in {
+                                    borrow touched as &tr in {
+                                        borrow mut seen as &!sw in {
+                                            borrow part as &pr in {
+                                                borrow entries as &er in {
+                                                    index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                met = 0;
+                            }
+                            unbox_slice(heap, seen);
+                            unbox_slice(heap, part);
+                            unbox_slice(heap, touched);
+                            unbox_slice(heap, entries);
+                            room = need;
+                            seen = box_slice(heap, room, 0);
+                            part = box_slice(heap, 4 * room * na + 1, 0);
+                            touched = box_slice(heap, 2 * room, 0);
+                            entries = box_slice(heap, room, 0 - 1);
+                        }
+                        let since = met;
+                        borrow vals as &vr in {
+                            borrow sel as &sr in {
+                                borrow mut seen as &!sw in {
+                                    borrow mut part as &!pw in {
+                                        borrow mut touched as &!ow in {
+                                            met = kept_add(contents(vr), contents(sr), kk, count, place, aggs, contents(sw), contents(pw), contents(ow), met, lo, span);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if met < 0 {
+                            ok = false;
+                            met = 0;
+                        }
+                        // each new index's first row, as the sequential read takes any row: its text made from its words
+                        borrow mut rec as &!bw in {
+                            buffer.clear(bw);
+                        }
+                        borrow vals as &vr in {
+                            borrow sel as &sr in {
+                                borrow touched as &or in {
+                                    borrow mut tb as &!bw in {
+                                        let (l2, r2) = first_texts(heap, todo, rec, which, bare, contents(vr), contents(sr), kk, contents(or), contents(bw), n, since, met);
+                                        todo = l2;
+                                        rec = r2;
+                                    }
+                                }
+                            }
+                        }
+                        var u = since;
+                        while ok && u < met {
+                            var row = 0;
+                            var k = 0;
+                            borrow touched as &or in {
+                                row = contents(or)[2 * u + 1];
+                                k = contents(or)[2 * u];
+                            }
+                            var number = 0;
+                            borrow sel as &sr in {
+                                number = before + pos + contents(sr)[row] + 1;
+                            }
+                            borrow vals as &rr in {
+                                borrow tb as &br in {
+                                    borrow mut cells as &!cw in {
+                                        let r = contents(rr);
+                                        let x = contents(br);
+                                        let cell = contents(cw);
+                                        let at_row = number - 1 - before - pos;
+                                        var i = 0;
+                                        while i < n {
+                                            let at = 3 * which[i];
+                                            if bare[i] == 1 {
+                                                cell[at] = r[i * kk + at_row];
+                                                cell[at + 1] = 0;
+                                                cell[at + 2] = 2;
+                                            } else {
+                                                cell[at] = x[2 * (n * (u - since) + i)];
+                                                cell[at + 1] = x[2 * (n * (u - since) + i) + 1];
+                                                cell[at + 2] = 0;
+                                            }
+                                            i = i + 1;
+                                        }
+                                    }
+                                }
+                            }
+                            t[engine.k_records()] = number - 1;
+                            if engine.count_row(t, nfields, number, 0) {
+                                var hot = 1;
+                                borrow rec as &br in {
+                                    borrow cells as &cr in {
+                                        borrow mut groups as &!gw in {
+                                            let (f2, e2, k2) = engine.group_fast(heap, gw, escr, kept, tree, cols, buffer.bytes(br), contents(cr), number, t);
+                                            hot = f2;
+                                            escr = e2;
+                                            kept = k2;
+                                        }
+                                        if hot == 1 || hot == 3 {
+                                            let (g2, e2, k2) = engine.process_groups(heap, groups, escr, kept, tree, cols, buffer.bytes(br), contents(cr), number, max_groups, max_distinct, max_state, hot == 3, t);
+                                            groups = g2;
+                                            escr = e2;
+                                            kept = k2;
+                                        }
+                                    }
+                                }
+                            }
+                            if t[engine.k_abort()] != 0 || t[engine.k_stop()] != 0 || t[engine.k_capped()] != 0 {
+                                ok = false;
+                            }
+                            if ok {
+                                var entry = 0 - 1;
+                                if ints {
+                                    var key = 0;
+                                    borrow vals as &rr in {
+                                        key = contents(rr)[place * kk + number - 1 - before - pos];
+                                    }
+                                    let (g2, e2) = agg.entry_of_int(heap, groups, key);
+                                    groups = g2;
+                                    entry = e2;
+                                } else {
+                                    var b = 0;
+                                    var e = 0;
+                                    borrow tb as &br in {
+                                        b = contents(br)[2 * (n * (u - since) + place)];
+                                        e = contents(br)[2 * (n * (u - since) + place) + 1];
+                                    }
+                                    borrow rec as &rb in {
+                                        let (g2, e2) = agg.entry_of_text(heap, groups, buffer.bytes(rb)[b..e]);
+                                        groups = g2;
+                                        entry = e2;
+                                    }
+                                }
+                                borrow mut entries as &!ew in {
+                                    contents(ew)[k] = entry;
+                                }
+                            }
+                            u = u + 1;
+                        }
+                    }
+                    pos = pos + cn;
+                }
+            }
+            before = before + rows;
+            g = g + 1;
+        }
+        if ok && met > 0 {
+            borrow mut groups as &!gw in {
+                borrow touched as &tr in {
+                    borrow mut seen as &!sw in {
+                        borrow part as &pr in {
+                            borrow entries as &er in {
+                                index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    columns_drop(heap, todo);
+    unbox_slice(heap, order);
+    unbox_slice(heap, vals);
+    unbox_slice(heap, tmp);
+    unbox_slice(heap, sel);
+    unbox_slice(heap, tb);
+    unbox_slice(heap, memo);
+    unbox_slice(heap, seen);
+    unbox_slice(heap, part);
+    unbox_slice(heap, touched);
+    unbox_slice(heap, entries);
+    unbox_slice(heap, cells);
+    unbox_slice(heap, tally);
+    buffer.drop(heap, raw);
+    buffer.drop(heap, rec);
+    buffer.drop(heap, escr);
+    buffer.drop(heap, kept);
+    return (ok, groups, total);
+}
+
+// A thread of a grouping read filter first (`par[4]` 1): its row groups by `filtered`, and its answer written into its slot as `pwork` writes it.
+fn pfilter[&r](w: &!r PJob) -> [heap, file_read] int {
+    let n = contents(w.par)[0];
+    let nfields = contents(w.par)[1];
+    let place = contents(w.par)[2];
+    let cap = contents(w.par)[6];
+    let max_groups = contents(w.par)[7];
+    let max_distinct = contents(w.par)[8];
+    let max_state = contents(w.par)[9];
+    let most = contents(w.par)[10];
+    let from_g = contents(w.par)[11];
+    let to_g = contents(w.par)[12];
+    let base = contents(w.par)[13];
+    let na = query.agg_count(w.tree);
+    let (held, broken) = reader.footer(w.heap, w.file);
+    var clean = 0;
+    var records = 0;
+    var groups = agg.start(w.heap, w.tree);
+    if broken == 0 {
+        borrow held as &m in {
+            agg.drop(w.heap, groups);
+            let (ok, g2, r2) = filtered(w.heap, w.file, m, w.tree, contents(w.cols), contents(w.which)[0..n], contents(w.bare)[0..n], contents(w.aggs)[0..na], contents(w.skip), from_g, to_g, base, nfields, place, cap, most, max_groups, max_distinct, max_state);
+            groups = g2;
+            records = r2;
+            if ok {
+                clean = 1;
+            }
+        }
+    }
+    var payload = 0;
+    let o = contents(w.out);
+    if clean == 1 {
+        borrow groups as &gr in {
+            let made = agg.serialize(gr, o[32..len(o)]);
+            if made >= 0 {
+                payload = made;
+            } else {
+                clean = 0;
+            }
+        }
+    }
+    agg.put_i64(o, 0, 1 - clean);
+    agg.put_i64(o, 8, records);
+    agg.put_i64(o, 16, payload);
+    meta.drop(w.heap, held);
+    agg.drop(w.heap, groups);
+    return 0;
+}
+
 pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, fs: &fs Fs(""), root: &rt [byte], rel: &rl [byte], full: &fu [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write, conc, fs_read(""), dir_read] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
     let table = spec.flag_table();
     let cap = cli.nat(args, parsed, table, "max-line-bytes");
@@ -1560,8 +2500,50 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             }
                         }
                     }
-                    // a grouping on threads (`threaded`): its groups, and nothing more is read; or not taken, and the file is read here
-                    if going && threads > 1 && mode == 2 && size >= min_bytes {
+                    // filter first (`filtered`), on threads or not: its groups, and nothing more is read; or not taken, and the file is read as before
+                    var first_mode = 0;
+                    if going && mode == 2 && !ordering && fast_ok && !query.reporting(tree) && filtering && place >= 0 {
+                        borrow cols as &kr in {
+                            borrow bare as &br in {
+                                borrow skip as &sk in {
+                                    if filter_plan(tree, contents(kr), m, wanted_columns, contents(br), place, contents(sk)) {
+                                        first_mode = 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let on_threads = threads > 1 && size >= min_bytes;
+                    if going && first_mode == 1 && !on_threads {
+                        var made = agg.start(heap, tree);
+                        agg.drop(heap, made);
+                        var taken = false;
+                        var rows_read = 0;
+                        borrow cols as &kr in {
+                            borrow bare as &br in {
+                                borrow aggs as &ag in {
+                                    borrow skip as &sk in {
+                                        let (ok, g2, r2) = filtered(heap, file, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(sk), 0, meta.group_count(m), 0, nfields, place, cap, most, max_groups, max_distinct, max_state);
+                                        taken = ok;
+                                        made = g2;
+                                        rows_read = r2;
+                                    }
+                                }
+                            }
+                        }
+                        if taken {
+                            agg.drop(heap, groups);
+                            groups = made;
+                            a[engine.k_records()] = rows_read;
+                            going = false;
+                        } else {
+                            agg.drop(heap, made);
+                        }
+                    }
+                    // a grouping on threads (`threaded`): its groups, and nothing more is read; or not taken, and the file is read here (filter first, and
+                    // then as before)
+                    var trying = going && mode == 2 && on_threads;
+                    while trying {
                         var par = box_slice(heap, 16, 0);
                         borrow mut par as &!pw in {
                             let p = contents(pw);
@@ -1569,6 +2551,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             p[1] = nfields;
                             p[2] = place;
                             p[3] = delim;
+                            p[4] = first_mode;
                             p[5] = absent;
                             p[6] = cap;
                             p[7] = max_groups;
@@ -1606,8 +2589,14 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             groups = made;
                             a[engine.k_records()] = rows_read;
                             going = false;
+                            trying = false;
                         } else {
                             agg.drop(heap, made);
+                            if first_mode == 1 {
+                                first_mode = 0;
+                            } else {
+                                trying = false;
+                            }
                         }
                     }
                     // grouped by index: the arrays are as large as the largest index met and one (`room`), and are of one row group

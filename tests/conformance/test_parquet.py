@@ -425,7 +425,9 @@ class Parquet(unittest.TestCase):
         self.s.write("f.csv", as_csv(names, cells))
         typed = {"k": ":int", "v": ":int", "w": ":int", "d": ":dec(2)"}
         wheres = ["w > 0", "w >= 0 and v < 0", "w < -80 or w > 80", "not (w in (1, 2, 3))", "k = 1007", "k != 1007", "k in (993, 1000, 1014) and w <= 10",
-                  "d >= 12.5", "d < 0 or w = 0", "v >= -1099511627776", "w > 1000", "k < 1000 or (w > 0 and not (d > 0))", "w >= -90 and w <= 89", "k = 1000000"]
+                  "d >= 12.5", "d < 0 or w = 0", "v >= -1099511627776", "w > 1000", "k < 1000 or (w > 0 and not (d > 0))", "w >= -90 and w <= 89", "k = 1000000",
+                  # `!=` on a column read after the first, at the rows the conditions before it kept (`kept_by` over sel)
+                  "w >= 0 and k != 1007", "c = c3 and w != 5"]
         plans = []
         for where in wheres:
             plans += [["--where", where, "--group", "k", "--agg", "count,sum:v"], ["--where", where, "--group", "c", "--agg", "count,min:w,max:w"]]

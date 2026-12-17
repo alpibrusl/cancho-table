@@ -82,6 +82,13 @@ join or a computed column, write the columns it needs with `--format csv --out F
   with a null, a page without a dictionary, a cell a typed condition refuses, a comparison of two columns, a row too long, or a value outside the least and the
   most is read row by row. The first row of each index meets any refusal (a
   row too long, a group past `--max-groups`) where it would row by row, so the answer and every refusal are the same bytes.
+- **A `--where` is read before the rest of the row.** In a plan grouped by an index as above whose `--where` is conditions joined by `and` alone, each on a column read as its integer
+  or with its dictionary indexes, a row group is read a column at a time, 32,768 rows at a time: the first condition's column for every row, and each other column only at the rows
+  the conditions before it kept (`column.ints_at`), so a `--where` that keeps few rows decodes little of the rest. A condition of text is decided once an index of a row group, as
+  above. The rows kept are counted by index as above, and the first row of each index is made a row, its text from its words, and grouped as any row is. It is so when the footer
+  says that no column the plan reads has a null in a row group read, that every page of a column of text it reads is of its dictionary, and that an integer key is within its row
+  group's least and most; a read that meets anything else (a cell a condition refuses, a row that could be longer than `--max-line-bytes`, a group past `--max-groups`, `--max-rows`,
+  a damaged page) is read again as before, from the first row, so the answer and every refusal are the same bytes. On one core and on threads.
 - **A grouping on threads.** With `--threads N`, a grouping (`--group` or `--agg`) of a file of at least `--parallel-min-bytes` is read by up to N threads, one a row group at most: each
   reads a run of row groups with a file of its own, as the one-core read reads them, and the parent adds their groups in the file's order (`agg.merge`, as for a CSV file). A
   grouping's answer does not depend on the order of its rows. A thread that meets a refusal or `--max-rows`, groups that need more than 8 MiB to be handed back, or a merge that
@@ -95,20 +102,20 @@ join or a computed column, write the columns it needs with `--format csv --out F
   would have refused, as for a column the plan does not name. It is so on one core and on threads, in any plan but a report.
 - **A row has no line**: where a refusal or the type report says a line, it is the row's number.
 
-Measured on an Apple M-series Mac (16 cores), 2026-12-16, load 2 to 3, `table` at 6a47e89 built with cancho 0.1.3, a file of 20 million rows and seven columns in 20 row groups
-of a million (329 MB, Snappy, written by PyArrow), with `--max-rows 1000000000` (the default stops a read of this file at 10 million rows), best of five wall times (the clock reads
-to 10 ms), the most memory of the five:
+Measured on an Apple M-series Mac (16 cores), 2026-12-16, load 2, `table` with the `--where` read first, built with cancho 0.1.4, a file of 20 million rows and seven columns in 20
+row groups of a million (329 MB, Snappy, written by PyArrow), with `--max-rows 1000000000` (the default stops a read of this file at 10 million rows), best of five wall times (the
+clock reads to 10 ms), the most memory of the five:
 
 | plan | 1 thread | 4 | 16 | the same cells as CSV (1.04 GB), 1 thread |
 |---|---|---|---|---|
-| `--group status --agg count,sum:bytes:int` | 0.35 s, 7 MB | 0.10 s, 22 MB | 0.04 s, 64 MB | 1.15 s |
-| `--group customer --agg count,sum:bytes:int` (a text key) | 0.41 s, 8 MB | 0.12 s, 22 MB | 0.05 s, 70 MB | 1.37 s |
-| `--group status --agg count` (no column but the key) | 0.18 s, 2 MB | 0.05 s, 3 MB | 0.02 s, 6 MB | |
-| `--where "status = 404"` and the first plan | 0.41 s, 8 MB | 0.12 s, 23 MB | 0.05 s, 65 MB | 1.09 s |
-| `--where "bytes > 50000"` and the first plan | 0.48 s, 8 MB | 0.14 s, 21 MB | 0.06 s, 66 MB | |
-| `--where "customer = c1" --group status --agg count` | 0.38 s, 2 MB | 0.11 s, 3 MB | 0.05 s, 8 MB | 1.01 s |
-| `--where "id < 1000000"` and the first plan (19 row groups passed over) | 0.03 s, 10 MB | 0.03 s | 0.03 s | |
-| `--where "id = 7"` and the first plan | 0.03 s, 10 MB | 0.03 s | 0.03 s | |
+| `--group status --agg count,sum:bytes:int` | 0.29 s, 6 MB | 0.08 s, 21 MB | 0.04 s, 68 MB | 1.30 s |
+| `--group customer --agg count,sum:bytes:int` (a text key) | 0.37 s, 8 MB | 0.10 s, 21 MB | 0.04 s, 70 MB | 1.42 s |
+| `--group status --agg count` (no column but the key) | 0.15 s, 2 MB | 0.04 s, 3 MB | 0.02 s, 6 MB | |
+| `--where "status = 404"` and the first plan | 0.10 s, 7 MB | 0.03 s, 25 MB | 0.01 s, 77 MB | 1.17 s |
+| `--where "bytes > 50000"` and the first plan | 0.14 s, 8 MB | 0.04 s, 26 MB | 0.02 s, 81 MB | |
+| `--where "customer = c1" --group status --agg count` | 0.04 s, 3 MB | 0.01 s, 6 MB | under 0.01 s, 19 MB | 1.07 s |
+| `--where "id < 1000000"` and the first plan (19 row groups passed over) | 0.02 s, 11 MB | 0.02 s | 0.02 s | |
+| `--where "id = 7"` and the first plan | 0.01 s, 10 MB | 0.01 s | 0.01 s | |
 
 A blank CSV cell is a plan whose answer differs over the CSV, where an untyped column compares as text.
 
@@ -117,7 +124,8 @@ A blank CSV cell is a plan whose answer differs over the CSV, where an untyped c
 `tests/conformance/test_parquet.py`: PyArrow writes a table, Python writes its cells as CSV, and 49 plans in five output shapes have to give the same answer over both, the CSV's with each column named
 without a type given the file's type (`typed`), on files of small and large pages. Integers read without their text and keys grouped by their dictionary index are held to the CSV
 in the same way, on files of many row groups, small pages and a dictionary given up for plain pages; a grouping on 2, 3 and 64 threads is held to one core, refusals and bounds
-among its plans. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
+among its plans; the plans of groups with a `--where` of `and` alone, `!=` on a column read after the first among them, are read with the `--where` first, and held to
+the CSV in the same way. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
 empty file whose text is a column of nulls, a sort that reads one column of many (a trap before 2026-12-15), a name the header has twice, nulls, columns and files that are not read, damaged files (never a trap), and the flags it does
 not go with. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
 cancho-parquet.
