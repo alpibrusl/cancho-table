@@ -50,7 +50,7 @@ status,count,sum:bytes
   case differs. The choices and what each rests on are in
   [`docs/select.md`](select.md);
 * **filter rows**: `--where EXPR`, conditions joined by `and`: `= != < <= > >=`,
-  `contains`, `in (...)`. Text compares bytewise; **`COLUMN:int` compares as an exact
+  `contains`, `starts_with`, `ends_with`, `in (...)`. Text compares bytewise; **`COLUMN:int` compares as an exact
   64-bit integer** (a cell that is not one, an empty cell included, is a refusal naming
   its row and column, never a coercion or a float); **`COLUMN:dec(S)` compares as an exact
   decimal of at most `S` fractional digits** (never rounded: more digits is a refusal, as is

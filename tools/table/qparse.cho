@@ -8,7 +8,7 @@ module qparse;
 // (the codes of query.cho).
 //
 //     select item      [0 column | 1 aggregate, function, column token, type, scale or -1, start, end, the token of its `as` name plus one or 0]       functions: 0 count, 1 sum, 2 min, 3 max, 4 distinct, 5 mean
-//     condition        [column token, type, operator, how many values, start, 1 for the value of a `like '%text%'` (its value is written without its first and last byte), 0, 0] then the
+//     condition        [column token, type, operator, how many values, start, 1 for the value of a `like '%text%'` (written without its first and last byte), 2 of `like 'text%'` (without its last), 3 of `like '%text'` (without its first), 0, 0] then the
 //                      values' tokens   operators: 0 = 1 != 2 < 3 <= 4 > 5 >= 6 contains 7 in 8 not in 9 not contains
 //     order key        [0 column | 1 aggregate, function, column token, type, scale or -1, 1 when descending, start, end of an aggregate]
 //     group column     the column's token
@@ -775,7 +775,8 @@ fn wild[&q](q: &q [byte], from: int, to: int) -> [] bool {
 }
 
 // The pattern of `like` (operator `eq` when it has no wildcard, `has` when it is `'%text%'`) for the condition at record `r` of type `t`, the cursor being after `like`, whose token is
-// `word`: a string with no wildcard is `=` (or `!=`), and `'%text%'` with no other wildcard is `contains 'text'` (or `not contains`). A typed column is refused as `contains` refuses it,
+// `word`: a string with no wildcard is `=` (or `!=`), `'%text%'` with no other wildcard `contains 'text'` (or `not contains`), `'text%'` `starts_with 'text'` and `'%text'`
+// `ends_with 'text'` (the operator is `contains`'s, the record says which: docs/query.md section 18). A typed column is refused as `contains` refuses it,
 // and any other pattern, or a value that is not a string, as `like` (the hint says which patterns are read). Answers 0, or 1 with the error set.
 fn like_value[&q, &m](q: &q [byte], m: &!m [int], r: int, t: int, word: int, eq: int, has: int) -> [] int {
     if t != 0 {
@@ -793,6 +794,12 @@ fn like_value[&q, &m](q: &q [byte], m: &!m [int], r: int, t: int, word: int, eq:
     } else if b - a >= 4 && int_of(q[a + 1]) == '%' && int_of(q[b - 2]) == '%' && !wild(q, a + 2, b - 2) {
         m[r + 2] = has;
         m[r + 5] = 1;
+    } else if int_of(q[b - 2]) == '%' && !wild(q, a + 1, b - 2) {
+        m[r + 2] = has;
+        m[r + 5] = 2;
+    } else if int_of(q[a + 1]) == '%' && !wild(q, a + 2, b - 1) {
+        m[r + 2] = has;
+        m[r + 5] = 3;
     } else {
         return qarena.fail(m, 2, 73, qarena.tok_start(m, word));
     }

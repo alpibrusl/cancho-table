@@ -12,7 +12,7 @@
 [
 "syntax",
 2,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -42,7 +42,7 @@
 [
 "syntax",
 11,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -425,7 +425,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -1444,7 +1444,7 @@
 [
 "syntax",
 13,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -1459,7 +1459,7 @@
 [
 "syntax",
 13,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -1504,7 +1504,7 @@
 [
 "syntax",
 10,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -1624,7 +1624,7 @@
 [
 "syntax",
 11,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -1667,7 +1667,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -1991,7 +1991,7 @@
 [
 "syntax",
 28,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2006,7 +2006,7 @@
 [
 "syntax",
 9,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2049,7 +2049,7 @@
 [
 "syntax",
 20,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2064,7 +2064,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2094,7 +2094,7 @@
 [
 "syntax",
 27,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2109,7 +2109,7 @@
 [
 "syntax",
 18,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2139,7 +2139,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2199,7 +2199,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2302,7 +2302,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2347,7 +2347,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2362,7 +2362,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2390,7 +2390,7 @@
 [
 "syntax",
 29,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2534,7 +2534,7 @@
 [
 "syntax",
 29,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2564,7 +2564,7 @@
 [
 "syntax",
 25,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2592,7 +2592,7 @@
 [
 "syntax",
 53,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2665,7 +2665,7 @@
 [
 "syntax",
 18,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2695,7 +2695,7 @@
 [
 "syntax",
 40,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2710,7 +2710,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2755,7 +2755,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2785,7 +2785,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2813,7 +2813,7 @@
 [
 "syntax",
 5,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2843,7 +2843,7 @@
 [
 "syntax",
 26,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2858,7 +2858,7 @@
 [
 "syntax",
 6,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -2931,7 +2931,7 @@
 [
 "syntax",
 6,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3006,7 +3006,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3051,7 +3051,7 @@
 [
 "syntax",
 27,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3066,7 +3066,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3081,7 +3081,7 @@
 [
 "syntax",
 27,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3111,7 +3111,7 @@
 [
 "syntax",
 35,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3141,7 +3141,7 @@
 [
 "syntax",
 14,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3186,7 +3186,7 @@
 [
 "syntax",
 18,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3201,7 +3201,7 @@
 [
 "syntax",
 13,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3291,7 +3291,7 @@
 [
 "syntax",
 26,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3468,7 +3468,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3498,7 +3498,7 @@
 [
 "syntax",
 28,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3598,7 +3598,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3613,7 +3613,7 @@
 [
 "syntax",
 9,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -3643,7 +3643,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3701,7 +3701,7 @@
 [
 "syntax",
 29,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -3744,7 +3744,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3772,7 +3772,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3857,7 +3857,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3900,7 +3900,7 @@
 [
 "syntax",
 38,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -3985,7 +3985,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4026,7 +4026,7 @@
 [
 "syntax",
 26,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4084,7 +4084,7 @@
 [
 "syntax",
 3,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4168,7 +4168,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4241,7 +4241,7 @@
 [
 "syntax",
 31,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4271,7 +4271,7 @@
 [
 "syntax",
 9,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4371,7 +4371,7 @@
 [
 "syntax",
 5,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4401,7 +4401,7 @@
 [
 "syntax",
 40,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4416,7 +4416,7 @@
 [
 "syntax",
 22,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4487,7 +4487,7 @@
 [
 "syntax",
 5,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4515,7 +4515,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4560,7 +4560,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4590,7 +4590,7 @@
 [
 "syntax",
 33,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4661,7 +4661,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4719,7 +4719,7 @@
 [
 "syntax",
 36,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4820,7 +4820,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4835,7 +4835,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4895,7 +4895,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4910,7 +4910,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4955,7 +4955,7 @@
 [
 "syntax",
 28,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -4985,7 +4985,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5000,7 +5000,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5030,7 +5030,7 @@
 [
 "syntax",
 27,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -5060,7 +5060,7 @@
 [
 "syntax",
 14,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5105,7 +5105,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5165,7 +5165,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5210,7 +5210,7 @@
 [
 "syntax",
 3,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5225,7 +5225,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5358,7 +5358,7 @@
 [
 "syntax",
 13,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5373,7 +5373,7 @@
 [
 "syntax",
 10,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5458,7 +5458,7 @@
 [
 "syntax",
 18,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5503,7 +5503,7 @@
 [
 "syntax",
 5,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5605,7 +5605,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5650,7 +5650,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5735,7 +5735,7 @@
 [
 "syntax",
 19,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -5750,7 +5750,7 @@
 [
 "syntax",
 5,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5834,7 +5834,7 @@
 [
 "syntax",
 6,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5877,7 +5877,7 @@
 [
 "syntax",
 34,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5892,7 +5892,7 @@
 [
 "syntax",
 33,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5922,7 +5922,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -5965,7 +5965,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6008,7 +6008,7 @@
 [
 "syntax",
 21,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6053,7 +6053,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6083,7 +6083,7 @@
 [
 "syntax",
 23,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6142,7 +6142,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6187,7 +6187,7 @@
 [
 "syntax",
 14,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6217,7 +6217,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6394,7 +6394,7 @@
 [
 "syntax",
 10,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6539,7 +6539,7 @@
 [
 "syntax",
 3,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6597,7 +6597,7 @@
 [
 "syntax",
 13,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6642,7 +6642,7 @@
 [
 "syntax",
 19,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6685,7 +6685,7 @@
 [
 "syntax",
 30,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6700,7 +6700,7 @@
 [
 "syntax",
 36,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6743,7 +6743,7 @@
 [
 "syntax",
 25,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6818,7 +6818,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6848,7 +6848,7 @@
 [
 "syntax",
 15,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6863,7 +6863,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6981,7 +6981,7 @@
 [
 "syntax",
 11,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -6996,7 +6996,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7011,7 +7011,7 @@
 [
 "syntax",
 16,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7026,7 +7026,7 @@
 [
 "syntax",
 26,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7041,7 +7041,7 @@
 [
 "syntax",
 21,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7056,7 +7056,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7116,7 +7116,7 @@
 [
 "syntax",
 14,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7131,7 +7131,7 @@
 [
 "syntax",
 4,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7174,7 +7174,7 @@
 [
 "syntax",
 10,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7189,7 +7189,7 @@
 [
 "syntax",
 5,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7204,7 +7204,7 @@
 [
 "syntax",
 3,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7234,7 +7234,7 @@
 [
 "syntax",
 18,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7264,7 +7264,7 @@
 [
 "syntax",
 48,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7292,7 +7292,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7322,7 +7322,7 @@
 [
 "syntax",
 18,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7337,7 +7337,7 @@
 [
 "syntax",
 37,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7367,7 +7367,7 @@
 [
 "syntax",
 25,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7452,7 +7452,7 @@
 [
 "syntax",
 6,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7525,7 +7525,7 @@
 [
 "syntax",
 10,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7584,7 +7584,7 @@
 [
 "syntax",
 21,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7613,7 +7613,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7643,7 +7643,7 @@
 [
 "syntax",
 3,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -7701,7 +7701,7 @@
 [
 "syntax",
 7,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -8216,7 +8216,7 @@
 [
 "syntax",
 17,
-"an operator: = != < <= > >= contains in"
+"an operator: = != < <= > >= contains starts_with ends_with in"
 ]
 ],
 [
@@ -8301,7 +8301,7 @@
 [
 "syntax",
 41,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -8439,7 +8439,7 @@
 [
 "syntax",
 34,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -8606,7 +8606,7 @@
 [
 "syntax",
 75,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -8663,7 +8663,7 @@
 [
 "syntax",
 43,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -8717,7 +8717,7 @@
 [
 "syntax",
 22,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -8959,7 +8959,7 @@
 [
 "syntax",
 47,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -9632,7 +9632,7 @@
 [
 "syntax",
 57,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -9675,7 +9675,7 @@
 [
 "syntax",
 33,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -9781,7 +9781,7 @@
 [
 "syntax",
 93,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -12390,7 +12390,7 @@
 [
 "syntax",
 20,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -12459,7 +12459,7 @@
 [
 "syntax",
 29,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [
@@ -12776,7 +12776,7 @@
 [
 "syntax",
 42,
-"= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float"
+"= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float"
 ]
 ],
 [

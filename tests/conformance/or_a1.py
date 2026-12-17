@@ -25,7 +25,7 @@ VALUES = 1024
 
 EXPECTED = {
     1: "a column: a name, 'a quoted name' or #N",
-    2: "an operator: = != < <= > >= contains in",
+    2: "an operator: = != < <= > >= contains starts_with ends_with in",
     3: "a value",
     4: "and, or the end of the expression",
     7: "( after in",
@@ -33,7 +33,7 @@ EXPECTED = {
     9: "a closing quote",
     10: "a byte after the backslash",
     5: "an integer, because the column is :int",
-    6: "= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float",
+    6: "= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float",
     11: "fewer conditions or values: the ceiling is 64 conditions and 1024 values",
     12: "an integer that fits 64 bits, because the column is :int",
     13: "a decimal number: digits and at most one point, no exponent, no spaces, because the column is :dec",

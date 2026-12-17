@@ -234,7 +234,7 @@ class RefusalOracle(Base):
         for text, offset in (("n:int contains 5", 6), ("n:int not contains 5", 10), ("n:dec(2) not  contains 5", 14)):
             d = doc_of(self.tool("t.csv", "--where", text, "--select", "id"))
             self.assertEqual((d["error"]["rule"], d["error"]["detail"]["offset"]), ("where.syntax", offset), text)
-            self.assertEqual(d["error"]["detail"]["expected"], "= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float")
+            self.assertEqual(d["error"]["detail"]["expected"], "= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------

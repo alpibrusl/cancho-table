@@ -145,6 +145,11 @@ jobs:
           cancho build --std -o build/pqgroups tests/pqgroups.cho "$RUNNER_TEMP"/cancho-parquet/src/*.cho
           sh tests/parquet_join_index.sh build/table build/pqgroups "$RUNNER_TEMP/cancho-parquet/build/pq2csv"
 
+      # starts_with and ends_with (docs/filter.md, docs/query.md section 18): the rows each keeps are the rows awk's substr keeps, on csv and on Parquet.
+      - name: starts_with and ends_with keep the rows their text says
+        working-directory: table
+        run: sh tests/where_starts_ends.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq"
+
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs
         working-directory: table

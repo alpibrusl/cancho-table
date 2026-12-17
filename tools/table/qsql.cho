@@ -160,7 +160,7 @@ fn op_text(op: int) -> [] &static [byte] {
     return ">=";
 }
 
-// Condition `k` of `plan` (the plan of the text of `--where` alone), negated or not, in the dialect: `c = 'x'`, `c::int > 5`, `c contains 'x'`, `c in ('a', 'b')`, `c not in (...)`, `c not contains 'x'`.
+// Condition `k` of `plan` (the plan of the text of `--where` alone), negated or not, in the dialect: `c = 'x'`, `c::int > 5`, `c contains 'x'`, `c in ('a', 'b')`, `c not in (...)`, `c not contains 'x'`, `c like 'x%'` (starts_with) and `c like '%x'` (ends_with).
 fn put_cond[&h, &q](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, k: int, negated: bool) -> [heap] (buffer.Buffer, bool) {
     var b = o;
     let kind = query.cond_at(plan, k, 0);
@@ -169,6 +169,36 @@ fn put_cond[&h, &q](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, k: i
         return (b, false);
     }
     b = put_name(heap, b, plan, query.cond_at(plan, k, 3));
+    if kind == 1 && query.cond_at(plan, k, 2) != 0 {
+        // `starts_with` and `ends_with` are `like 'x%'` and `like '%x'`, which the dialect reads only when the value has no % or _ of its own
+        let lit = query.lit_bytes(plan, query.cond_at(plan, k, 4));
+        var j = 0;
+        while j < len(lit) {
+            if int_of(lit[j]) == '%' || int_of(lit[j]) == '_' {
+                return (b, false);
+            }
+            j = j + 1;
+        }
+        if negated {
+            b = buffer.append(heap, b, " not");
+        }
+        b = buffer.append(heap, b, " like '");
+        if query.cond_at(plan, k, 2) == 2 {
+            b = buffer.push(heap, b, byte_of('%'));
+        }
+        j = 0;
+        while j < len(lit) {
+            if int_of(lit[j]) == 39 {
+                b = buffer.push(heap, b, byte_of(39));
+            }
+            b = buffer.push(heap, b, lit[j]);
+            j = j + 1;
+        }
+        if query.cond_at(plan, k, 2) == 1 {
+            b = buffer.push(heap, b, byte_of('%'));
+        }
+        return (buffer.push(heap, b, byte_of(39)), true);
+    }
     if kind == 1 {
         if negated {
             b = buffer.append(heap, b, " not");

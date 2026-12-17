@@ -48,7 +48,7 @@ def leaf(rng, typed_ok=True):
         return "%s contains %s" % (col, rng.choice(["'x'", "'a'", "''"]))
     if r < 0.9 and not typed:
         return "%s not contains %s" % (col, rng.choice(["'x'", "'a'", "''"]))
-    return rng.choice(["%s like 'x%%'" % col, "%s not like '%%x%%'" % col, "%s is null" % col, "%s between 1 and 2" % col, "%s not between 1 and 2" % col, "%s = %s" % (col, rng.choice(COLUMNS)),
+    return rng.choice(["%s like 'x_'" % col, "%s not like '%%x%%'" % col, "%s is null" % col, "%s between 1 and 2" % col, "%s not between 1 and 2" % col, "%s = %s" % (col, rng.choice(COLUMNS)),
                        "%s not = 1" % col, "%s not" % col, "%s not 5" % col, "%s is not null" % col, "%s::int not contains 'x'" % col])
 
 
@@ -187,8 +187,8 @@ class Reference(Base):
         self.assertEqual(rule("(" * 7 + "not a = 'x'" + ")" * 7), "ok")                       # 7 groups and the parenthesis the translation writes for the not: 8
         self.assertEqual(rule("(" * 8 + "not a = 'x'" + ")" * 8), ("query.syntax", 8, "fewer nested parentheses: the ceiling is 8"))      # the parenthesis of the translation would be the 9th, and it is refused at the not
         # what stays out, each by name
-        self.assertEqual(rule("a like 'x%'"), ("query.unsupported", 2, "like"))
-        self.assertEqual(rule("a not like 'x%'"), ("query.unsupported", 6, "like"))
+        self.assertEqual(rule("a like 'x_'"), ("query.unsupported", 2, "like"))
+        self.assertEqual(rule("a not like 'x_'"), ("query.unsupported", 6, "like"))
         self.assertEqual(rule("a not ilike 'x'"), ("query.unsupported", 6, "like"))
         self.assertEqual(rule("a not between 1 and 2"), "ok")
         self.assertEqual(rule("a is null"), ("query.unsupported", 2, "is-null"))
@@ -210,7 +210,7 @@ class Reference(Base):
         want = doc_of(self.flags("--select", "id", "--where", "a not contains 'x'"))
         self.assertTrue(got.get("ok"), got)
         self.assertEqual(got["data"], want["data"])
-        d = doc_of(self.query("select id from 'q.csv' where a not like 'x%'"))
+        d = doc_of(self.query("select id from 'q.csv' where a not like 'x_'"))
         self.assertEqual(d["error"]["repair"]["kind"], "none")
 
     def test_the_boundaries_of_the_depth_are_the_references(self):

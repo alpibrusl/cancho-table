@@ -1,5 +1,5 @@
 #!/bin/sh
-# `between` and `like` in --query (docs/query.md section 17): each query answers what the flags it stands for answer, byte for byte, in csv and in json; and what is
+# `between` and `like` in --query (docs/query.md sections 17 and 18): each query answers what the flags it stands for answer, byte for byte, in csv and in json; and what is
 # still refused is refused where it stands.
 #
 #     sh tests/query_like_between.sh build/table
@@ -49,6 +49,8 @@ same "like '%text%' is contains" "select id, name from 'f.csv' where name like '
 same "not like '%text%' is not contains" "select id from 'f.csv' where name not like '%1%'" --select id --where "name not contains '1'"
 same "like with a quote" "select id from 'f.csv' where name like '%''s%'" --select id --where "name contains '''s'"
 same "like '' is the empty cell" "select id from 'f.csv' where name like ''" --select id --where "name = ''"
+same "like 'n1%' is starts_with (section 18)" "select id, name from 'f.csv' where name like 'n1%'" --select id,name --where "name starts_with n1"
+same "like '%off' is ends_with (section 18)" "select id, name from 'f.csv' where name like '%off'" --select id,name --where "name ends_with off"
 same "like '%%' is every cell" "select id from 'f.csv' where name like '%%'" --select id --where "name contains ''"
 same "like and between together" "select id from 'f.csv' where (name like '%3%' or city = 'c1') and qty::int between 1 and 3" --select id --where "(name contains '3' or city = 'c1') and (qty:int >= 1 and qty:int <= 3)"
 
@@ -60,8 +62,8 @@ refused() { # <what> <query> <rule> <detail text> [<offset>]
 at() { # <query> <word>: the byte offset of the last <word> in <query>
     printf '%s' "$1" | awk -v w="$2" '{ n = 0; s = $0; while ((i = index(s, w)) > 0) { n += i; s = substr(s, i + 1) } print n - 1 }'
 }
-refused "a prefix is not read" "select id from 'f.csv' where name like 'n1%'" query.unsupported '"feature":"like"'
-refused "a suffix is not read" "select id from 'f.csv' where name like '%off'" query.unsupported '"feature":"like"'
+refused "a prefix with a second % is not read" "select id from 'f.csv' where name like 'n1%%'" query.unsupported '"feature":"like"'
+refused "a suffix with a second % is not read" "select id from 'f.csv' where name like '%%off'" query.unsupported '"feature":"like"'
 refused "_ is not read" "select id from 'f.csv' where name like '%a_b%'" query.unsupported '"feature":"like"'
 refused "a literal percent sign is not read" "select id from 'f.csv' where name like '%50%off%'" query.unsupported '"feature":"like"'
 refused "ilike is not read" "select id from 'f.csv' where name ilike 'x'" query.unsupported '"feature":"like"'

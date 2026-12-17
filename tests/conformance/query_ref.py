@@ -45,18 +45,36 @@ WHAT_CEILING = "fewer conditions or values: the ceiling is 64 conditions and 102
 WHAT_DEPTH = "fewer nested parentheses: the ceiling is 8"
 MAX_DEPTH = 8
 LIKE_BETWEEN = True       # whether `like` and `between` are read (docs/query.md section 17); before_q17 reads as the grammar did before them, which the compat tests of the earlier slices use
+LIKE_AFFIX = True         # whether `like 'x%'` and `like '%x'` are read, as starts_with and ends_with (section 18); before_q18 reads as section 17 did
 
 
 class before_q17:
     """`with before_q17():` reads as the grammar did before docs/query.md section 17: `like` and `between` are refused as unsupported, with the hints they had."""
 
     def __enter__(self):
-        global LIKE_BETWEEN
-        self.was, LIKE_BETWEEN = LIKE_BETWEEN, False
+        global LIKE_BETWEEN, LIKE_AFFIX
+        self.was, LIKE_BETWEEN, LIKE_AFFIX = (LIKE_BETWEEN, LIKE_AFFIX), False, False
 
     def __exit__(self, *exc):
-        global LIKE_BETWEEN
-        LIKE_BETWEEN = self.was
+        global LIKE_BETWEEN, LIKE_AFFIX
+        LIKE_BETWEEN, LIKE_AFFIX = self.was
+
+
+def where_words():
+    """The words a column is quoted for in --where: the expression's own (section 18 added starts_with and ends_with)."""
+    return ("and", "in", "contains") + (("starts_with", "ends_with") if LIKE_AFFIX else ())
+
+
+class before_q18:
+    """`with before_q18():` reads as the grammar did after section 17 and before section 18: `like 'x%'` and `like '%x'` are refused, with the hint they had."""
+
+    def __enter__(self):
+        global LIKE_AFFIX
+        self.was, LIKE_AFFIX = LIKE_AFFIX, False
+
+    def __exit__(self, *exc):
+        global LIKE_AFFIX
+        LIKE_AFFIX = self.was
 MAX_PAIRS = 8
 
 # the join (docs/joins.md sections 2.3 and 20): what is expected, and the features the language leaves out
@@ -469,7 +487,9 @@ class P:
         if e[1] is not None:
             raise QueryError("syntax", word_at, expected="a typed column is compared with = != < <= > >= or in, not contains")
         t = self.peek()
-        hint = "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike"
+        hint = "like takes 'text' (the same as =), '%text%' (contains), 'text%' (starts_with) or '%text' (ends_with), with no other % and no _; there is no ilike"
+        if not LIKE_AFFIX:
+            hint = "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike"
         if t[0] != "STR":
             raise QueryError("unsupported", word_at, feature="like", hint=hint)
         p = t[1]
@@ -477,6 +497,10 @@ class P:
             op, v = ("!=" if negated else "="), p
         elif len(p) >= 2 and p[0] == "%" and p[-1] == "%" and "%" not in p[1:-1] and "_" not in p[1:-1]:
             op, v = ("not contains" if negated else "contains"), p[1:-1]
+        elif LIKE_AFFIX and p.endswith("%") and "%" not in p[:-1] and "_" not in p[:-1]:
+            op, v = ("not starts_with" if negated else "starts_with"), p[:-1]
+        elif LIKE_AFFIX and p.startswith("%") and "%" not in p[1:] and "_" not in p[1:]:
+            op, v = ("not ends_with" if negated else "ends_with"), p[1:]
         else:
             raise QueryError("unsupported", word_at, feature="like", hint=hint)
         self.k += 1
@@ -855,12 +879,12 @@ def where_word(c):
     """a column in --where: bare when it is a plain identifier that is not one of the grammar's three words, else 'quoted' (never a position or a keyword)."""
     if c[0] == "pos":
         return "#%s" % c[1]
-    if IDENT.fullmatch(c[1]) and c[1] not in ("and", "in", "contains"):
+    if IDENT.fullmatch(c[1]) and c[1] not in where_words():
         return c[1]
     if len(c) == 4 and c[3] == "b":
         # a column of the second table of a join, alias.name, is one word of the grammar when both halves are plain words
         alias = c[1][:len(c[1]) - len(c[2]) - 1]
-        if IDENT.fullmatch(alias) and IDENT.fullmatch(c[2]) and c[2] not in ("and", "in", "contains"):
+        if IDENT.fullmatch(alias) and IDENT.fullmatch(c[2]) and c[2] not in where_words():
             return c[1]
     return "'" + c[1].replace("'", "''") + "'"
 

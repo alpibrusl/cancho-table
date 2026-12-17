@@ -41,7 +41,7 @@ def leaf(rng):
         return "%s in (%s)" % (col, ", ".join(rng.choice(vals) for _ in range(rng.randint(1, 3))))
     if r < 0.9 and "::" not in col and "cast" not in col:
         return "%s contains %s" % (col, rng.choice(["'x'", "'a'", "''"]))
-    return rng.choice(["%s like 'x%%'" % col, "%s not in (1)" % col, "%s is null" % col, "%s between 1 and 2" % col, "%s = %s" % (col, rng.choice(COLUMNS)), "not %s = 1" % col])        # (the last two are answers since slice A2: the reference decides)
+    return rng.choice(["%s like 'x_'" % col, "%s not in (1)" % col, "%s is null" % col, "%s between 1 and 2" % col, "%s = %s" % (col, rng.choice(COLUMNS)), "not %s = 1" % col])        # (the last two are answers since slice A2: the reference decides)
 
 
 def clause(rng, depth=0):
@@ -247,7 +247,7 @@ class Same(Base):
         self.assertEqual([r[0] for r in a["data"]["rows"]], ["1", "2", "3"])
 
     def test_what_stays_unsupported(self):
-        for q, feature in (("a like 'x%'", "like"), ("a is null", "is-null"), ("a = null", "null"), ("a = b", "column-comparison")):
+        for q, feature in (("a like 'x_'", "like"), ("a is null", "is-null"), ("a = null", "null"), ("a = b", "column-comparison")):
             d = doc_of(self.query("select id from 'q.csv' where " + q))
             self.assertEqual((d["error"]["rule"], d["error"]["detail"]["feature"]), ("query.unsupported", feature), q)
         # slice A2: `not` is in the subset (test_not_a2_query.py holds the grammar); what A1 refused as the feature `not` and as a syntax error now answers

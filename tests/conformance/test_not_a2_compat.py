@@ -80,6 +80,9 @@ class Compat(unittest.TestCase):
             if kind not in ("csv", "jsonl", "query-csv") and not (r1 != r2 and r1[0] == r2[0] == "syntax" and "stderr" in kind):
                 self.assertEqual(r1, r2, "%s %r: the references say the grammars differ, and the tool answered the bytes of main" % (cid, expr))
             return None
+        if r1 == r2 and C1.text_q18(r2):
+            self.assertEqual(row[:2], old[:2], cid)       # the same reading, whose expected text docs/query.md section 18 rewrote (it names starts_with and ends_with): held by the Offsets tests
+            return None
         if r1 == r2:
             # the same reading, so the same refusal at the same place with the same words: only the repair may differ. It can: a repair is the corrected query or the two readings of a mix,
             # offered only if the rest of the expression is whole, and the rest may now hold a `not` (a `"x"` made a value in a query that also has `not b < 1`)

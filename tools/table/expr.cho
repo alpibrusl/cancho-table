@@ -5,9 +5,10 @@ module expr;
 // `--where`: conditions, and what each says of a row. This module reads a condition (`parse_cond`) and decides one against a cell (`holds`); `orparse` reads the whole expression,
 //
 //     EXPR  := ALL | ANY | UNIT          ALL := UNIT "and" UNIT { "and" UNIT }          ANY := UNIT "or" UNIT { "or" UNIT }          UNIT := COND | "(" EXPR ")" | "not" "(" EXPR ")"
-//     COND  := COLUMN OP VALUE | COLUMN OP "(" COLUMN ")" | COLUMN "contains" VALUE | COLUMN "not" "contains" VALUE
+//     COND  := COLUMN OP VALUE | COLUMN OP "(" COLUMN ")" | COLUMN TEXTOP VALUE | COLUMN "not" TEXTOP VALUE
 //            | COLUMN "in" "(" VALUE { "," VALUE } ")" | COLUMN "not" "in" "(" VALUE { "," VALUE } ")"
 //     OP    := "=" | "!=" | "<" | "<=" | ">" | ">="
+//     TEXTOP:= "contains" | "starts_with" | "ends_with"                          the cell has the value in it, at its start, at its end (docs/filter.md)
 //     COLUMN:= WORD [":int" | ":float" | ":dec(" N ")" | ":date" | ":timestamp" | ":datetime"]     a name, or #N the Nth column; N is a scale, 0 to 18
 //     VALUE := WORD
 //     WORD  := bare | 'quoted'
@@ -16,7 +17,7 @@ module expr;
 // the next byte part of it, whatever it is (`\#3` is the name "#3", not the
 // third column). A quoted word is between single quotes with '' for a quote;
 // a quoted word is always a name or a value, never a position, and never has
-// the keyword meaning of and, or, not, in or contains. `and`, `or`, `not`, `in` and `contains` are
+// the keyword meaning of and, or, not, in, contains, starts_with or ends_with. Those words are
 // lower case. Nothing else is in the language: no expressions, no functions.
 //
 // `COLUMN OP ( COLUMN )` compares two columns of the row (docs/column-comparison.md): a `(` where a value is expected was a refusal before, so no expression that was valid
@@ -108,7 +109,7 @@ pub fn expected(what: int) -> [] &static [byte] {
         return "a column: a name, 'a quoted name' or #N";
     }
     if what == 2 {
-        return "an operator: = != < <= > >= contains in";
+        return "an operator: = != < <= > >= contains starts_with ends_with in";
     }
     if what == 3 {
         return "a value";
@@ -120,7 +121,7 @@ pub fn expected(what: int) -> [] &static [byte] {
         return "an integer, because the column is :int";
     }
     if what == 6 {
-        return "= != < <= > >= or in: contains compares text, and this column is :int, :dec or :float";
+        return "= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :int, :dec or :float";
     }
     if what == 7 {
         return "( after in";
@@ -174,7 +175,7 @@ pub fn expected(what: int) -> [] &static [byte] {
         return "( after not";
     }
     if what == 24 {
-        return "in or contains after not";
+        return "in, contains, starts_with or ends_with after not";
     }
     if what == 25 {
         return "a date: YYYY-MM-DD";
@@ -186,7 +187,7 @@ pub fn expected(what: int) -> [] &static [byte] {
         return "a date and a time without an offset: 2026-01-02 12:00:00";
     }
     if what == 28 {
-        return "= != < <= > >= or in: contains compares text, and this column is :date, :timestamp or :datetime";
+        return "= != < <= > >= or in: contains, starts_with and ends_with compare text, and this column is :date, :timestamp or :datetime";
     }
     if what == 29 {
         return "the same type on both columns of a comparison, written alike: (name:int) against name:int";
@@ -315,8 +316,22 @@ fn parse_column[&h, &s](heap: &!h Heap, q: query.Query, src: &s [byte], from: in
     return (plan, next, index, typed, what, at);
 }
 
-// The operator at `from`: answers its kind (0 compare, 1 contains, 2 in), its code, where it ends, what / where on an error, and whether it was written `not in` or `not contains` (the
-// condition is then the `in` or the `contains`, and its caller swaps the two exits: docs/or-and-columns.md section 17).
+// The operator a word of text names: 0 `contains`, 1 `starts_with`, 2 `ends_with`, and -1 for any other word. It is the code of a condition of kind 1.
+pub fn text_op[&w](word: &w [byte]) -> [] int {
+    if bytes.equal(word, "contains") {
+        return 0;
+    }
+    if bytes.equal(word, "starts_with") {
+        return 1;
+    }
+    if bytes.equal(word, "ends_with") {
+        return 2;
+    }
+    return 0 - 1;
+}
+
+// The operator at `from`: answers its kind (0 compare, 1 a test of text, its code `text_op`'s, 2 in), its code, where it ends, what / where on an error, and whether it was written `not in` or
+// `not contains` (or `not starts_with`, `not ends_with`: the condition is then the `in` or the test, and its caller swaps the two exits: docs/or-and-columns.md section 17).
 fn parse_operator[&h, &s](heap: &!h Heap, src: &s [byte], from: int, typed: int) -> [heap] (int, int, int, int, int, bool) {
     if from >= len(src) {
         return (0, 0, from, 2, from, false);
@@ -343,10 +358,12 @@ fn parse_operator[&h, &s](heap: &!h Heap, src: &s [byte], from: int, typed: int)
     }
     let (word, after, quoted, status, e1, e2) = read_word(heap, buffer.empty(heap, 16), src, from);
     var is_contains = false;
+    var text_code = 0;
     var is_in = false;
     var is_not = false;
     borrow word as &wr in {
-        is_contains = status == 0 && quoted == 0 && bytes.equal(buffer.bytes(wr), "contains");
+        text_code = text_op(buffer.bytes(wr));
+        is_contains = status == 0 && quoted == 0 && text_code >= 0;
         is_in = status == 0 && quoted == 0 && bytes.equal(buffer.bytes(wr), "in");
         is_not = status == 0 && quoted == 0 && bytes.equal(buffer.bytes(wr), "not");
     }
@@ -356,9 +373,11 @@ fn parse_operator[&h, &s](heap: &!h Heap, src: &s [byte], from: int, typed: int)
         let at = skip_space(src, after);
         let (w2, after2, quoted2, status2, f1, f2) = read_word(heap, buffer.empty(heap, 16), src, at);
         var not_contains = false;
+        var not_code = 0;
         var not_in = false;
         borrow w2 as &wr in {
-            not_contains = status2 == 0 && quoted2 == 0 && bytes.equal(buffer.bytes(wr), "contains");
+            not_code = text_op(buffer.bytes(wr));
+            not_contains = status2 == 0 && quoted2 == 0 && not_code >= 0;
             not_in = status2 == 0 && quoted2 == 0 && bytes.equal(buffer.bytes(wr), "in");
         }
         buffer.drop(heap, w2);
@@ -366,7 +385,7 @@ fn parse_operator[&h, &s](heap: &!h Heap, src: &s [byte], from: int, typed: int)
             return (0, 0, at, 6, at, false);
         }
         if not_contains {
-            return (1, 0, after2, 0, 0, true);
+            return (1, not_code, after2, 0, 0, true);
         }
         if not_in {
             return (2, 0, after2, 0, 0, true);
@@ -377,7 +396,7 @@ fn parse_operator[&h, &s](heap: &!h Heap, src: &s [byte], from: int, typed: int)
         return (0, 0, from, 6, from, false);
     }
     if is_contains {
-        return (1, 0, after, 0, 0, false);
+        return (1, text_code, after, 0, 0, false);
     }
     if is_in {
         return (2, 0, after, 0, 0, false);
@@ -569,7 +588,7 @@ pub fn parse_cond[&h, &s](heap: &!h Heap, q: query.Query, src: &s [byte], from: 
 }
 
 // The exact complement of the condition at `from`, as text (docs/or-and-columns.md section 3.1, the repair of `not COND`): the same column and value, the operator that is true for the cells
-// the condition is false for: `=` and `!=`, `<` and `>=`, `>` and `<=`, `in` and `not in`, `contains` and `not contains`, and `not in` and `not contains` back to their plain spelling. The
+// the condition is false for: `=` and `!=`, `<` and `>=`, `>` and `<=`, `in` and `not in`, `contains` and `not contains` (and so `starts_with`, `ends_with`), and a `not` one back to its plain spelling. The
 // complement is exact for text (a total order, bytewise) and for the typed comparisons (the cell is read the same way whichever operator follows it, so a bad cell is refused in both).
 // Answers the text, where the condition ends, and whether `from` is a condition (a refusal of the condition itself is no complement).
 pub fn complement[&h, &s](heap: &!h Heap, src: &s [byte], from: int) -> [heap] (buffer.Buffer, int, bool) {
@@ -609,28 +628,39 @@ pub fn complement[&h, &s](heap: &!h Heap, src: &s [byte], from: int) -> [heap] (
     } else {
         let (word, after, quoted, status, e1, e2) = read_word(heap, buffer.empty(heap, 16), src, at);
         var first_in = false;
+        var code = 0;
         borrow word as &wr in {
             first_in = bytes.equal(buffer.bytes(wr), "in");
+            code = text_op(buffer.bytes(wr));
         }
         buffer.drop(heap, word);
         op_end = after;
         if negated {
-            // `not in` or `not contains`: the operator runs to the end of the word after `not`
+            // `not in` or `not contains` (`not starts_with`, `not ends_with`): the operator runs to the end of the word after `not`
             let at2 = skip_space(src, after);
             let (w2, after2, q2, s2, f1, f2) = read_word(heap, buffer.empty(heap, 16), src, at2);
             var second_in = false;
             borrow w2 as &wr in {
                 second_in = bytes.equal(buffer.bytes(wr), "in");
+                code = text_op(buffer.bytes(wr));
             }
             buffer.drop(heap, w2);
             op_end = after2;
             if second_in {
                 instead = "in";
+            } else if code == 1 {
+                instead = "starts_with";
+            } else if code == 2 {
+                instead = "ends_with";
             } else {
                 instead = "contains";
             }
         } else if first_in {
             instead = "not in";
+        } else if code == 1 {
+            instead = "not starts_with";
+        } else if code == 2 {
+            instead = "not ends_with";
         } else {
             instead = "not contains";
         }
@@ -952,8 +982,25 @@ pub fn holds[&q, &c](plan: &q query.Query, k: int, cell: &c [byte]) -> [] int {
         return 0;
     }
     if kind == 1 {
+        // a test of text (`text_op`): the value anywhere in the cell, at its start, or at its end; the empty value is in every cell
         let needle = query.lit_bytes(plan, first);
-        if len(needle) == 0 || bytes.find(cell, needle) >= 0 {
+        let n = len(needle);
+        if n == 0 {
+            return 1;
+        }
+        if op == 1 {
+            if n <= len(cell) && bytes.equal(cell[0..n], needle) {
+                return 1;
+            }
+            return 0;
+        }
+        if op == 2 {
+            if n <= len(cell) && bytes.equal(cell[len(cell) - n..len(cell)], needle) {
+                return 1;
+            }
+            return 0;
+        }
+        if bytes.find(cell, needle) >= 0 {
             return 1;
         }
         return 0;

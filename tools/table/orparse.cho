@@ -57,7 +57,7 @@ fn connective[&h, &s](heap: &!h Heap, src: &s [byte], at: int) -> [heap] (int, i
 }
 
 // What the unit at `at` begins with, as far as `not` goes: (0, _) a condition or a group, (1, p) `not (` with the parenthesis at `p`, (2, p) `not` followed by a word that is not an operator, refused
-// where that word is. `not` is a keyword here only in those two cases: before `=`, `!`, `<`, `>`, `in`, `contains` and `not` (or nothing a word can be) it is the column of that name.
+// where that word is. `not` is a keyword here only in those two cases: before `=`, `!`, `<`, `>`, `in`, `contains`, `starts_with`, `ends_with` and `not` (or nothing a word can be) it is the column of that name.
 fn not_unit[&h, &s](heap: &!h Heap, src: &s [byte], at: int) -> [heap] (int, int) {
     let (word, after, quoted, status, e1, e2) = expr.read_word(heap, buffer.empty(heap, 4), src, at);
     var is_not = false;
@@ -83,7 +83,7 @@ fn not_unit[&h, &s](heap: &!h Heap, src: &s [byte], at: int) -> [heap] (int, int
     var refuse = false;
     borrow w2 as &wr in {
         if status2 == 0 {
-            refuse = quoted2 == 1 || !(bytes.equal(buffer.bytes(wr), "in") || bytes.equal(buffer.bytes(wr), "contains") || bytes.equal(buffer.bytes(wr), "not"));
+            refuse = quoted2 == 1 || !(bytes.equal(buffer.bytes(wr), "in") || expr.text_op(buffer.bytes(wr)) >= 0 || bytes.equal(buffer.bytes(wr), "not"));
         }
     }
     buffer.drop(heap, w2);

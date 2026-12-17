@@ -638,7 +638,11 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
         o = buffer.append(heap, o, ",\"type\":");
         o = put_type(heap, o, query.cond_at(tree, k, 1));
         o = buffer.append(heap, o, ",\"op\":\"");
-        if kind == 1 {
+        if kind == 1 && query.cond_at(tree, k, 2) == 1 {
+            o = buffer.append(heap, o, "starts_with");
+        } else if kind == 1 && query.cond_at(tree, k, 2) == 2 {
+            o = buffer.append(heap, o, "ends_with");
+        } else if kind == 1 {
             o = buffer.append(heap, o, "contains");
         } else if kind == 2 {
             o = buffer.append(heap, o, "in");

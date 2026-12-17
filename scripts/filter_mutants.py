@@ -42,7 +42,7 @@ MUTANTS = [
     ("64 conditions is not the ceiling", "expr.cho", "        if many >= 64 {", "        if many >= 65 {"),
     ("1024 values is not the ceiling", "expr.cho", "if values > 1024 {", "if values > 2000 {"),
     ("in () with a missing paren is accepted", "expr.cho", "            } else {\n                what = 7;", "            } else if false {\n                what = 7;"),
-    ("contains is case-insensitive for the keyword", "expr.cho", 'is_contains = status == 0 && quoted == 0 && bytes.equal(buffer.bytes(wr), "contains");', 'is_contains = status == 0 && bytes.equal(buffer.bytes(wr), "contains");'),
+    ("contains is case-insensitive for the keyword", "expr.cho", 'is_contains = status == 0 && quoted == 0 && text_code >= 0;', 'is_contains = status == 0 && text_code >= 0;'),
     # groups
     ("min is max", "agg.cho", "                    } else if function == 2 && v < now {\n                        a = set_at", "                    } else if function == 2 && v > now {\n                        a = set_at"),
     ("min is max, in place", "agg.cho", "            } else if function == 2 && v < now {\n                vec.set", "            } else if function == 2 && v > now {\n                vec.set"),

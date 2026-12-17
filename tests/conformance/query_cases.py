@@ -245,7 +245,16 @@ LB_PINNED = [
     ("select a from 'f' where b between and 2", 'syntax', 34, "a value: a number or a 'quoted string'"),
     ("select a from 'f' where " + "(" * 8 + "b between 1 and 2" + ")" * 8, 'syntax', 34, 'fewer nested parentheses: the ceiling is 8'),
 ]
-ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN] + B_PINNED + LB_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
+# docs/query.md section 18 turned `like 'x%'` and `like '%x'` (and `'%'`) into answers: their rows of LB_PINNED stay where they are, are left out of what is pinned, and are under ACCEPTED.
+AFFIX = ("select a from 'f' where b like 'x%'", "select a from 'f' where b like '%'", "select a from 'f' where b not like '%x'")
+# The patterns section 18 still refuses, at the `like`.
+AF_PINNED = [
+    ("select a from 'f' where b like 'x%%'", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b like '%%x'", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b like 'x%y'", 'unsupported', 26, 'like'),
+    ("select a from 'f' where b not like '_x%'", 'unsupported', 30, 'like'),
+]
+ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
 
 # (query, the flags it translates to, the source)
 ACCEPTED = [
@@ -275,6 +284,11 @@ ACCEPTED = [
     ("select a from 'f' where b between 1 and 2", ['--select', 'a', '--where', '(b >= 1 and b <= 2)'], ('file', 'f')),
     ("select a from 'f' where b not between 1 and 2", ['--select', 'a', '--where', 'not (b >= 1 and b <= 2)'], ('file', 'f')),
     ("select a from 'f' where c = 1 or b::dec(2) between 1.5 and 2.25 or b like 'y'", ['--select', 'a', '--where', "c = 1 or (b:dec(2) >= 1.5 and b:dec(2) <= 2.25) or b = 'y'"], ('file', 'f')),
+    # docs/query.md section 18
+    ("select a from 'f' where b like 'x%'", ['--select', 'a', '--where', "b starts_with 'x'"], ('file', 'f')),
+    ("select a from 'f' where b like '%'", ['--select', 'a', '--where', "b starts_with ''"], ('file', 'f')),
+    ("select a from 'f' where b not like '%x'", ['--select', 'a', '--where', "b not ends_with 'x'"], ('file', 'f')),
+    ("select a from 'f' where b like 'it''%' or b not like 'x%'", ['--select', 'a', '--where', "b starts_with 'it''' or b not starts_with 'x'"], ('file', 'f')),
 ]
 
 # The worked examples of docs/query.md section 4: the fixtures they run on, and for each (query, the flags as a shell would write them, the file operand or None,
