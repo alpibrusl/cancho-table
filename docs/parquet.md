@@ -68,8 +68,8 @@ JSON-lines operand is the one file it names, `*` and all.
 
 `detail.reason` says which, and `detail.column` where. Pages are read as they are needed, so with `--format csv` rows can have been written before a damaged page is met: the exit status says that they are not all.
 
-`args.conflict`: standard input (the footer is at the end of the file), `--join`, `--compute`, `--fields`, `--discover`, `--max-json-nodes`, `--skip-lines`, `--skip-prefix`, `--na`, `--decimal` and `--thousands`. For a
-join or a computed column, write the columns it needs with `--format csv --out FILE` and ask that.
+`args.conflict`: standard input (the footer is at the end of the file), `--compute`, `--fields`, `--discover`, `--max-json-nodes`, `--skip-lines`, `--skip-prefix`, `--na`, `--decimal` and `--thousands`. For a
+computed column, write the columns it needs with `--format csv --out FILE` and ask that. A join reads a Parquet file otherwise, as the csv text of its rows: `docs/joins.md` section 25.
 
 ## 3. How it is built
 
@@ -143,5 +143,6 @@ among its plans; the plans of groups with a `--where` of `and` alone, `!=` on a 
 the CSV in the same way. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
 empty file whose text is a column of nulls, a sort that reads one column of many (a trap before 2026-12-15), a name the header has twice, nulls, columns and files that are not read, damaged files (never a trap), and the flags it does
 not go with. `tests/parquet_files.sh` holds a pattern of files written by cancho-parquet's `csv2pq` to the one file of their rows: every plan in three shapes on one core and on threads,
-files of more than one row group, and each refusal only a pattern can meet. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
+files of more than one row group, and each refusal only a pattern can meet. `tests/parquet_join.sh` holds a join with a Parquet file on either side or both to the same join over the
+files' `pq2csv` text, in three output shapes, and each refusal a Parquet file of a join can meet. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
 cancho-parquet.

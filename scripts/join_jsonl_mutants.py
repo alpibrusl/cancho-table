@@ -31,10 +31,10 @@ MUTANTS = [
     ("the build has no declaration of the probe's to inherit", "jnfmt.cho", "    var b_fields = p_fields;", "    var b_fields = \"\";"),
     ("ndjson is not a spelling of jsonl", "jnfmt.cho", "    return bytes.equal(form, \"jsonl\") || bytes.equal(form, \"ndjson\");", "    return bytes.equal(form, \"jsonl\");"),
     ("a --join-delimiter that names no delimiter is accepted", "jnfmt.cho", "        } else if f.b_delim < 0 {", "        } else if f.b_delim < 0 - 5 {"),
-    ("a --join-delimiter beside a jsonl build is accepted", "jnfmt.cho", "    if f.b_delim_given {\n        if f.b_jsonl {", "    if f.b_delim_given {\n        if false {"),
+    ("a --join-delimiter beside a jsonl build is accepted", "jnfmt.cho", "    if f.b_delim_given {\n        if f.b_jsonl || f.b_parquet {", "    if f.b_delim_given {\n        if false {"),
     ("--join-fields beside a csv build is accepted", "jnfmt.cho", "    if f.b_fields_given && !f.b_jsonl {", "    if false {"),
     ("--fields beside a csv probe is accepted", "jnfmt.cho", "    if f.p_fields_given && !f.p_jsonl {", "    if false {"),
-    ("--absent and --max-json-nodes beside two csv files are accepted", "jnfmt.cho", "    if (has_absent || has_nodes) && !f.p_jsonl && !f.b_jsonl {", "    if false {"),
+    ("--absent and --max-json-nodes beside two csv files are accepted", "jnfmt.cho", "    if (has_absent && !f.p_parquet && !f.b_parquet || has_nodes) && !f.p_jsonl && !f.b_jsonl {", "    if false {"),
     ("--max-json-nodes of any size is accepted", "jnfmt.cho", "        if n < 1 || n > 1048576 {", "        if n < 0 {"),
     ("--discover goes with a join", "jnfmt.cho", "    if has_discover {", "    if false {"),
     ("a jsonl build with no declaration is accepted", "jnfmt.cho", "        } else if !f.p_jsonl {", "        } else if false {"),
@@ -76,7 +76,7 @@ MUTANTS = [
     ("the sorted rows of a jsonl probe count no bytes", "jnjson.cho", "                a[engine.k_err_digits()] = jn3pass.sorted_held(gr);", "                a[engine.k_err_digits()] = 0;"),
     ("the groups of a jsonl probe count no bytes", "jnjson.cho", "                a[engine.k_err_digits()] = gr.held;", "                a[engine.k_err_digits()] = 0;"),
     # the run: which loop reads which file, and how a refusal names it (jnrun.cho, finish.cho)
-    ("the header of a jsonl build is read as csv", "jnrun.cho", "    if fmt.b_jsonl {\n        // JSON lines have no header", "    if false {\n        // JSON lines have no header"),
+    ("the header of a jsonl build is read as csv", "jnrun.cho", "    } else if fmt.b_jsonl {\n        // JSON lines have no header", "    } else if false {\n        // JSON lines have no header"),
     ("the header of a jsonl probe is read as csv", "jnrun.cho", "        if fmt.p_jsonl {\n            let (d2, h2)", "        if false {\n            let (d2, h2)"),
     ("a foreign build is read by the loop of csv", "jnrun.cho", "            } else if foreign {\n                // a JSON-lines build", "            } else if false {\n                // a JSON-lines build"),
     ("a jsonl probe is read by the loop of csv", "jnrun.cho", "                                    if push_p || row_grouping || fmt.p_jsonl {", "                                    if push_p || row_grouping {"),
@@ -93,12 +93,12 @@ MUTANTS = [
     ("a jsonl build has one record in four bytes", "jnexplain.cho", "    let rows = size / 3 + 1;", "    let rows = size / 4 + 1;"),
     ("a jsonl record is its line and no more", "jnexplain.cho", "    let body = size + columns * rows;", "    let body = size;"),
     ("the explain says nothing of the reader of a jsonl probe", "jnexplain.cho", "    if fmt.p_jsonl {\n        borrow hp as &hpr in {", "    if false {\n        borrow hp as &hpr in {"),
-    ("the explain says nothing of the delimiter of a build", "jnexplain.cho", "    } else if jnfmt.foreign(fmt, delim) {", "    } else if false {"),
+    ("the explain says nothing of the delimiter of a build", "jnexplain.cho", "    } else if jnfmt.foreign(fmt, delim) || fmt.p_parquet && !fmt.b_parquet && !fmt.b_jsonl {", "    } else if false {"),
     ("the explain says a tab is a comma", "jnexplain.cho", "        if bdelim == 9 {", "        if bdelim == 8 {"),
     ("the explain says --absent empty is refuse", "jnexplain.cho", "    if absent == 1 {\n        out = buffer.append(heap, out, \"empty\");", "    if absent == 2 {\n        out = buffer.append(heap, out, \"empty\");"),
     ("the explain reads the header of a jsonl build as csv", "jnexplain.cho", "                        if fmt.b_jsonl {\n                            let (bd, bh0)", "                        if false {\n                            let (bd, bh0)"),
     ("the explain reads the header of a jsonl probe as csv", "jnexplain.cho", "    if fmt.p_jsonl {\n        let (pd, ph0)", "    if false {\n        let (pd, ph0)"),
-    ("the explain names no format for the probe", "jnexplain.cho", "stdin, fmt.p_jsonl, shown, delim", "stdin, false, shown, delim"),
+    ("the explain names no format for the probe", "jnexplain.cho", "stdin, fmt.p_jsonl || fmt.p_parquet, shown, delim", "stdin, false, shown, delim"),
 ]
 
 if __name__ == "__main__":

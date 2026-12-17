@@ -126,6 +126,12 @@ jobs:
           (cd "$RUNNER_TEMP/cancho-parquet" && cancho build --ignore-compiler-rev)
           sh tests/parquet_files.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq"
 
+      # A join with a Parquet file on either side against the same join over the files' pq2csv text (docs/joins.md section 25), with the
+      # cancho-parquet the step above built.
+      - name: A join over Parquet files answers as the join over their text
+        working-directory: table
+        run: sh tests/parquet_join.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq" "$RUNNER_TEMP/cancho-parquet/build/pq2csv"
+
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs
         working-directory: table

@@ -2,10 +2,10 @@ edition 5;
 
 module jnfmt;
 
-// The formats of the two files of a join (docs/joins.md sections 3.2 and 21): the probe (FILE or standard input) and the build (the `--join` file) are each csv or JSON lines, and a csv build may have a
-// delimiter of its own.
+// The formats of the two files of a join (docs/joins.md sections 3.2 and 21): the probe (FILE or standard input) and the build (the `--join` file) are each csv, JSON lines or Parquet, and a csv build may
+// have a delimiter of its own. A Parquet file is read as the csv lines of its rows (pqlines.cho), in the delimiter of the answer.
 //
-//     probe   --input-format csv|jsonl|ndjson, --fields, --delimiter           (as for any one file)
+//     probe   --input-format csv|jsonl|ndjson|parquet, --fields, --delimiter   (as for any one file)
 //     build   --join-input-format, --join-fields, --join-delimiter              each defaults to the probe's: the format of the probe, its --fields when the build is jsonl too, its --delimiter
 //
 // `--absent` and `--max-json-nodes` are one flag for both files. Every lookup of a flag reads the flag table up to the flag, and these are its last, so a run looks up none of them unless an argument could be one
@@ -34,6 +34,9 @@ pub struct Fmt {
     // `--join-delimiter` was given, and its delimiter byte (-1 when it names none)
     b_delim_given: bool,
     b_delim: int,
+    // the probe is Parquet; the build is (`--join-input-format parquet`, or FILE's format when that was not given)
+    p_parquet: bool,
+    b_parquet: bool,
 }
 
 // The delimiter byte a `--delimiter` or `--join-delimiter` value names, or -1.
@@ -75,8 +78,10 @@ pub fn of[&g, &p](args: &g Args, parsed: &p cli.Parsed) -> [args] Fmt {
         k = k + 1;
     }
     var p_jsonl = false;
+    var p_parquet = false;
     if m_in {
         p_jsonl = jsonl_word(cli.text(args, parsed, table, "input-format"));
+        p_parquet = bytes.equal(cli.text(args, parsed, table, "input-format"), "parquet");
     }
     var p_fields = "";
     var p_fields_given = false;
@@ -85,10 +90,12 @@ pub fn of[&g, &p](args: &g Args, parsed: &p cli.Parsed) -> [args] Fmt {
         p_fields = cli.text(args, parsed, table, "fields");
     }
     var b_jsonl = p_jsonl;
+    var b_parquet = p_parquet;
     var b_format_given = false;
     if m_bin && cli.has(parsed, table, "join-input-format") {
         b_format_given = true;
         b_jsonl = jsonl_word(cli.text(args, parsed, table, "join-input-format"));
+        b_parquet = bytes.equal(cli.text(args, parsed, table, "join-input-format"), "parquet");
     }
     var b_fields = p_fields;
     var b_fields_given = false;
@@ -104,7 +111,7 @@ pub fn of[&g, &p](args: &g Args, parsed: &p cli.Parsed) -> [args] Fmt {
         b_delim_given = true;
         b_delim = delimiter_of(cli.text(args, parsed, table, "join-delimiter"));
     }
-    return Fmt { p_jsonl: p_jsonl, p_fields: p_fields, p_fields_given: p_fields_given, b_jsonl: b_jsonl, b_fields: b_fields, b_fields_given: b_fields_given, b_format_given: b_format_given, b_delim_given: b_delim_given, b_delim: b_delim };
+    return Fmt { p_jsonl: p_jsonl, p_fields: p_fields, p_fields_given: p_fields_given, b_jsonl: b_jsonl, b_fields: b_fields, b_fields_given: b_fields_given, b_format_given: b_format_given, b_delim_given: b_delim_given, b_delim: b_delim, p_parquet: p_parquet, b_parquet: b_parquet };
 }
 
 // The delimiter the build file is read with, given the probe's: `--join-delimiter` or the probe's.
@@ -174,17 +181,26 @@ pub fn check[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, j
         e = flags.problem(heap, e, "args.conflict", "--join-fields declares the columns of a JSON-lines --join file, and this one is csv", "add --join-input-format jsonl, or drop --join-fields", "--join-fields --join-input-format");
     }
     if f.b_delim_given {
-        if f.b_jsonl {
-            e = flags.problem(heap, e, "args.conflict", "--join-delimiter is the separator of a csv --join file, and a JSON-lines file has none", "drop --join-delimiter, or read the --join file as csv with --join-input-format csv", "--join-delimiter --join-input-format");
+        if f.b_jsonl || f.b_parquet {
+            e = flags.problem(heap, e, "args.conflict", "--join-delimiter is the separator of a csv --join file, and a JSON-lines or Parquet file has none", "drop --join-delimiter, or read the --join file as csv with --join-input-format csv", "--join-delimiter --join-input-format");
         } else if f.b_delim < 0 {
             e = flags.problem(heap, e, "args.bad-value", "--join-delimiter is a comma, tab or a semicolon", "--join-delimiter tab", "--join-delimiter");
+        }
+    }
+    if f.p_parquet || f.b_parquet {
+        // a Parquet side is read once, from its start (docs/joins.md, "A Parquet file of a join"): not in step with the other file, and with no lines above a header to drop
+        if cli.has(parsed, table, "join-sorted") {
+            e = flags.problem(heap, e, "args.conflict", "--join-sorted does not read a Parquet file", "drop --join-sorted: the --join file is then held in memory, within --max-state-bytes", "--join-sorted --input-format --join-input-format");
+        }
+        if cli.has(parsed, table, "skip-lines") || cli.has(parsed, table, "skip-prefix") {
+            e = flags.problem(heap, e, "args.conflict", "--skip-lines and --skip-prefix drop lines above a csv header, and a Parquet file has none", "drop them, or write the csv file's rows to a Parquet file without the lines above its header", "--skip-lines --skip-prefix --input-format --join-input-format");
         }
     }
     if f.p_fields_given && !f.p_jsonl {
         e = flags.problem(heap, e, "args.conflict", "--fields declares the columns of a JSON-lines FILE, and this one is csv (the --join file's are declared with --join-fields)", "add --input-format jsonl, or use --join-fields for the --join file", "--fields --input-format --join-fields");
     }
-    if (has_absent || has_nodes) && !f.p_jsonl && !f.b_jsonl {
-        e = flags.problem(heap, e, "args.conflict", "--absent and --max-json-nodes are for JSON lines, and neither file of this join is", "add --input-format jsonl or --join-input-format jsonl, or drop them", "--absent --max-json-nodes --input-format --join-input-format");
+    if (has_absent && !f.p_parquet && !f.b_parquet || has_nodes) && !f.p_jsonl && !f.b_jsonl {
+        e = flags.problem(heap, e, "args.conflict", "--absent is for JSON lines and Parquet, and --max-json-nodes for JSON lines, and neither file of this join is one", "add --input-format jsonl or --join-input-format jsonl, or drop them", "--absent --max-json-nodes --input-format --join-input-format");
     }
     if has_nodes && (f.p_jsonl || f.b_jsonl) {
         let n = cli.nat(args, parsed, table, "max-json-nodes");

@@ -46,13 +46,18 @@ pub struct Facts {
     paged: bool,
     dup: bool,
     dchange: bool,
+    parquet: bool,
 }
 
 // 0 when the exchange gives the same rows, else the reason: 1 not an inner join, 2 standard input (or an operand that starts with a dash), 3 a `--query`, 4 the probe is not smaller (or a size is unknown),
-// 5 `--join-prefix`, 6 `--join-where`, 7 a position, 8 a typed shared-name key, 9 a page, 10 a name twice or none, 11 the delimiter of a csv answer would change.
+// 5 `--join-prefix`, 6 `--join-where`, 7 a position, 8 a typed shared-name key, 9 a page, 10 a name twice or none, 11 the delimiter of a csv answer would change,
+// 12 a file is Parquet.
 pub fn code_of(f: Facts) -> [] int {
     if f.jtype != 0 {
         return 1;
+    }
+    if f.parquet {
+        return 12;
     }
     if f.stdin {
         return 2;
@@ -127,6 +132,9 @@ pub fn reason_of(code: int, jtype: int) -> [] &static [byte] {
     }
     if code == 10 {
         return "a column name is twice in the joined header, or is empty, so the columns cannot be kept in order by name";
+    }
+    if code == 12 {
+        return "a file of the join is Parquet, and the exchange is not offered for one";
     }
     return "the answer is written with the delimiter of FILE, and the exchange would give it the --join file's";
 }

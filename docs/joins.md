@@ -27,6 +27,8 @@
 > **Update 2026-10-22 (the pull request that adds section 24): slice J8 is built** (the partitioned build: with `--threads` 2 or more a csv `--join` file of at least `--parallel-min-bytes` of data is read in ranges by threads, cut by the hash of the key into partitions, built by threads and put together into the one table the probe looks up in; the same bytes and the same refusals as one thread, and **no speed is claimed**), and section 24 says what it is, where it differs from this document (every narrow reading, numbered), its gates and what they judged, its mutants, what it holds in memory, its instruction budget, and what was not measured or did not run. Where it corrects this document the sentence says "Corrected by section 24" in place.
 >
 > **Update 2026-10-19 (the pull request that adds section 22): slice J7 is built** (the swap repair of `limit.state-too-large`, and the build that keeps only the columns the plan names), and section 22 says what it is, where it differs from this document (every narrow reading, numbered), its gates and its numbers. Where it corrects an earlier sentence the sentence says "Corrected by section 22" in place.
+
+> **Update 2026-12-17 (the pull request that adds section 25): a Parquet file can be either file of a join** (`--input-format parquet` for FILE, `--join-input-format parquet` for the `--join` file), read as the csv text of its rows; section 25 says what it is, where it differs from this document, its gates and its numbers.
 >
 > References to code are to `origin/main` at `072ce15` (`file:line`). The branch that adds columns renaming
 > (`docs/or-and-columns.md` in the request) **does not exist**: there is no such file and `gh pr list` shows no open pull
@@ -1382,3 +1384,50 @@ Machine `Linux-6.18.44-fc-v140-x86_64-with-glibc2.39`, 4 cores, load average 1.4
 * **Skew**: a build whose keys are all equal is built by one partition's thread while the others are idle; the cost was not measured. A file with many quoted line breaks, which declines every time, and what the failed attempt costs in a file of a gigabyte, were not measured.
 * The routed probe and the threaded probe (J6); the request to cancho of 15.3 is still not filed.
 * **NOT RUN:** the full `unittest discover` of CI is run by CI, not here, except as stated; the Mac gate (`scripts/gate_regress.py` with its counters); the GPU and any model (nothing in this slice uses either); `scripts/bench_named_join.py` and the benchmark pages (no timing is taken).
+
+## 25. A Parquet file of a join (2026-12-17)
+
+> Everything below is **measured** unless it says *computed* or a **choice**. Conditions: one Mac (Apple silicon, 16 cores, load not recorded), compiler `cancho` 0.1.4, cancho-parquet at `75e5050`.
+
+### 25.1 What was built
+
+* **The rule (a choice).** A Parquet file of a join is read as the text `pq2csv` (cancho-parquet) writes of it: its header, then each row as a csv line, in the answer's delimiter. An empty string is `""`, a cell that holds the delimiter, a quote, a CR or an LF is quoted, and a null is `parse.parquet-null`, or with `--absent empty` the empty cell. Every column of the file is read: the joined row has them all. So a join over Parquet files answers what the same join over their `pq2csv` text answers, byte for byte, and every other rule of a join (the keys, `--join-where`, the bounds, the refusals of a row) is the csv one.
+* **Text, not types (a choice).** A column of a Parquet FILE outside a join takes the file's type when the plan gives it none (`docs/parquet.md` section 1). In a join it does not, on either side: it is text unless the plan types it, as a csv file's column is. Typing one side alone would make `--where 'qty >= 5'` compare numbers on one file and bytes on the other.
+* **The flow.** `pqlines.cho` decodes one batch of rows at a time (`parquet.reader`, at most `reader.most()` rows) into csv text and hands it to the line reader the csv sides use (`toolbox.lines`, through a copy of its refill, as `bulk.cho` and `scan.cho` keep theirs). The decoder goes along with the reader by value, so the header read (`jnhead.head_of`) and the hash passes (`jnread.build_pass`, `jnread.probe_pass`, `jn3pass.build_pass3`, `jn3pass.probe_pass3`) take it and give it back. A side that is not Parquet has a decoder that is off, and its refill is `lines.fill_file` as before.
+* **Refusals.** The footer is read before the header: a file that is not Parquet, or a column that cannot be read, is refused by the rule the reader of one Parquet file gives (`finish.parquet_refusal`: `parse.parquet-damaged`, `parse.parquet-unsupported`, `limit.parquet-too-large`). A fault in a page, or a null, ends the side's text, so each pass ends there; the run then names the Parquet rule with the file, the row (1-based, of the data) and the column, ahead of the join's own refusals. Rows already joined are in the answer of the refusal, as for a ragged csv row (with `--format csv` they were written).
+* **`--explain`.** A Parquet side's header is its footer's names, and no row is read. `source.format` is `parquet` for a Parquet FILE; a Parquet `--join` file of another FILE is `join.build_reader {"format":"parquet"}`, and a csv one of a Parquet FILE is `{"format":"csv"}`. The Parquet rules are in `refusals.possible`.
+* **Code.** New: `pqlines.cho`. Changed: `jnfmt.cho` (`p_parquet`, `b_parquet`, the conflicts), `jnhead.cho` (`side_src`, `pq_refusal`, `pq_head`), `jnrun.cho`, `jnread.cho`, `jn3pass.cho`, `jnexplain.cho`, `jnswap.cho` (reason 12), `explain.cho`, `jflags.cho` (the refusal of `--join` with Parquet is gone), `table.cho`, `spec.cho`.
+
+### 25.2 Where it differs from sections 1 to 24 (every narrow reading)
+
+1. **One core.** A Parquet `--join` file is not built by threads (section 24): its ranges are of csv bytes, which a Parquet file does not have.
+2. **Not with `--join-sorted`** (section 23), **`--skip-lines`, `--skip-prefix`, or `--join-delimiter`**: `args.conflict`. The merge reads both files in step through `jnmerge`, which the decoder does not reach.
+3. **No exchange** (section 22): `limit.state-too-large` offers none when a file is Parquet (reason 12, `"a file of the join is Parquet, and the exchange is not offered for one"`).
+4. **One file a side.** A pattern (`docs/parquet.md` section 1) is `args.conflict` in a join, where outside one it reads all its files.
+5. **A JSON-lines file and a Parquet file** can be the two sides, either way round: `jnjson` reads the JSON-lines side and the csv passes read the Parquet side.
+
+### 25.3 The gates
+
+`tests/parquet_join.sh` (shell, run by CI after the pattern test): 12,000 orders and 650 customers written by `csv2pq`, a null in every 17th order's note, keys of 23rd orders that are not in the customer file, a customer cell that holds a comma, a quote and a line break, and one that holds a comma alone. Nine plans (inner, left, semi and anti joins, groups, `--join-where`, `--join-prefix`, a typed `--where` and an untyped one on a numeric column) in three formats (json, csv, jsonl) and three arrangements of sides (Parquet and Parquet, Parquet FILE and csv `--join` file, csv FILE and Parquet `--join` file) answer what they answer over the `pq2csv` text; so do a `--delimiter ;` join, standard input joined with a Parquet `--join` file, a JSON-lines file joined with a Parquet file either way round, and a one-column Parquet file whose cell is an empty string (its line is `""`, a row, where an unquoted one would be a blank line). Then the refusals: a null of either side (its row and column, and the `--absent empty` repair), a file cut short, a damaged page, a pattern, `--join-sorted`, `--skip-lines`, `--join-delimiter` and standard input as a Parquet FILE; and four members of `--explain`. **94 checks.**
+
+Each of 13 planted bugs was caught by at least one check: a delimiter in a cell not quoted, an empty string not quoted, the header not given, nulls never refused, the row of a null off by one, the fault of either side not named, a probe pass or a filtered build that reads the raw file, the exchange offered, the file's types taken in a join, a pattern joined as its first file, and `--explain` without the build's reader.
+
+### 25.4 What it costs
+
+The 1,000,000 rows of one part of the 20,000,000-row benchmark file (17.2 MB, 7 columns) joined with 1,000 customers and grouped into 7 groups (`count`, `sum:bytes:int`), one run each:
+
+| | time | resident |
+|---|---:|---:|
+| Parquet FILE and Parquet `--join` file | 0.30 s | 17.5 MB |
+| the same rows as csv (`pq2csv`), csv and csv | 0.14 s | 2.8 MB |
+| DuckDB 1.x, the Parquet files, in Python, threads its own | 0.018 s | not measured |
+
+The answers are the same. *Reading:* the Parquet side costs its decoding into text and then the csv reading of that text: about twice the csv join, and the resident set holds one batch's text. It is the text-first step, and nothing more is claimed for its speed.
+
+### 25.5 What was not measured, and what did not run
+
+* Any time other than 25.4; a Parquet file of more than 1,000,000 rows in a join; a `--join` file near `--max-state-bytes`; the resident set when a batch's text is large (`reader.most_text()`, 64 MB).
+* The instruction budget of section 24.5 (`scripts/join_callgrind.py`) on Linux: the csv passes now take and give back a decoder that is off, one branch more per refill (a refill is a 64 KiB read).
+* A join that reads the plan's columns of a Parquet file and its values without text (the fast step); a pattern in a join; `--join-sorted` over Parquet.
+* **NOT RUN here:** the full conformance suite of CI, which CI runs.
+

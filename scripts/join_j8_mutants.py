@@ -50,7 +50,7 @@ MUTANTS = [
     ("a thread's share is rounded down", B, "    let share = (data + threads - 1) / threads;", "    let share = data / threads;"),
     ("the minimum counts the header", P, "        parts = jnpbuild.partitions(threads, size - consumed, cli.nat(args, parsed, table, \"parallel-min-bytes\"));", "        parts = jnpbuild.partitions(threads, size, cli.nat(args, parsed, table, \"parallel-min-bytes\"));"),
     ("the hook partitions every build", "jnrun.cho", "                if contents(pcr)[jnpbuild.c_threads()] > 0 {", "                if contents(pcr)[jnpbuild.c_threads()] >= 0 {"),
-    ("the hook partitions a build that is not csv with the answer's delimiter", "jnrun.cho", "        if !foreign {\n            var hstart = 0;", "        if true {\n            var hstart = 0;"),
+    ("the hook partitions a build that is not csv with the answer's delimiter", "jnrun.cho", "        if !foreign && !fmt.b_parquet {\n            var hstart = 0;", "        if true {\n            var hstart = 0;"),
     ("the rows begin at the start of the file", "jnrun.cho", "                hstart = hbr.consumed;", "                hstart = 0;"),
     ("the table is made and the build is made again", "jnrun.cho", "                                                pdone = true;", "                                                pdone = false;"),
     ("the pruning of the build is not told", "jnrun.cho", "                pruned = contents(pmr0)[0] == 1;", "                pruned = false;"),

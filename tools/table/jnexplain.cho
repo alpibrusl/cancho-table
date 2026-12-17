@@ -25,6 +25,7 @@ import jnpart;
 import jnpbuild;
 import jnpwords;
 import jnwhere;
+import pqlines;
 import jxsrc;
 import orparse;
 import qpath;
@@ -347,6 +348,7 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
     }
     // whether the probe's header is known: a file's is read, a pipe's is not, and a JSON-lines probe's is the declaration, from a file or a pipe
     let known = !stdin || fmt.p_jsonl;
+    var pq_bad = false;
     var hp = jnhead.no_head(heap);
     var psize = 0 - 1;
     var pfile = opened;
@@ -359,6 +361,21 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
             borrow mut pfile as &!ph in {
                 psize = size_of(ph);
             }
+        }
+    } else if fmt.p_parquet && !stdin {
+        // a Parquet probe's header is its footer's (pqlines.cho)
+        borrow mut pfile as &!ph in {
+            let (ps, e2, bad) = jnhead.side_src(heap, args, parsed, e, true, ph, shown, delim, true, "--input-format FILE");
+            e = e2;
+            pq_bad = bad;
+            if !bad {
+                jnhead.drop_head(heap, hp);
+                borrow ps as &psr in {
+                    hp = jnhead.pq_head(heap, psr);
+                }
+            }
+            pqlines.drop(heap, ps);
+            psize = size_of(ph);
         }
     } else if !stdin {
         borrow mut pfile as &!ph in {
@@ -402,6 +419,18 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
                             let (bd, bh0) = jnjson.decl_of(heap, fmt.b_fields, absent, nodes);
                             jnjson.drop_decl(heap, bd);
                             hb = bh0;
+                        } else if fmt.b_parquet {
+                            let (bs, e2, bad) = jnhead.side_src(heap, args, parsed, e, true, bh, build, bdelim, true, "--join --join-input-format");
+                            e = e2;
+                            if bad {
+                                pq_bad = true;
+                                hb = jnhead.no_head(heap);
+                            } else {
+                                borrow bs as &bsr in {
+                                    hb = jnhead.pq_head(heap, bsr);
+                                }
+                            }
+                            pqlines.drop(heap, bs);
                         } else {
                             borrow tree0 as &tq in {
                                 hb = explain.read_head(heap, bh, cap, bdelim, 0, query.skip_of(tq), preamble.prefix(args, query.skipp_of(tq)));
@@ -416,7 +445,7 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
         }
     }
     buffer.drop(heap, full);
-    var refused = !read_build;
+    var refused = !read_build || pq_bad;
     if read_build {
         borrow tree0 as &tq in {
             borrow shown_b_copy as &sb in {
@@ -631,7 +660,12 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
         borrow hb as &hbr in {
             reader_json = jsonl_reader(heap, reader_json, ",\"build_reader\":", hbr.names, hbr.ends, nb, absent, nodes);
         }
-    } else if jnfmt.foreign(fmt, delim) {
+    } else if fmt.b_parquet && !fmt.p_parquet {
+        // a Parquet build of a csv or JSON-lines probe: read as the csv lines of its rows (pqlines.cho)
+        reader_json = buffer.append(heap, reader_json, ",\"build_reader\":{\"format\":\"parquet\",\"delimiter\":null,\"absent\":\"");
+        reader_json = buffer.append(heap, reader_json, cli.text(args, parsed, table, "absent"));
+        reader_json = buffer.append(heap, reader_json, "\"}");
+    } else if jnfmt.foreign(fmt, delim) || fmt.p_parquet && !fmt.b_parquet && !fmt.b_jsonl {
         reader_json = buffer.append(heap, reader_json, ",\"build_reader\":{\"format\":\"csv\",\"delimiter\":");
         if bdelim == 9 {
             reader_json = buffer.append(heap, reader_json, "\"\\t\"}");
@@ -665,7 +699,7 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
             }
         }
     }
-    let swap_facts = jnswap.Facts { jtype: jtype, stdin: stdin, psize: psize, bsize: bsize, queried: false, prefixed: prefixed, join_where: jw_on, positions: positions, typed_using: typed_using, paged: jnswap.is_paged(parsed, mode), dup: dup, dchange: as_csv && !fmt.b_jsonl && bdelim != delim };
+    let swap_facts = jnswap.Facts { jtype: jtype, stdin: stdin, psize: psize, bsize: bsize, queried: false, prefixed: prefixed, join_where: jw_on, positions: positions, typed_using: typed_using, paged: jnswap.is_paged(parsed, mode), dup: dup, dchange: as_csv && !fmt.b_jsonl && bdelim != delim, parquet: fmt.p_parquet || fmt.b_parquet };
     let swap_code = jnswap.code_of(swap_facts);
     var swap_json = buffer.append(heap, buffer.empty(heap, 160), "{\"offered\":");
     if swap_code == 0 {
@@ -712,7 +746,7 @@ pub fn settle[&h, &g, &p, &s, &rt, &fs, &x](heap: &!h Heap, args: &g Args, parse
     var e_cur = e;
     var p_cur = payload;
     borrow doc as &dr in {
-        let (t3, e3, p3) = explain.conclude(heap, args, parsed, head, psize, stdin, fmt.p_jsonl, shown, delim, mode, as_csv, from, limit, budget, top, t_cur, names_at, e_cur, p_cur, buffer.bytes(dr));
+        let (t3, e3, p3) = explain.conclude(heap, args, parsed, head, psize, stdin, fmt.p_jsonl || fmt.p_parquet, shown, delim, mode, as_csv, from, limit, budget, top, t_cur, names_at, e_cur, p_cur, buffer.bytes(dr));
         t_cur = t3;
         e_cur = e3;
         p_cur = p3;
