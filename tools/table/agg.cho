@@ -511,6 +511,42 @@ pub fn add_more[&g, &q, &p](g: &!g Groups, tree: &q query.Query, entry: int, ext
     return 0;
 }
 
+// `add_more` for pqread's read filter first, whose aggregates may be of doubles too: aggregate a's in `part` at po[a]. Of an integer, part[q] and [q + 1] are the sums of the rows' low 32 bits and the rest, as `add` adds them,
+// and [q + 2] and [q + 3] the least and most; of a double, [q] and [q + 1] are the keys of the least and most, and its sum is the
+// window at [q + 2..] (`facc.window_add`) whose first limb is lbase[a], or no window when lbase[a] is -1 (every double was 0).
+pub fn add_parts[&g, &q, &p, &u, &l](g: &!g Groups, tree: &q query.Query, entry: int, extra: int, part: &p [int], po: &u [int], lbase: &l [int]) -> [] int {
+    let at = entry * g.stride;
+    let na = query.agg_count(tree);
+    vec.set(g.acc, at, vec.get(g.acc, at) + extra);
+    var facc_at = at + 1 + 2 * na;
+    var k = 0;
+    while k < na {
+        let function = query.agg_at(tree, k, 0);
+        let now = vec.get(g.acc, at + 1 + k);
+        let q = po[k];
+        let double = query.agg_at(tree, k, 2) == 21;
+        if function == 1 && double {
+            if lbase[k] >= 0 {
+                facc.add_window(g.acc, facc_at, part[q + 2..q + 2 + facc.window()], lbase[k]);
+            }
+            facc_at = facc_at + facc.width();
+        } else if function == 1 {
+            vec.set(g.acc, at + 1 + k, now + part[q]);
+            vec.set(g.acc, at + 1 + na + k, vec.get(g.acc, at + 1 + na + k) + part[q + 1]);
+        } else if function == 2 && double && part[q] < now {
+            vec.set(g.acc, at + 1 + k, part[q]);
+        } else if function == 3 && double && part[q + 1] > now {
+            vec.set(g.acc, at + 1 + k, part[q + 1]);
+        } else if function == 2 && !double && part[q + 2] < now {
+            vec.set(g.acc, at + 1 + k, part[q + 2]);
+        } else if function == 3 && !double && part[q + 3] > now {
+            vec.set(g.acc, at + 1 + k, part[q + 3]);
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
 // The same as `add` for the row that needs nothing `add` has to move: a group that exists, keys and
 // aggregates that are plain bytes and integers, the key fitting the room the key buffer has. Works through
 // a unique reference to the groups, so the state is not moved in and out of a call for each row (a `Groups`
@@ -1618,6 +1654,87 @@ fn put_bytes[&o, &d](out: &!o [byte], at: int, data: &d [byte]) -> [] int {
 
 // Write the groups into `out` (which has `len(out)` bytes). Answers the bytes used, or
 // -1 when they do not fit.
+// A group's integers (`stride` of them, from acc[e * stride]) as `serialize` writes them: its runs of integers that are not 0, the zeros between left out (an
+// exact float sum is 73 limbs, most of them 0, so a thread hands back a group in a tenth of the bytes): u32 runs, then each run's u32 first place, u32
+// length and its integers. `row_bytes` is how many bytes that is, `put_row` writes it, `get_row` reads it into row[0..stride] and `row_end` passes over it.
+fn row_bytes[&g](g: &g Groups, e: int) -> [] int {
+    var total = 4;
+    var z = 0;
+    while z < g.stride {
+        if vec.get(g.acc, e * g.stride + z) != 0 {
+            var end = z;
+            while end < g.stride && vec.get(g.acc, e * g.stride + end) != 0 {
+                end = end + 1;
+            }
+            total = total + 8 + 8 * (end - z);
+            z = end;
+        } else {
+            z = z + 1;
+        }
+    }
+    return total;
+}
+
+fn put_row[&g, &o](g: &g Groups, e: int, out: &!o [byte], from: int) -> [] int {
+    var at = from + 4;
+    var runs = 0;
+    var z = 0;
+    while z < g.stride {
+        if vec.get(g.acc, e * g.stride + z) != 0 {
+            var end = z;
+            while end < g.stride && vec.get(g.acc, e * g.stride + end) != 0 {
+                end = end + 1;
+            }
+            at = put_u32(out, at, z);
+            at = put_u32(out, at, end - z);
+            while z < end {
+                at = put_i64(out, at, vec.get(g.acc, e * g.stride + z));
+                z = z + 1;
+            }
+            runs = runs + 1;
+        } else {
+            z = z + 1;
+        }
+    }
+    put_u32(out, from, runs);
+    return at;
+}
+
+fn get_row[&b, &r](blob: &b [byte], from: int, row: &!r [int], stride: int) -> [] int {
+    var z = 0;
+    while z < stride {
+        row[z] = 0;
+        z = z + 1;
+    }
+    let runs = length_at(blob, from);
+    var at = from + 4;
+    var k = 0;
+    while k < runs {
+        let first = length_at(blob, at);
+        let n = length_at(blob, at + 4);
+        at = at + 8;
+        var i = 0;
+        while i < n {
+            row[first + i] = get_i64(blob, at);
+            at = at + 8;
+            i = i + 1;
+        }
+        k = k + 1;
+    }
+    return at;
+}
+
+fn row_end[&b](blob: &b [byte], from: int) -> [] int {
+    let runs = length_at(blob, from);
+    var at = from + 4;
+    var k = 0;
+    while k < runs {
+        at = at + 8 + 8 * length_at(blob, at + 4);
+        k = k + 1;
+    }
+    return at;
+}
+
 pub fn serialize[&g, &o](g: &g Groups, out: &!o [byte]) -> [] int {
     let ngroups = gmap.size(g.index);
     let npairs = gmap.size(g.seen);
@@ -1630,16 +1747,12 @@ pub fn serialize[&g, &o](g: &g Groups, out: &!o [byte]) -> [] int {
     var e = 0;
     while e < ngroups {
         let key = gmap.key_at(g.index, e);
-        if at + 4 + len(key) + 8 * g.stride > len(out) {
+        if at + 4 + len(key) + row_bytes(g, e) > len(out) {
             return 0 - 1;
         }
         at = put_u32(out, at, len(key));
         at = put_bytes(out, at, key);
-        var i = 0;
-        while i < g.stride {
-            at = put_i64(out, at, vec.get(g.acc, e * g.stride + i));
-            i = i + 1;
-        }
+        at = put_row(g, e, out, at);
         e = e + 1;
     }
     var p = 0;
@@ -1665,6 +1778,7 @@ pub fn merge[&h, &b, &q](heap: &!h Heap, g: Groups, blob: &b [byte], tree: &q qu
     let npairs = get_i64(blob, 8);
     let mapping = box_slice(heap, ngroups + 1, 0 - 1);
     let fresh = box_slice(heap, ngroups * na + 1, 0);
+    var row = box_slice(heap, stride + 1, 0);
     var m = index;
     var a = acc;
     var s = seen;
@@ -1694,7 +1808,7 @@ pub fn merge[&h, &b, &q](heap: &!h Heap, g: Groups, blob: &b [byte], tree: &q qu
                     new_groups = new_groups + 1;
                     new_bytes = new_bytes + klen + float_state(tree);
                 }
-                at = acc_at + 8 * stride;
+                at = row_end(blob, acc_at);
                 i = i + 1;
             }
             var pair_at = at;
@@ -1741,64 +1855,77 @@ pub fn merge[&h, &b, &q](heap: &!h Heap, g: Groups, blob: &b [byte], tree: &q qu
                     let klen = length_at(blob, at);
                     let key = blob[at + 4..at + 4 + klen];
                     let acc_at = at + 4 + klen;
-                    var entry = mp[i];
-                    if entry < 0 {
-                        borrow m as &mr in {
-                            entry = gmap.size(mr);
-                        }
-                        m = gmap.put_new(heap, m, key, gmap.hash(key));
-                        mp[i] = entry;
-                        var z = 0;
-                        while z < stride {
-                            a = vec.push(heap, a, get_i64(blob, acc_at + 8 * z));
-                            z = z + 1;
-                        }
-                    } else {
-                        var before = 0;
-                        borrow a as &ar in {
-                            before = vec.get(ar, entry * stride);
-                        }
-                        a = set_at(a, entry * stride, before + get_i64(blob, acc_at));
-                        var k = 0;
-                        var facc_at = 1 + 2 * na;
-                        while k < na {
-                            let function = query.agg_at(tree, k, 0);
-                            var mine = 0;
+                    var next = 0;
+                    borrow mut row as &!rw in {
+                        next = get_row(blob, acc_at, contents(rw), stride);
+                    }
+                    borrow row as &rr in {
+                        let r = contents(rr);
+                        var entry = mp[i];
+                        if entry < 0 {
+                            borrow m as &mr in {
+                                entry = gmap.size(mr);
+                            }
+                            m = gmap.put_new(heap, m, key, gmap.hash(key));
+                            mp[i] = entry;
+                            var z = 0;
+                            while z < stride {
+                                a = vec.push(heap, a, r[z]);
+                                z = z + 1;
+                            }
+                        } else {
+                            var before = 0;
                             borrow a as &ar in {
-                                mine = vec.get(ar, entry * stride + 1 + k);
+                                before = vec.get(ar, entry * stride);
                             }
-                            let theirs = get_i64(blob, acc_at + 8 * (1 + k));
-                            if function == 1 && query.agg_at(tree, k, 2) == 21 {
-                                // an exact float sum: carried here, the range's limbs added (each at most 2^60: the sum of both fits an int), carried again
-                                borrow mut a as &!aw in {
-                                    facc.normalize(aw, entry * stride + facc_at);
-                                    var l = 0;
-                                    while l < 72 {
-                                        vec.set(aw, entry * stride + facc_at + l, vec.get(aw, entry * stride + facc_at + l) + get_i64(blob, acc_at + 8 * (facc_at + l)));
-                                        l = l + 1;
-                                    }
-                                    facc.normalize(aw, entry * stride + facc_at);
-                                }
-                                facc_at = facc_at + facc.width();
-                            } else if function == 1 {
-                                // a sum is a pair, and a pair adds: the order of the ranges is of no consequence
-                                var mine_high = 0;
+                            a = set_at(a, entry * stride, before + r[0]);
+                            var k = 0;
+                            var facc_at = 1 + 2 * na;
+                            while k < na {
+                                let function = query.agg_at(tree, k, 0);
+                                var mine = 0;
                                 borrow a as &ar in {
-                                    mine_high = vec.get(ar, entry * stride + 1 + na + k);
+                                    mine = vec.get(ar, entry * stride + 1 + k);
                                 }
-                                a = set_at(a, entry * stride + 1 + k, mine + theirs);
-                                a = set_at(a, entry * stride + 1 + na + k, mine_high + get_i64(blob, acc_at + 8 * (1 + na + k)));
-                            } else if function == 2 && theirs < mine {
-                                a = set_at(a, entry * stride + 1 + k, theirs);
-                            } else if function == 3 && theirs > mine {
-                                a = set_at(a, entry * stride + 1 + k, theirs);
-                            } else if function == 4 {
-                                a = set_at(a, entry * stride + 1 + k, mine + fr[i * na + k]);
+                                let theirs = r[1 + k];
+                                if function == 1 && query.agg_at(tree, k, 2) == 21 {
+                                    // an exact float sum: the range's limbs added to these, and their counters (`facc`: a limb is at most 2^33 its counter), when both
+                                    // counters are under 2^27 together; or these carried first, so they are below 2^32, and the counter the range's and one
+                                    borrow mut a as &!aw in {
+                                        let base = entry * stride + facc_at;
+                                        var counter = vec.get(aw, base + 72) + r[facc_at + 72];
+                                        if counter >= 134217728 {
+                                            facc.normalize(aw, base);
+                                            counter = r[facc_at + 72] + 1;
+                                        }
+                                        var l = 0;
+                                        while l < 72 {
+                                            vec.set(aw, entry * stride + facc_at + l, vec.get(aw, entry * stride + facc_at + l) + r[facc_at + l]);
+                                            l = l + 1;
+                                        }
+                                        vec.set(aw, base + 72, counter);
+                                    }
+                                    facc_at = facc_at + facc.width();
+                                } else if function == 1 {
+                                    // a sum is a pair, and a pair adds: the order of the ranges is of no consequence
+                                    var mine_high = 0;
+                                    borrow a as &ar in {
+                                        mine_high = vec.get(ar, entry * stride + 1 + na + k);
+                                    }
+                                    a = set_at(a, entry * stride + 1 + k, mine + theirs);
+                                    a = set_at(a, entry * stride + 1 + na + k, mine_high + r[1 + na + k]);
+                                } else if function == 2 && theirs < mine {
+                                    a = set_at(a, entry * stride + 1 + k, theirs);
+                                } else if function == 3 && theirs > mine {
+                                    a = set_at(a, entry * stride + 1 + k, theirs);
+                                } else if function == 4 {
+                                    a = set_at(a, entry * stride + 1 + k, mine + fr[i * na + k]);
+                                }
+                                k = k + 1;
                             }
-                            k = k + 1;
                         }
                     }
-                    at = acc_at + 8 * stride;
+                    at = next;
                     i = i + 1;
                 }
                 pair_at = at;
@@ -1831,6 +1958,7 @@ pub fn merge[&h, &b, &q](heap: &!h Heap, g: Groups, blob: &b [byte], tree: &q qu
     }
     unbox_slice(heap, mapping);
     unbox_slice(heap, fresh);
+    unbox_slice(heap, row);
     if !applied {
         return (Groups { index: m, acc: a, seen: s, keyb: keyb, dkey: scratch, held: held, pairs: pairs, stride: stride, memo: memo }, 1);
     }
@@ -1852,7 +1980,7 @@ pub fn parts_size[&g](g: &g Groups, p: int) -> [] int {
     let n = gmap.size(g.index);
     var e = 0;
     while e < n {
-        total = total + 4 + len(gmap.key_at(g.index, e)) + 8 * g.stride;
+        total = total + 4 + len(gmap.key_at(g.index, e)) + row_bytes(g, e);
         e = e + 1;
     }
     let q = gmap.size(g.seen);
@@ -1923,7 +2051,7 @@ pub fn serialize_parts[&g, &o, &s, &t, &w](g: &g Groups, out: &!o [byte], split:
         work[part + e] = b;
         work[loc + e] = work[gcount + b];
         work[gcount + b] = work[gcount + b] + 1;
-        work[gbytes + b] = work[gbytes + b] + 4 + len(key) + 8 * g.stride;
+        work[gbytes + b] = work[gbytes + b] + 4 + len(key) + row_bytes(g, e);
         e = e + 1;
     }
     var i = 0;
@@ -1956,11 +2084,7 @@ pub fn serialize_parts[&g, &o, &s, &t, &w](g: &g Groups, out: &!o [byte], split:
         var w = work[gcur + b];
         w = put_u32(out, w, len(key));
         w = put_bytes(out, w, key);
-        var k = 0;
-        while k < g.stride {
-            w = put_i64(out, w, vec.get(g.acc, e * g.stride + k));
-            k = k + 1;
-        }
+        w = put_row(g, e, out, w);
         work[gcur + b] = w;
         e = e + 1;
     }
@@ -2140,16 +2264,12 @@ pub fn serialize_top[&g, &p, &o](g: &g Groups, order: &p [int], k: int, out: &!o
     while i < k {
         let e = order[i];
         let key = gmap.key_at(g.index, e);
-        if at + 4 + len(key) + 8 * g.stride > len(out) {
+        if at + 4 + len(key) + row_bytes(g, e) > len(out) {
             return 0 - 1;
         }
         at = put_u32(out, at, len(key));
         at = put_bytes(out, at, key);
-        var j = 0;
-        while j < g.stride {
-            at = put_i64(out, at, vec.get(g.acc, e * g.stride + j));
-            j = j + 1;
-        }
+        at = put_row(g, e, out, at);
         i = i + 1;
     }
     return at;

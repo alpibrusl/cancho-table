@@ -71,8 +71,9 @@ join or a computed column, write the columns it needs with `--format csv --out F
   `--max-state-bytes` bounds the answer, as for CSV, and not these.
 - **An integer of the file's own type is not made text.** In a plan of groups with no `--order-by`, no report and no `distinct`, a column used only as a group key, an aggregate,
   or a comparison or `in` of the `--where` against values, each of the type its file gives it (an integer, or a decimal stored as one), is read as the integer (`reader.open_bare`): the
-  group adds it as it is and the condition compares it as it is (`expr.holds_value`). Its row is as long against `--max-line-bytes` as its text would be. Any other column, or the same
-  column in any other plan, is read as text, and the answer is the same bytes.
+  group adds it as it is and the condition compares it as it is (`expr.holds_value`). A DOUBLE used only by aggregates of `:float` is read as its 64 bits (`reader.open_bare`, 3),
+  which the exact sum adds as they are; a NaN or an infinity is read as its text, and refused as it is row by row. Its row is as long against `--max-line-bytes` as its text would
+  be. Any other column, or the same column in any other plan, is read as text, and the answer is the same bytes.
 - **A key is grouped by an index in its row group.** In such a plan with one group column and aggregates that are counts or integers read so, a row group's rows are counted by an index of
   their key: a text key's index in the row group's dictionary (`reader.open_bare`, 2), and an integer key's value less the least its writer wrote for the row group (`meta.chunk`), when the
   least and the most are fewer than 65,536 apart. Each index's rows are added to its group at once when the row group ends; the first row of each index makes or finds the group as any
@@ -82,15 +83,19 @@ join or a computed column, write the columns it needs with `--format csv --out F
   with a null, a page without a dictionary, a cell a typed condition refuses, a comparison of two columns, a row too long, or a value outside the least and the
   most is read row by row. The first row of each index meets any refusal (a
   row too long, a group past `--max-groups`) where it would row by row, so the answer and every refusal are the same bytes.
-- **A `--where` is read before the rest of the row.** In a plan grouped by an index as above whose `--where` is conditions joined by `and` alone, each on a column read as its integer
-  or with its dictionary indexes, a row group is read a column at a time, 32,768 rows at a time: the first condition's column for every row, and each other column only at the rows
-  the conditions before it kept (`column.ints_at`), so a `--where` that keeps few rows decodes little of the rest. A condition of text is decided once an index of a row group, as
+- **A `--where` is read before the rest of the row.** In a plan grouped by an index as above, with no `--where` or one of conditions joined by `and` alone, each on a column read as
+  its integer or with its dictionary indexes, a row group is read a column at a time, 32,768 rows at a time: the first condition's column for every row, and each other column only at
+  the rows the conditions before it kept (`column.ints_at`), so a `--where` that keeps few rows decodes little of the rest; with no `--where`, every column for every row, with no
+  text made of any. An aggregate of doubles read as their bits is added up an index in a window of eight 32-bit limbs set by the row group's first double that is not zero (from
+  about 2^-96 times it to 2^60 times it), and the window is added to the group's exact sum: the sum is the same bits. A condition of text is decided once an index of a row group, as
   above. The rows kept are counted by index as above, and the first row of each index is made a row, its text from its words, and grouped as any row is. It is so when the footer
-  says that no column the plan reads has a null in a row group read, that every page of a column of text it reads is of its dictionary, and that an integer key is within its row
-  group's least and most; a read that meets anything else (a cell a condition refuses, a row that could be longer than `--max-line-bytes`, a group past `--max-groups`, `--max-rows`,
-  a damaged page) is read again as before, from the first row, so the answer and every refusal are the same bytes. On one core and on threads.
+  says that no column the plan reads has a null in a row group read (but a text key no condition names, with `--absent empty`: a null is then one index more, the empty cell), that
+  every page of a column of text it reads is of its dictionary, and that an integer key is within its row group's least and most; a read that meets anything else (a cell a condition
+  refuses, a double that is not finite or outside its window, a row that could be longer than `--max-line-bytes`, a group past `--max-groups`, `--max-rows`, a damaged page) is read
+  again as before, from the first row, so the answer and every refusal are the same bytes. On one core and on threads.
 - **A grouping on threads.** With `--threads N`, a grouping (`--group` or `--agg`) of a file of at least `--parallel-min-bytes` is read by up to N threads, one a row group at most: each
-  reads a run of row groups with a file of its own, as the one-core read reads them, and the parent adds their groups in the file's order (`agg.merge`, as for a CSV file). A
+  reads a run of row groups with a file of its own, as the one-core read reads them, and the parent adds their groups in the file's order (`agg.merge`, as for a CSV file). A thread hands back each group's integers as its runs that are not zero, so
+  an exact sum of doubles (73 integers, most of them zero) takes a tenth of its room. A
   grouping's answer does not depend on the order of its rows. A thread that meets a refusal or `--max-rows`, groups that need more than 8 MiB to be handed back, or a merge that
   could answer otherwise sends the read back to one core, from the first row: the answer and every refusal are one core's bytes. Anything else is read on one core, and `--explain`
   says which.
