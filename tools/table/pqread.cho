@@ -25,6 +25,9 @@ import parquet.column;
 import parquet.fault;
 import parquet.meta;
 import parquet.reader;
+import parquet.text;
+import facc;
+import flt;
 import query;
 import sorter;
 import spec;
@@ -118,7 +121,7 @@ pub fn abort_of(why: int) -> [] int {
 // A plan whose rows can be grouped a batch at a time by dictionary index: one group column, of text, that nothing else names,
 // and aggregates that are counts or sums, means, least or most of columns read bare (`bare_of`). Answers the group column's place
 // in `which`, or -1; aggs[a] is the place of aggregate a's column in `which`, or -1 for a count.
-fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &b [int], aggs: &!a [int]) -> [] int {
+fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &b [int], aggs: &!a [int], floats: bool) -> [] int {
     if query.count_of(tree, 2) != 1 {
         return 0 - 1;
     }
@@ -161,7 +164,7 @@ fn by_index[&q, &c, &m, &w, &b, &a](tree: &q query.Query, cols: &c [int], m: &m 
                 }
                 j = j + 1;
             }
-            if aggs[a] < 0 || bare[aggs[a]] != 1 {
+            if aggs[a] < 0 || bare[aggs[a]] != 1 && !(floats && bare[aggs[a]] == 3) {
                 return 0 - 1;
             }
         }
@@ -282,10 +285,71 @@ fn index_flush[&g, &q, &o, &s, &p, &e](groups: &!g agg.Groups, tree: &q query.Qu
     return 0;
 }
 
+// `index_flush` for `filtered`'s parts: `pw` integers an index, aggregate a's at po[a] (none for a count, 4 for an integer, 10 for a double, whose sum is a
+// window, `facc.window_add`, whose first limb is lbase[a]: `agg.add_parts`).
+fn parts_flush[&g, &q, &o, &s, &p, &e, &u, &l](groups: &!g agg.Groups, tree: &q query.Query, touched: &o [int], seen: &!s [int], part: &p [int], entries: &e [int], met: int, pw: int, po: &u [int], lbase: &l [int]) -> [] int {
+    var t = 0;
+    while t < met {
+        let k = touched[2 * t];
+        if seen[k] > 1 && entries[k] >= 0 {
+            agg.add_parts(groups, tree, entries[k], seen[k] - 1, part[pw * k..pw * (k + 1)], po, lbase);
+        }
+        seen[k] = 0;
+        t = t + 1;
+    }
+    return 0;
+}
+
+// Whether a column is read as a double's bits (bare 3, `bare_of`).
+fn any_bits[&b](bare: &b [int]) -> [] bool {
+    var i = 0;
+    while i < len(bare) {
+        if bare[i] == 3 {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// The key of a double whose bits are `v` (`keys_of_bits`).
+fn key_of_bits(v: int) -> [] int {
+    if v == 0 - 9223372036854775807 - 1 {
+        return 0;
+    }
+    if v < 0 {
+        return v ^ 0x7fffffffffffffff;
+    }
+    return v;
+}
+
+// The cells of a batch given as a double's bits (bare 3, `reader.bits_kind`) made the key `table` holds a double by (`flt.key_of`): the low 63 bits flipped when
+// it is negative, and -0 as 0, which is how its text is read.
+fn keys_of_bits[&r, &b](rd: &!r reader.Rows, count: int, bare: &b [int]) -> [] int {
+    let n = len(bare);
+    var i = 0;
+    while i < n {
+        if bare[i] == 3 {
+            var at = i;
+            var row = 0;
+            while row < count {
+                let v = contents(rd.values)[at];
+                if contents(rd.cells)[3 * at + 2] == 2 && v < 0 {
+                    contents(rd.values)[at] = key_of_bits(v);
+                }
+                at = at + n;
+                row = row + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 // Which of the columns read, `which`, are asked for bare (`reader.open_bare`), into bare[i]: their cells are then the integers, with
 // no text. Only in a plan of groups that `agg.add_fast` takes (no order of rows, no report, no `distinct`) and only a column whose every
 // mention is a group key, an aggregate, or a comparison or `in` of `--where` against a value (`expr.holds_value`) of the type its file gives
-// it (docs/parquet.md section 3): a column compared with another is read as text.
+// it (docs/parquet.md section 3): a column compared with another is read as text. A DOUBLE that only aggregates take is read as its bits (3).
 fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &!b [int]) -> [] int {
     let ng = query.count_of(tree, 2);
     let base = query.group_base(tree);
@@ -293,13 +357,18 @@ fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.
     while i < len(which) {
         let c = which[i];
         let kind = default_kind(m, c);
-        var ok = reader.bare_kind(m, c) && kind >= 1 && kind <= 20;
+        // a DOUBLE is read as its bits when only aggregates take it (`keys_of_bits`)
+        let bits = reader.bits_kind(m, c) && kind == 21;
+        var ok = reader.bare_kind(m, c) && kind >= 1 && kind <= 20 || bits;
         var k = 0;
         while ok && k < query.name_count(tree) {
             if cols[k] == c {
                 let w0 = query.count_of(tree, 0);
                 if k >= base && k < base + ng {
                     ok = ok && query.gkind_raw_at(tree, k - base) == kind;
+                    ok = ok && !bits;
+                } else if k >= w0 && k < base && bits {
+                    ok = false;
                 } else if k >= w0 && k < base {
                     // a name of `--where`: the left column of its condition, a comparison or `in` of values of the file's type; the right column of a
                     // comparison of two (`query.group_base`) is the left one of none, and is read as text
@@ -338,7 +407,9 @@ fn bare_of[&q, &c, &m, &w, &b](tree: &q query.Query, cols: &c [int], m: &m meta.
             k = k + 1;
         }
         bare[i] = 0;
-        if ok {
+        if ok && bits {
+            bare[i] = 3;
+        } else if ok {
             bare[i] = 1;
         }
         i = i + 1;
@@ -458,10 +529,11 @@ fn scale_of[&m](m: &m meta.Meta, c: int) -> [] int {
 // A row's cells, from its batch: a column read is where its text is in the batch, or a bare value (`bare_of`), the integer where the text's beginning was and 2 (agg.add_fast).
 // Answers the row's shape (0 its cells are in the batch as they are; 1 CSV is written and a cell of text has the delimiter or a line feed in it, which the CSV writer
 // does not take as a plain cell; 73 a null where `--absent` is not empty), the bytes of its text, and the column of the null.
-fn fill_row[&c, &a, &v, &w, &m, &b](cell: &!c [int], at: &a [int], vals: &v [int], row: int, n: int, wanted_columns: &w [int], absent: int, as_csv: bool, m: &m meta.Meta, batch: &b [byte], delim: int) -> [] (int, int, int) {
+fn fill_row[&c, &a, &v, &w, &m, &b](cell: &!c [int], at: &a [int], vals: &v [int], row: int, n: int, wanted_columns: &w [int], absent: int, as_csv: bool, m: &m meta.Meta, batch: &b [byte], delim: int, cap: int, doubles_read: bool) -> [] (int, int, int) {
     let first = 3 * row * n;
     var shape = 0;
     var size = 0;
+    var doubles = 0;
     var null_at = 0;
     var k = 0;
     while k < n {
@@ -475,7 +547,13 @@ fn fill_row[&c, &a, &v, &w, &m, &b](cell: &!c [int], at: &a [int], vals: &v [int
             cell[c] = vals[row * n + k];
             cell[c + 1] = 0;
             cell[c + 2] = 2;
-            size = size + bare_width(vals[row * n + k], scale_of(m, wanted_columns[k]));
+            if doubles_read && default_kind(m, wanted_columns[k]) == 21 {
+                // a double read as its bits: at most 24 bytes of text, and its own when that is past the cap
+                size = size + 24;
+                doubles = doubles + 1;
+            } else {
+                size = size + bare_width(vals[row * n + k], scale_of(m, wanted_columns[k]));
+            }
         } else {
             size = size + e1 - b;
         }
@@ -491,7 +569,31 @@ fn fill_row[&c, &a, &v, &w, &m, &b](cell: &!c [int], at: &a [int], vals: &v [int
         }
         k = k + 1;
     }
+    if doubles > 0 && size > cap {
+        size = 0;
+        k = 0;
+        while k < n {
+            if at[first + 3 * k + 2] == 2 && default_kind(m, wanted_columns[k]) == 21 {
+                size = size + double_width(vals[row * n + k]);
+            } else if at[first + 3 * k + 2] == 2 {
+                size = bare_width(vals[row * n + k], scale_of(m, wanted_columns[k])) + size;
+            } else {
+                size = size + at[first + 3 * k + 1] - at[first + 3 * k];
+            }
+            k = k + 1;
+        }
+    }
     return (shape, size, null_at);
+}
+
+// The bytes of the text of the double whose key is `key`, as the reader writes it (`text.put_double`).
+fn double_width(key: int) -> [] int {
+    var w = 0;
+    region r {
+        let one = alloc_slice[r](64, byte_of(0));
+        w = text.put_double(one, 0, flt.float_of_key(key));
+    }
+    return w;
 }
 
 // The row made a CSV record in `rec` (`jrec.csv_record`), which a held row is split again by when it is written. A bare value has no text, so it is an empty field there and
@@ -977,9 +1079,15 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                 t[engine.k_records()] = t[engine.k_records()] + rows_of(m, from_g, r0);
                 var run_end = r1;
                 var rd = reader.open_bare_groups(w.heap, m, contents(w.which)[0..n], contents(w.bare)[0..n], r0, r1);
+                let bits = any_bits(contents(w.bare)[0..n]);
                 while going {
                     let (rd2, count, why) = reader.next(w.heap, w.file, m, rd);
                     rd = rd2;
+                    if bits && why == 0 {
+                        borrow mut rd as &!rw in {
+                            keys_of_bits(rw, count, contents(w.bare)[0..n]);
+                        }
+                    }
                     if why != 0 {
                         t[engine.k_abort()] = abort_of(why);
                         going = false;
@@ -1096,7 +1204,7 @@ fn pwork[&r](w: &!r PJob) -> [heap, file_read] int {
                                 // (a grouping reads a key from the batch as it would from the row made a CSV record, a quoted field's doubled quotes undone, so
                                 // a thread makes none: `fill_row` is not told that CSV is written)
                                 borrow mut cells as &!cw in {
-                                    let (s1, size, null_at) = fill_row(contents(cw), at, vals, row, n, wanted_columns, absent, false, m, batch, delim);
+                                    let (s1, size, null_at) = fill_row(contents(cw), at, vals, row, n, wanted_columns, absent, false, m, batch, delim, cap, bits);
                                     shape = s1;
                                     if shape < 70 && size > cap {
                                         shape = 7;
@@ -1357,14 +1465,14 @@ fn listed[&o](o: &o [int], on: int, p: int) -> [] bool {
 }
 
 // Whether a plan of groups by index (the key at `place`, `bare` as `read` made it) is read filter first (`filtered`), from what the footer says alone.
-fn filter_plan[&q, &c, &m, &w, &b, &s](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &b [int], place: int, skip: &s [int]) -> [] bool {
+fn filter_plan[&q, &c, &m, &w, &b, &s](tree: &q query.Query, cols: &c [int], m: &m meta.Meta, which: &w [int], bare: &b [int], place: int, skip: &s [int], absent: int) -> [] bool {
     let nc = query.count_of(tree, 1);
-    if nc == 0 || place < 0 || query.flowed(tree) || query.has_between(tree) || query.hold_of(tree) > 0 {
+    if place < 0 || query.flowed(tree) || query.has_between(tree) || query.hold_of(tree) > 0 {
         return false;
     }
     var i = 0;
     while i < len(which) {
-        if bare[i] != 1 && bare[i] != 2 {
+        if bare[i] != 1 && bare[i] != 2 && bare[i] != 3 {
             return false;
         }
         i = i + 1;
@@ -1377,12 +1485,17 @@ fn filter_plan[&q, &c, &m, &w, &b, &s](tree: &q query.Query, cols: &c [int], m: 
         k = k + 1;
     }
     let ints = query.gkind_raw_at(tree, 0) != 0;
+    let key_nulls = absent == 1 && key_nulls_ok(tree, cols, which, bare, place);
     var g = 0;
     while g < meta.group_count(m) {
         if skip[g] == 0 && meta.rows(m, g) > 0 {
+            if any_bits(bare) && meta.rows(m, g) >= 134217728 {
+                // a window holds up to 2^27 doubles (`facc.window_add`)
+                return false;
+            }
             i = 0;
             while i < len(which) {
-                if meta.chunk(m, g, which[i], 7) != 0 {
+                if meta.chunk(m, g, which[i], 7) != 0 && !(i == place && key_nulls) {
                     return false;
                 }
                 if bare[i] == 2 && meta.chunk(m, g, which[i], 9) != 1 {
@@ -1398,6 +1511,23 @@ fn filter_plan[&q, &c, &m, &w, &b, &s](tree: &q query.Query, cols: &c [int], m: 
             }
         }
         g = g + 1;
+    }
+    return true;
+}
+
+// Whether the key column (at `place`) may have nulls in a read filter first: a text key that no condition names, with `--absent empty` (`filter_plan`). A
+// null is then one more index, one past the row group's dictionary (`stretch`), whose first row has the empty cell (`first_texts`), as the sequential read
+// gives it (`fill_row`).
+fn key_nulls_ok[&q, &c, &w, &b](tree: &q query.Query, cols: &c [int], which: &w [int], bare: &b [int], place: int) -> [] bool {
+    if bare[place] != 2 {
+        return false;
+    }
+    var k = 0;
+    while k < query.count_of(tree, 1) {
+        if cond_place(tree, cols, which, k) == place {
+            return false;
+        }
+        k = k + 1;
     }
     return true;
 }
@@ -1428,7 +1558,7 @@ fn filter_order[&q, &c, &w, &o](tree: &q query.Query, cols: &c [int], which: &w 
 // The next `cn` rows of the column at place `p`, a page at a time: every one into vals[p * kk..] (`all`), or those at the places sel[0..kept] alone, as
 // integers (a column of text: its dictionary indexes). Answers the column, the room, and 0, or 1 when the stretch is not read so (a null, a page not of the
 // form, a fault).
-fn filter_read[&h, &f, &v, &t, &l](heap: &!h Heap, file: &!f File, given: column.Column, room: buffer.Buffer, vals: &!v [int], tmp: &!t [int], sel: &l [int], kept: int, p: int, kk: int, cn: int, as_index: bool, all: bool) -> [heap, file_read] (column.Column, buffer.Buffer, int) {
+fn filter_read[&h, &f, &v, &t, &l](heap: &!h Heap, file: &!f File, given: column.Column, room: buffer.Buffer, vals: &!v [int], tmp: &!t [int], sel: &l [int], kept: int, p: int, kk: int, cn: int, as_index: bool, all: bool, nulls: bool, bits: bool) -> [heap, file_read] (column.Column, buffer.Buffer, int) {
     var c = given;
     var raw = room;
     var bad = 0;
@@ -1462,7 +1592,10 @@ fn filter_read[&h, &f, &v, &t, &l](heap: &!h Heap, file: &!f File, given: column
                 } else {
                     var r = p * kk + got;
                     while r < p * kk + got + take {
-                        if vals[r] == nm {
+                        if vals[r] == nm && !nulls {
+                            bad = 1;
+                        } else if bits && vals[r] >> 52 & 2047 == 2047 {
+                            // a double that is not finite: its text is refused, row by row
                             bad = 1;
                         }
                         r = r + 1;
@@ -1496,9 +1629,15 @@ fn filter_read[&h, &f, &v, &t, &l](heap: &!h Heap, file: &!f File, given: column
                             let r = sel[q];
                             var x = tmp[r];
                             if x == nm {
-                                bad = 1;
+                                if !nulls {
+                                    bad = 1;
+                                }
                             } else if coded && !as_index {
                                 x = column.word_int(cr, x);
+                            }
+                            if bits && x != nm && x >> 52 & 2047 == 2047 {
+                                // a double that is not finite: its text is refused, row by row
+                                bad = 1;
                             }
                             vals[p * kk + r] = x;
                             q = q + 1;
@@ -1516,6 +1655,15 @@ fn filter_read[&h, &f, &v, &t, &l](heap: &!h Heap, file: &!f File, given: column
 // The rows of a stretch the conditions on the column at place `p` keep, of all `cn` of them (`all`) or of sel[0..kept], into sel in their order: how many, or
 // -1 when a condition cannot be decided here (a refusal). A condition of text is decided once an index of row group `g` (`text_said`).
 fn filter_keep[&q, &c, &w, &d, &v, &l, &o](tree: &q query.Query, cols: &c [int], which: &w [int], col: &d column.Column, vals: &v [int], sel: &!l [int], kept: int, p: int, kk: int, cn: int, all: bool, as_index: bool, memo: &!o [int], g: int) -> [] int {
+    if all && query.count_of(tree, 1) == 0 {
+        // no `--where`: every row is kept, and the columns after the first are read whole (`stretch`)
+        var j = 0;
+        while j < cn {
+            sel[j] = j;
+            j = j + 1;
+        }
+        return cn;
+    }
     var count = kept;
     var whole = all;
     var k = 0;
@@ -1691,7 +1839,7 @@ fn kept_known[&v, &l, &o](vals: &v [int], sel: &!l [int], at: int, kk: int, to: 
 // `index_add` for the rows a stretch kept (sel[0..count]; the column at place i is vals[i * kk..]): each index's first row in its row group noted in
 // `touched` with its place in sel, and the others added to `part`. Answers how many indexes are met now, or -1 for an integer key outside its row group's
 // span (`key_range`).
-fn kept_add[&v, &l, &g, &s, &p, &o](vals: &v [int], sel: &l [int], kk: int, count: int, place: int, aggs: &g [int], seen: &!s [int], part: &!p [int], touched: &!o [int], met: int, lo: int, span: int) -> [] int {
+fn kept_add[&v, &l, &g, &s, &p, &o, &f, &u, &b](vals: &v [int], sel: &l [int], kk: int, count: int, place: int, aggs: &g [int], seen: &!s [int], part: &!p [int], touched: &!o [int], met: int, lo: int, span: int, pw: int, fl: &f [int], po: &u [int], lbase: &!b [int]) -> [] int {
     let na = len(aggs);
     let keys = vals[place * kk..place * kk + kk];
     var now = met;
@@ -1711,18 +1859,47 @@ fn kept_add[&v, &l, &g, &s, &p, &o](vals: &v [int], sel: &l [int], kk: int, coun
             now = now + 1;
             var g = 0;
             while g < na {
-                part[4 * (k * na + g)] = 0;
-                part[4 * (k * na + g) + 1] = 0;
-                part[4 * (k * na + g) + 2] = 9223372036854775807;
-                part[4 * (k * na + g) + 3] = 0 - 9223372036854775807 - 1;
+                let q = pw * k + po[g];
+                if aggs[g] < 0 {
+                } else if fl[g] == 1 {
+                    part[q] = 9223372036854775807;
+                    part[q + 1] = 0 - 9223372036854775807 - 1;
+                    var z = 2;
+                    while z < 2 + facc.window() {
+                        part[q + z] = 0;
+                        z = z + 1;
+                    }
+                } else {
+                    part[q] = 0;
+                    part[q + 1] = 0;
+                    part[q + 2] = 9223372036854775807;
+                    part[q + 3] = 0 - 9223372036854775807 - 1;
+                }
                 g = g + 1;
             }
         } else {
             var g = 0;
             while g < na {
-                if aggs[g] >= 0 {
+                if aggs[g] >= 0 && fl[g] == 1 {
+                    // a double (its bits): its sum in the window, its least and most by its key
+                    let bits = vals[aggs[g] * kk + r];
+                    let q = pw * k + po[g];
+                    if lbase[g] < 0 && bits & 0x7fffffffffffffff != 0 {
+                        lbase[g] = facc.window_base(bits);
+                    }
+                    if !facc.window_add(part, q + 2, lbase[g], bits) {
+                        return 0 - 1;
+                    }
+                    let v = key_of_bits(bits);
+                    if part[q] > v {
+                        part[q] = v;
+                    }
+                    if part[q + 1] < v {
+                        part[q + 1] = v;
+                    }
+                } else if aggs[g] >= 0 {
                     let v = vals[aggs[g] * kk + r];
-                    let q = 4 * (k * na + g);
+                    let q = pw * k + po[g];
                     part[q] = (v & 0xffffffff) + part[q];
                     part[q + 1] = (v >> 32) + part[q + 1];
                     if part[q + 2] > v {
@@ -1801,10 +1978,16 @@ fn first_texts[&h, &w, &b, &r, &l, &o, &t](heap: &!h Heap, columns: list.List[co
                             borrow out as &ob in {
                                 b = buffer.size(ob);
                             }
-                            out = buffer.append(heap, out, column.word(cr, vals[i * kk + sel[row]]));
+                            let x = vals[i * kk + sel[row]];
                             tb[2 * (n * (t - since) + i)] = b;
-                            borrow out as &ob in {
-                                tb[2 * (n * (t - since) + i) + 1] = buffer.size(ob);
+                            if x >= column.words_known(cr) {
+                                // a null key (`stretch`): the empty cell, as `--absent empty` makes it (`filter_plan`)
+                                tb[2 * (n * (t - since) + i) + 1] = b;
+                            } else {
+                                out = buffer.append(heap, out, column.word(cr, x));
+                                borrow out as &ob in {
+                                    tb[2 * (n * (t - since) + i) + 1] = buffer.size(ob);
+                                }
                             }
                             t = t + 1;
                         }
@@ -1840,6 +2023,7 @@ fn stretch[&h, &f, &m, &q, &c, &w, &b, &v, &t, &l, &o](heap: &!h Heap, file: &!f
     var words = 0;
     var ok = true;
     var step = 0;
+    let key_nulls = key_nulls_ok(tree, cols, which, bare, place);
     var going = true;
     while going {
         match list.pop(heap, todo) {
@@ -1861,7 +2045,7 @@ fn stretch[&h, &f, &m, &q, &c, &w, &b, &v, &t, &l, &o](heap: &!h Heap, file: &!f
                     }
                 }
                 if ok {
-                    let (c2, r2, bad) = filter_read(heap, file, c, raw, vals, tmp, sel, count, p, kk, cn, bare[p] == 2, step == 0);
+                    let (c2, r2, bad) = filter_read(heap, file, c, raw, vals, tmp, sel, count, p, kk, cn, bare[p] == 2, step == 0 || query.count_of(tree, 1) == 0, p == place && key_nulls, bare[p] == 3);
                     c = c2;
                     raw = r2;
                     if bad != 0 {
@@ -1878,6 +2062,19 @@ fn stretch[&h, &f, &m, &q, &c, &w, &b, &v, &t, &l, &o](heap: &!h Heap, file: &!f
                         }
                         if p == place {
                             words = column.words_known(cr);
+                            if key_nulls {
+                                // a null key is the index one past the dictionary
+                                let nm = column.null_mark();
+                                var j = 0;
+                                while j < count {
+                                    let at = p * kk + sel[j];
+                                    if vals[at] == nm {
+                                        vals[at] = words;
+                                    }
+                                    j = j + 1;
+                                }
+                                words = words + 1;
+                            }
                         }
                     }
                 }
@@ -1912,7 +2109,7 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
             let p = contents(ow)[i];
             var c = column.empty(heap, m, which[p]);
             borrow mut c as &!cw in {
-                if bare[p] == 1 {
+                if bare[p] == 1 || bare[p] == 3 {
                     column.set_bare(cw);
                 } else {
                     column.set_indexed(cw);
@@ -1939,6 +2136,27 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
     var room = 0;
     var met = 0;
     var ok = true;
+    // a sum of doubles is added up an index in a window of limbs (`facc.window_add`), whose first limb is set by a row group's first double: 12 integers an
+    // aggregate, and which aggregates they are
+    var pw = 0;
+    var fl = box_slice(heap, na + 1, 0);
+    var po = box_slice(heap, na + 1, 0);
+    var lbase = box_slice(heap, na + 1, 0 - 1);
+    borrow mut fl as &!fw in {
+        borrow mut po as &!uw in {
+            var a = 0;
+            while a < na {
+                contents(uw)[a] = pw;
+                if aggs[a] >= 0 && bare[aggs[a]] == 3 {
+                    contents(fw)[a] = 1;
+                    pw = pw + 2 + facc.window();
+                } else if aggs[a] >= 0 {
+                    pw = pw + 4;
+                }
+                a = a + 1;
+            }
+        }
+    }
     borrow mut tally as &!tw in {
         let t = contents(tw);
         t[engine.k_columns()] = nfields;
@@ -1953,6 +2171,8 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                 while i < n {
                     if bare[i] == 1 {
                         widest = widest + 24 + scale_of(m, which[i]);
+                    } else if bare[i] == 3 {
+                        widest = widest + 24;
                     } else {
                         let l = reader.longest(heap, file, m, g, which[i]);
                         if l < 0 {
@@ -1972,13 +2192,24 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                             borrow mut seen as &!sw in {
                                 borrow part as &pr in {
                                     borrow entries as &er in {
-                                        index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                        borrow lbase as &lr in {
+                                            borrow po as &por in {
+                                                parts_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met, pw, contents(por), contents(lr));
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     met = 0;
+                }
+                borrow mut lbase as &!lw in {
+                    var a = 0;
+                    while a < na {
+                        contents(lw)[a] = 0 - 1;
+                        a = a + 1;
+                    }
                 }
                 var lo = 0;
                 var span = 0 - 1;
@@ -2025,7 +2256,11 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                                         borrow mut seen as &!sw in {
                                             borrow part as &pr in {
                                                 borrow entries as &er in {
-                                                    index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                                    borrow lbase as &lr in {
+                                                        borrow po as &por in {
+                                                            parts_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met, pw, contents(por), contents(lr));
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -2039,7 +2274,7 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                             unbox_slice(heap, entries);
                             room = need;
                             seen = box_slice(heap, room, 0);
-                            part = box_slice(heap, 4 * room * na + 1, 0);
+                            part = box_slice(heap, pw * room + 1, 0);
                             touched = box_slice(heap, 2 * room, 0);
                             entries = box_slice(heap, room, 0 - 1);
                         }
@@ -2047,9 +2282,15 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                         borrow vals as &vr in {
                             borrow sel as &sr in {
                                 borrow mut seen as &!sw in {
-                                    borrow mut part as &!pw in {
+                                    borrow mut part as &!pw2 in {
                                         borrow mut touched as &!ow in {
-                                            met = kept_add(contents(vr), contents(sr), kk, count, place, aggs, contents(sw), contents(pw), contents(ow), met, lo, span);
+                                            borrow fl as &fr in {
+                                                borrow po as &ur in {
+                                                    borrow mut lbase as &!lw in {
+                                                        met = kept_add(contents(vr), contents(sr), kk, count, place, aggs, contents(sw), contents(pw2), contents(ow), met, lo, span, pw, contents(fr), contents(ur), contents(lw));
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2096,7 +2337,11 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                                         var i = 0;
                                         while i < n {
                                             let at = 3 * which[i];
-                                            if bare[i] == 1 {
+                                            if bare[i] == 3 {
+                                                cell[at] = key_of_bits(r[i * kk + at_row]);
+                                                cell[at + 1] = 0;
+                                                cell[at + 2] = 2;
+                                            } else if bare[i] == 1 {
                                                 cell[at] = r[i * kk + at_row];
                                                 cell[at + 1] = 0;
                                                 cell[at + 2] = 2;
@@ -2175,7 +2420,11 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
                     borrow mut seen as &!sw in {
                         borrow part as &pr in {
                             borrow entries as &er in {
-                                index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                borrow lbase as &lr in {
+                                    borrow po as &por in {
+                                        parts_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met, pw, contents(por), contents(lr));
+                                    }
+                                }
                             }
                         }
                     }
@@ -2194,6 +2443,9 @@ fn filtered[&h, &f, &m, &q, &c, &w, &b, &g, &s](heap: &!h Heap, file: &!f File, 
     unbox_slice(heap, part);
     unbox_slice(heap, touched);
     unbox_slice(heap, entries);
+    unbox_slice(heap, fl);
+    unbox_slice(heap, po);
+    unbox_slice(heap, lbase);
     unbox_slice(heap, cells);
     unbox_slice(heap, tally);
     buffer.drop(heap, raw);
@@ -2463,18 +2715,29 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     let na = query.agg_count(tree);
                     var aggs = box_slice(heap, na, 0);
                     var place = 0 - 1;
+                    // a plan whose aggregates take a double read as its bits is grouped by index when it is read filter first alone (`fplace`)
+                    var fplace = 0 - 1;
                     // (with a `--where`, a batch whose rows cannot be kept or dropped by their values alone is read row by row: `kept_rows`)
                     if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
                         borrow bare as &br in {
                             borrow mut aggs as &!aw in {
                                 borrow cols as &kr in {
-                                    place = by_index(tree, contents(kr), m, wanted_columns, contents(br), contents(aw));
+                                    place = by_index(tree, contents(kr), m, wanted_columns, contents(br), contents(aw), false);
+                                    fplace = place;
+                                    if place < 0 {
+                                        fplace = by_index(tree, contents(kr), m, wanted_columns, contents(br), contents(aw), true);
+                                    }
                                 }
                             }
                         }
                         if place >= 0 && query.gkind_raw_at(tree, 0) == 0 {
                             borrow mut bare as &!bw in {
                                 contents(bw)[place] = 2;
+                            }
+                        }
+                        if place < 0 && fplace >= 0 && query.gkind_raw_at(tree, 0) == 0 {
+                            borrow mut bare as &!bw in {
+                                contents(bw)[fplace] = 2;
                             }
                         }
                     }
@@ -2502,11 +2765,11 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                     }
                     // filter first (`filtered`), on threads or not: its groups, and nothing more is read; or not taken, and the file is read as before
                     var first_mode = 0;
-                    if going && mode == 2 && !ordering && fast_ok && !query.reporting(tree) && filtering && place >= 0 {
+                    if going && mode == 2 && !ordering && fast_ok && !query.reporting(tree) && fplace >= 0 {
                         borrow cols as &kr in {
                             borrow bare as &br in {
                                 borrow skip as &sk in {
-                                    if filter_plan(tree, contents(kr), m, wanted_columns, contents(br), place, contents(sk)) {
+                                    if filter_plan(tree, contents(kr), m, wanted_columns, contents(br), fplace, contents(sk), absent) {
                                         first_mode = 1;
                                     }
                                 }
@@ -2523,7 +2786,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             borrow bare as &br in {
                                 borrow aggs as &ag in {
                                     borrow skip as &sk in {
-                                        let (ok, g2, r2) = filtered(heap, file, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(sk), 0, meta.group_count(m), 0, nfields, place, cap, most, max_groups, max_distinct, max_state);
+                                        let (ok, g2, r2) = filtered(heap, file, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(sk), 0, meta.group_count(m), 0, nfields, fplace, cap, most, max_groups, max_distinct, max_state);
                                         taken = ok;
                                         made = g2;
                                         rows_read = r2;
@@ -2550,6 +2813,9 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             p[0] = n;
                             p[1] = nfields;
                             p[2] = place;
+                            if first_mode == 1 {
+                                p[2] = fplace;
+                            }
                             p[3] = delim;
                             p[4] = first_mode;
                             p[5] = absent;
@@ -2632,9 +2898,20 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                             }
                         }
                     }
+                    var bits = false;
+                    borrow bare as &bb in {
+                        bits = any_bits(contents(bb));
+                    }
                     while going {
                         let (rd2, count, why) = reader.next(heap, file, m, rd);
                         rd = rd2;
+                        if bits && why == 0 {
+                            borrow mut rd as &!rw in {
+                                borrow bare as &bb in {
+                                    keys_of_bits(rw, count, contents(bb));
+                                }
+                            }
+                        }
                         if why != 0 {
                             a[engine.k_abort()] = abort_of(why);
                             a[engine.k_err_fn()] = why;
@@ -2786,7 +3063,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                             }
                                             rebuilt = false;
                                         }
-                                        let (s1, size, null_at) = fill_row(cell, at, vals, row, n, wanted_columns, absent, as_csv, m, batch, delim);
+                                        let (s1, size, null_at) = fill_row(cell, at, vals, row, n, wanted_columns, absent, as_csv, m, batch, delim, cap, bits);
                                         shape = s1;
                                         if shape == 73 {
                                             a[engine.k_err_col()] = null_at;

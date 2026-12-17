@@ -23,8 +23,8 @@ pub fn width() -> [] int {
     return 73;
 }
 
-// Add the finite double whose bits are `bits` into the accumulator at `at`.
-pub fn add_bits[&v](acc: &!v vec.Vec[int], at: int, bits: int) -> [] int {
+// The finite double whose bits are `bits` as three pieces to add to limbs p / 32, p / 32 + 1 and p / 32 + 2 (`add_bits`): (p, the pieces).
+fn pieces(bits: int) -> [] (int, int, int, int) {
     let e = bits >> 52 & 0x7ff;
     var m = bits & 0xfffffffffffff;
     var p = 0;
@@ -32,13 +32,19 @@ pub fn add_bits[&v](acc: &!v vec.Vec[int], at: int, bits: int) -> [] int {
         m = m | 0x10000000000000;
         p = e - 1;
     }
-    let i = at + (p >> 5);
     let s = p & 31;
     let a = (m & 0xffffffff) << s;
     let b = m >> 32 << s;
     let c0 = a & 0xffffffff;
     let c1 = (a >> 32) + (b & 0xffffffff);
     let c2 = b >> 32;
+    return (p, c0, c1, c2);
+}
+
+// Add the finite double whose bits are `bits` into the accumulator at `at`.
+pub fn add_bits[&v](acc: &!v vec.Vec[int], at: int, bits: int) -> [] int {
+    let (p, c0, c1, c2) = pieces(bits);
+    let i = at + (p >> 5);
     if bits < 0 {
         vec.set(acc, i, vec.get(acc, i) - c0);
         vec.set(acc, i + 1, vec.get(acc, i + 1) - c1);
@@ -69,6 +75,78 @@ pub fn normalize[&v](acc: &!v vec.Vec[int], at: int) -> [] int {
     }
     vec.set(acc, at + 71, vec.get(acc, at + 71) + carry);
     vec.set(acc, at + 72, 0);
+    return 0;
+}
+
+// **A window** is part of an accumulator kept on its own, for a read that sums many rows of a group before it adds them to the group (pqread's grouping by
+// dictionary index): `window()` limbs, of weights 2^(32 (l0 + j) - 1074), at part[q + j]. `window_add` adds a finite double to it as `add_bits` adds one, with
+// no counter (up to 2^27 doubles, each at most 2^33 to a limb, keep a limb within 64 bits), or answers false when the double's limbs are not in the window;
+// `add_window` adds the window to an accumulator.
+pub fn window() -> [] int {
+    return 8;
+}
+
+// The first limb of a window whose top is two limbs above the double whose bits are `bits` (`window_add`): doubles up to 2^60 times as large and about
+// 2^-96 times as small are in it.
+pub fn window_base(bits: int) -> [] int {
+    let (p, c0, c1, c2) = pieces(bits);
+    var top = (p >> 5) + 4;
+    if top > 71 {
+        top = 71;
+    }
+    if top < window() - 1 {
+        top = window() - 1;
+    }
+    return top - (window() - 1);
+}
+
+pub fn window_add[&p](part: &!p [int], q: int, l0: int, bits: int) -> [] bool {
+    if bits & 0x7fffffffffffffff == 0 {
+        return true;
+    }
+    let (p, c0, c1, c2) = pieces(bits);
+    let i = (p >> 5) - l0;
+    if i < 0 || i + 2 >= window() {
+        return false;
+    }
+    if bits < 0 {
+        part[q + i] = part[q + i] - c0;
+        part[q + i + 1] = part[q + i + 1] - c1;
+        part[q + i + 2] = part[q + i + 2] - c2;
+    } else {
+        part[q + i] = part[q + i] + c0;
+        part[q + i + 1] = part[q + i + 1] + c1;
+        part[q + i + 2] = part[q + i + 2] + c2;
+    }
+    return true;
+}
+
+// Add the window `win`, whose first limb is l0, to the accumulator at `at`. Its limbs are carried first, so each added is in [0, 2^32) but the top, which
+// counts as as many additions as it has 2^33s.
+pub fn add_window[&v, &w](acc: &!v vec.Vec[int], at: int, win: &w [int], l0: int) -> [] int {
+    var carry = 0;
+    var n = vec.get(acc, at + 72) + 1;
+    var j = 0;
+    while j < window() {
+        let x = win[j] + carry;
+        if j + 1 < window() {
+            vec.set(acc, at + l0 + j, vec.get(acc, at + l0 + j) + (x & 0xffffffff));
+            carry = x >> 32;
+        } else {
+            vec.set(acc, at + l0 + j, vec.get(acc, at + l0 + j) + x);
+            if x < 0 {
+                n = n + (0 - x >> 33);
+            } else {
+                n = n + (x >> 33);
+            }
+        }
+        j = j + 1;
+    }
+    if 134217728 <= n {
+        normalize(acc, at);
+    } else {
+        vec.set(acc, at + 72, n);
+    }
     return 0;
 }
 

@@ -28,7 +28,7 @@ MUTANTS = [
     ("the rows a range read are not counted", "par.cho", "a[engine.k_records()] = before + r;", "a[engine.k_records()] = before;"),
     ("a range that passes --max-rows is taken", "par.cho", "var fits = before < most && before + r <= most;", "var fits = true;"),
     ("a range that would fill the page is taken", "par.cho", "if a[engine.k_emitted()] + e > limit {", "if false {"),
-    ("the merge of a sum drops the high half of the range", "agg.cho", "a = set_at(a, entry * stride + 1 + na + k, mine_high + get_i64(blob, acc_at + 8 * (1 + na + k)));", "a = set_at(a, entry * stride + 1 + na + k, mine_high);"),
+    ("the merge of a sum drops the high half of the range", "agg.cho", "a = set_at(a, entry * stride + 1 + na + k, mine_high + r[1 + na + k]);", "a = set_at(a, entry * stride + 1 + na + k, mine_high);"),
     ("the merge of a sum replaces the total with the range's", "agg.cho", "a = set_at(a, entry * stride + 1 + k, mine + theirs);", "a = set_at(a, entry * stride + 1 + k, theirs);"),
     ("a range that reaches the limit is taken, and the ragged rows after its last row with it", "par.cho", "if !filtering && a[engine.k_emitted()] + e >= limit && r > 0 {", "if false {"),
     ("a range that passes the byte budget is taken", "par.cho", "if have + payload_len + 2 > budget {", "if have + payload_len + 2 > budget + 100000 {"),
@@ -53,7 +53,7 @@ MUTANTS = [
     ("a bound that would be passed is not noticed", "agg.cho", "if size + new_groups > max_groups || pairs + new_pairs > max_distinct || held + new_bytes > max_state {", "if false {"),
     ("distinct values of a range are not added", "agg.cho", "a = set_at(a, entry * stride + 1 + k, mine + fr[i * na + k]);", "a = set_at(a, entry * stride + 1 + k, mine);"),
     ("a minimum is merged as a maximum", "agg.cho", "} else if function == 2 && theirs < mine {", "} else if function == 2 && theirs > mine {"),
-    ("the count of a range is not added", "agg.cho", "a = set_at(a, entry * stride, before + get_i64(blob, acc_at));", "a = set_at(a, entry * stride, before);"),
+    ("the count of a range is not added", "agg.cho", "a = set_at(a, entry * stride, before + r[0]);", "a = set_at(a, entry * stride, before);"),
     ("a negative integer is read as a large one", "agg.cho", "    if top >= 128 {\n        top = top - 256;\n    }", ""),
     ("a new group is kept under an empty key", "agg.cho", "                        m = gmap.put_new(heap, m, key, gmap.hash(key));", "                        m = gmap.put_new(heap, m, key[0..0], gmap.hash(key));"),
     # handing over
