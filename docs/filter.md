@@ -288,7 +288,7 @@ and 17 MB when 100,000 groups are kept (`--group id`, stopped by `--max-groups`)
 | the grammar's errors are at the stated offsets | `test_filter.py` (24 expressions, offset and wording) |
 | integers are exact, sums are exact and never wrap or refuse | `test_filter.py`: the edges of 64 bits, signs, 14 non-integers, sums past 64 bits against Python's `int` |
 | group order does not depend on the rows' order | `test_group_order_is_the_same_whatever_the_order_of_rows` |
-| `--having` keeps the groups its expression says, before the top and the page, on any number of threads and every reader | `tests/having.sh`: 85 checks, against awk's counts and sums over 997 groups of 21 to 1,267 rows; decimals, means, typed group columns, `--rename`, sums past 64 bits, two columns compared, the refusals at their offsets, JSON lines, Parquet, both joins, `--explain`; 26 planted bugs, all caught |
+| `--having` keeps the groups its expression says, before the top and the page, on any number of threads and every reader | `tests/having.sh`: 94 checks, against awk's counts and sums over 997 groups of 21 to 1,267 rows; decimals, means, typed group columns, `--rename`, a `--top` past what was kept, sums past 64 bits, two columns compared, the refusals at their offsets, JSON lines, Parquet, both joins, `--explain`; 27 planted bugs, all caught |
 | paging a filter or a grouping equals slicing | `test_filter_pages`, `test_group_pages_and_csv` |
 | every rule has a fixture, exit code and summary | `test_rules.py` |
 | memory is flat and the group bounds hold | `test_memory.py` |

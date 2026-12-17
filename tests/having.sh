@@ -112,16 +112,18 @@ has "the old label is no column of the answer" "$out" '"rule":"column.unknown"'
 has "  with the flag, the name, where it is and what there is" "$out" '"detail":{"flag":"--having","column":"count","offset":0,"available":["k","n"]}'
 
 # a sum past 64 bits is printed in full, and compared by its sign with a value and by its digits with another
-printf 'g,v,w\na,9000000000000000000,1\na,9000000000000000000,1\nb,-9000000000000000000,1\nb,-9000000000000000000,1\nc,5,1\nd,9000000000000000000,9000000000000000000\nd,9000000000000000000,9000000000000000001\n' > o.csv
+printf 'g,v,w\na,9000000000000000000,1\na,9000000000000000000,1\nb,-9000000000000000000,1\nb,-9000000000000000000,1\nc,5,1\nd,9000000000000000000,9000000000000000000\nd,9000000000000000000,9000000000000000001\ne,9000000000000000000,9000000000000000000\ne,9000000000000000000,9000000000000000000\n' > o.csv
 big() { "$table" --group g --agg sum:v,sum:w --having "$1" --format csv o.csv | tail -n +2 | cut -d, -f1 | tr -d '\n'; }
-same "past 64 bits: > 100" "ad" "$(big "'sum:v' > 100")"
+same "past 64 bits: > 100" "ade" "$(big "'sum:v' > 100")"
 same "past 64 bits: < 0" "b" "$(big "'sum:v' < 0")"
-same "past 64 bits: = 5 and != 5" "c abd" "$(big "'sum:v' = 5") $(big "'sum:v' != 5")"
-same "past 64 bits: in and not in" "c abd" "$(big "'sum:v' in (5, 7)") $(big "'sum:v' not in (5, 7)")"
+same "past 64 bits: = 5 and != 5" "c abde" "$(big "'sum:v' = 5") $(big "'sum:v' != 5")"
+same "past 64 bits: in and not in" "c abde" "$(big "'sum:v' in (5, 7)") $(big "'sum:v' not in (5, 7)")"
 same "past 64 bits: two sums compared" "bd" "$(big "'sum:w' > ('sum:v')")"
-same "past 64 bits: two sums compared, <=" "ac" "$(big "'sum:w' <= ('sum:v')")"
+same "past 64 bits: two sums compared, <=" "ace" "$(big "'sum:w' <= ('sum:v')")"
 same "past 64 bits: the longer of one sign is the larger" "ac" "$(big "'sum:v' > ('sum:w')")"
 same "past 64 bits: a negative one is smaller than a positive" "bd" "$(big "'sum:v' < ('sum:w')")"
+same "past 64 bits: two equal sums, >=" "bde" "$(big "'sum:w' >= ('sum:v')")"
+same "past 64 bits: two equal sums, = and !=" "e abcd" "$(big "'sum:w' = ('sum:v')") $(big "'sum:w' != ('sum:v')")"
 
 # two columns of the answer compared, of one type; of two types refused, as --where refuses them
 same "'sum:v' > (count)" "$(oracle "s > c")" "$(mine "'sum:v' > (count)")"
