@@ -246,7 +246,7 @@ class Rules(unittest.TestCase):
             ("value.timestamp-offset-present", root + ["--group", "a:datetime", "dt_time.csv"], None),
             ("value.timezone-unsupported", root + ["--group", "a:timestamp", "dt_zone.csv"], None),
             ("query.syntax", root + ["--query", "selct a from 'ok.csv'"], None),
-            ("query.unsupported", root + ["--query", "select a from 'ok.csv' where b like 'x%'"], None),
+            ("query.unsupported", root + ["--query", "select a from 'ok.csv' where b like 'x_'"], None),
             ("query.mixed-and-or", root + ["--query", "select a from 'ok.csv' where a = 1 or b = 2 and a = 3"], None),
             ("query.group-mismatch", root + ["--query", "select a from 'ok.csv' group by a"], None),
             ("query.too-long", root + ["--query", "select a from 'ok.csv' where b = '" + "x" * 4100 + "'"], None),

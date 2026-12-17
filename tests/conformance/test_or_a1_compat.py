@@ -145,6 +145,11 @@ def hint_moved(argv):
     return expr is not None and expr[0] == "query" and rename_b1.j3b_hint_moved(expr[1])
 
 
+def text_q18(reading):
+    """Whether a reading is a refusal whose expected text docs/query.md section 18 rewrote to name starts_with and ends_with (an operator, after not, on a typed column)."""
+    return reading is not None and any(isinstance(x, str) and "starts_with" in x for x in reading)
+
+
 def as_doc(r):
     try:
         lines = r.stdout.decode("utf-8").splitlines()
@@ -200,6 +205,9 @@ class Compat(unittest.TestCase):
                     continue                      # slice B1 reads it differently from slice A2: held by test_rename_b1_compat.py
                 if hint_moved(argv):
                     self.assertEqual((row[1], row[2]), (g_status, g_rule), cid)      # slice J3b rewrote the hint of the features join and subquery: held by test_join_j3b.py
+                    continue
+                if text_q18(r_new):
+                    self.assertEqual((row[1], row[2]), (g_status, g_rule), cid)      # section 18 rewrote the expected text: held by the Offsets tests against or_a1.EXPECTED
                     continue
                 self.assertEqual((row[1], row[2], row[3]), (g_status, g_rule, g_sha), "%s %r: read the same by both grammars, so main's bytes" % (cid, expr))
                 if cid in a0:

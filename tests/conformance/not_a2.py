@@ -23,7 +23,7 @@ from or_a1 import DEPTH, LEAVES, VALUES, Refused, connective, dec_suffix, gap, g
 
 EXPECTED = dict(O.EXPECTED)
 EXPECTED[23] = "( after not"
-EXPECTED[24] = "in or contains after not"
+EXPECTED[24] = "in, contains, starts_with or ends_with after not"
 
 COMPLEMENT = {"=": "!=", "!=": "=", "<": ">=", "<=": ">", ">": "<=", ">=": "<"}
 

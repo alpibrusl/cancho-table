@@ -287,7 +287,7 @@ fn dotted_bare[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &m [int], tok: int) 
     var ok = false;
     borrow alias as &ar in {
         borrow own as &nr in {
-            ok = is_identifier(buffer.bytes(ar)) && is_identifier(buffer.bytes(nr)) && !bytes.equal(buffer.bytes(nr), "and") && !bytes.equal(buffer.bytes(nr), "in") && !bytes.equal(buffer.bytes(nr), "contains");
+            ok = is_identifier(buffer.bytes(ar)) && is_identifier(buffer.bytes(nr)) && !bytes.equal(buffer.bytes(nr), "and") && !bytes.equal(buffer.bytes(nr), "in") && !bytes.equal(buffer.bytes(nr), "contains") && !bytes.equal(buffer.bytes(nr), "starts_with") && !bytes.equal(buffer.bytes(nr), "ends_with");
         }
     }
     buffer.drop(heap, alias);
@@ -307,7 +307,7 @@ fn put_where_column[&h, &q, &m](heap: &!h Heap, out: buffer.Buffer, q: &q [byte]
         let n = buffer.bytes(nr);
         if is_position(m, tok) {
             o = buffer.append(heap, o, n);
-        } else if is_identifier(n) && !bytes.equal(n, "and") && !bytes.equal(n, "in") && !bytes.equal(n, "contains") {
+        } else if is_identifier(n) && !bytes.equal(n, "and") && !bytes.equal(n, "in") && !bytes.equal(n, "contains") && !bytes.equal(n, "starts_with") && !bytes.equal(n, "ends_with") {
             o = buffer.append(heap, o, n);
         } else if !own && dotted_bare(heap, q, m, tok) {
             // a column of the second table of a join, alias.name, is one word of the grammar when both halves are plain words
@@ -523,8 +523,16 @@ fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.V
                 text = buffer.append(heap, text, "in (");
             } else if op == 8 {
                 text = buffer.append(heap, text, "not in (");
+            } else if op == 9 && m[at + 5] == 2 {
+                text = buffer.append(heap, text, "not starts_with ");
+            } else if op == 9 && m[at + 5] == 3 {
+                text = buffer.append(heap, text, "not ends_with ");
             } else if op == 9 {
                 text = buffer.append(heap, text, "not contains ");
+            } else if op == 6 && m[at + 5] == 2 {
+                text = buffer.append(heap, text, "starts_with ");
+            } else if op == 6 && m[at + 5] == 3 {
+                text = buffer.append(heap, text, "ends_with ");
             } else if op == 6 {
                 text = buffer.append(heap, text, "contains ");
             } else if op == 0 {
@@ -560,10 +568,18 @@ fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.V
                     info = vec.push(heap, info, t);
                     maps = maps + 1;
                 }
-                if m[at + 5] == 1 {
-                    // `like '%text%'`: the string without its first and last byte, the wildcards
+                if m[at + 5] >= 1 && m[at + 5] <= 3 {
+                    // `like '%text%'`, `'text%'`, `'%text'`: the string without the wildcards at its ends
+                    var from = qarena.tok_start(m, tok) + 1;
+                    var to = qarena.tok_end(m, tok) - 1;
+                    if m[at + 5] != 2 {
+                        from = from + 1;
+                    }
+                    if m[at + 5] != 3 {
+                        to = to - 1;
+                    }
                     text = buffer.push(heap, text, byte_of(39));
-                    text = buffer.append(heap, text, q[qarena.tok_start(m, tok) + 2..qarena.tok_end(m, tok) - 2]);
+                    text = buffer.append(heap, text, q[from..to]);
                     text = buffer.push(heap, text, byte_of(39));
                 } else {
                     text = buffer.append(heap, text, q[qarena.tok_start(m, tok)..qarena.tok_end(m, tok)]);

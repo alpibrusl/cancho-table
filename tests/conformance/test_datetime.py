@@ -403,7 +403,7 @@ class Surface(unittest.TestCase):
         for text in ("d:date contains 'x'", "ts:timestamp contains 'x'", "w:datetime contains 'x'", "d:date not contains 'x'", "ts:timestamp not contains '2026'"):
             r = self.go("--where", text)
             self.assertEqual((r.first_rule(), r.status), ("where.syntax", 2), text)
-            self.assertIn("contains compares text", r.error()["detail"]["expected"])
+            self.assertIn("starts_with and ends_with compare text", r.error()["detail"]["expected"])
             self.assertIn(":date, :timestamp or :datetime", r.error()["detail"]["expected"])
 
     def test_a_literal_is_read_by_the_cells_reader(self):

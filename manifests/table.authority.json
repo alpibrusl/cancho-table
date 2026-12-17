@@ -1089,6 +1089,7 @@
     "text",
     "text",
     "text_limit",
+    "text_op",
     "time",
     "time_shape",
     "time_status",
@@ -1194,5 +1195,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 2051
+  "functions": 2052
 }

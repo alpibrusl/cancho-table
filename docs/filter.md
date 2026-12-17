@@ -29,9 +29,10 @@ EXPR   := ALL | ANY | UNIT
 ALL    := UNIT "and" UNIT { "and" UNIT }
 ANY    := UNIT "or" UNIT { "or" UNIT }
 UNIT   := COND | "(" EXPR ")" | "not" "(" EXPR ")"
-COND   := COLUMN OP VALUE | COLUMN OP "(" COLUMN ")" | COLUMN "contains" VALUE | COLUMN "in" "(" VALUE { "," VALUE } ")"
-        | COLUMN "not" "contains" VALUE | COLUMN "not" "in" "(" VALUE { "," VALUE } ")"
+COND   := COLUMN OP VALUE | COLUMN OP "(" COLUMN ")" | COLUMN TEXTOP VALUE | COLUMN "in" "(" VALUE { "," VALUE } ")"
+        | COLUMN "not" TEXTOP VALUE | COLUMN "not" "in" "(" VALUE { "," VALUE } ")"
 OP     := "=" | "!=" | "<" | "<=" | ">" | ">="
+TEXTOP := "contains" | "starts_with" | "ends_with"
 COLUMN := WORD [":int" | ":dec(" N ")" | ":float" | ":date" | ":timestamp" | ":datetime"]     a header name, or #N the Nth column (1-based); N is a scale, 0 to 18
 VALUE  := WORD
 WORD   := bare | 'quoted'
@@ -41,19 +42,20 @@ WORD   := bare | 'quoted'
 
 A bare word runs to whitespace or one of `' ( ) , = ! < >`; a backslash makes the next
 byte part of it, whatever it is. A quoted word is between single quotes with `''` for a
-quote. `and`, `or`, `not`, `in` and `contains` are lower case and are keywords only where the
+quote. `and`, `or`, `not`, `in`, `contains`, `starts_with` and `ends_with` are lower case and are keywords only where the
 grammar expects them: after a complete unit `and` and `or` are the connectives, at the start
 of a unit they are a column (a column may be called `and` or `or`: `or = x` is a condition,
 `a = 1 or or = 2` has both), and a quoted `'or'` is never a keyword. `not` is a keyword in three
 places only: before a `(` at the start of a unit (`not (a = 1)`), and between a column and `in` or
-`contains` (`a not in (1, 2)`, `a not contains x`). A column called `not` is a column everywhere else
-(`not = 1`, `not in (1)`, `not contains x`, `not not in (1)`, `a = 1 and not != 2`). No expressions, no
+a test of text (`a not in (1, 2)`, `a not contains x`, `a not starts_with x`). A column called `not` is a column everywhere else
+(`not = 1`, `not in (1)`, `not contains x`, `not ends_with x`, `not not in (1)`, `a = 1 and not != 2`), and a column
+called `starts_with` is one before an operator (`starts_with = x`, `starts_with starts_with x`). No expressions, no
 functions.
 
 **`not`** (slice A2 of [`or-and-columns.md`](or-and-columns.md)). `not (EXPR)` is the opposite of
 what is in the parentheses, `COLUMN not in (...)` the opposite of `in`, `COLUMN not contains VALUE`
-the opposite of `contains` (there was no way to say "does not contain"; a typed column is `not in` as it is `in`,
-and `contains` on one is refused as it is, `not contains` too). A `not` changes the answer of a unit
+the opposite of `contains`, and so `not starts_with` and `not ends_with` (a typed column is `not in` as it is `in`,
+and a test of text on one is refused, its `not` too). A `not` changes the answer of a unit
 and nothing else: **which conditions are tried, and so which typed cells are read, is the same with or
 without it** (`not (c:int > 5)` and `c:int <= 5` refuse the same cells, and `not (a = x or c:int > 5)`
 reads `c` for the rows where `a` is not `x`, as `a = x or c:int > 5` does). In the plan it is a swap of the
@@ -62,8 +64,8 @@ two exits of the condition or of the group (`--explain` shows `if_true` and `if_
 bare condition is not offered (`not a = 1` would need a second look ahead to tell it from a column called `not`): it is
 `where.syntax` at the `a`, "( after not", and the repair is the same command with each such condition
 rewritten as its exact opposite (`a != 1`; `not a < 1` is `a >= 1`, `not a in (1, 2)` is `a not in (1, 2)`,
-`not a contains x` is `a not contains x`), offered only if the grammar then takes the whole expression.
-After a column, `not` must be followed by `in` or `contains`: anything else is "in or contains after not". A
+`not a contains x` is `a not contains x`, `not a starts_with x` is `a not starts_with x`), offered only if the grammar then takes the whole expression.
+After a column, `not` must be followed by `in` or a test of text: anything else is "in, contains, starts_with or ends_with after not". A
 `not (` is one of the 8 levels of parentheses.
 
 **`or` and parentheses** (slice A1 of [`or-and-columns.md`](or-and-columns.md)). A level of an
@@ -119,9 +121,11 @@ position and never a keyword.
 **Comparison.** By default **text, bytewise**: the cell's bytes (a quoted field with
 its doubled quotes undone) against the literal's, as unsigned bytes, a shorter value
 first when one is a prefix of the other; no locale, no case folding. So `"10" < "9"`,
-`'Z' < 'a'`, and a non-ASCII value sorts by its UTF-8 bytes. `contains` is a byte
-substring (an empty literal is contained in everything); `in` is equality with any of
-the literals.
+`'Z' < 'a'`, and a non-ASCII value sorts by its UTF-8 bytes. The three tests of text are of
+bytes too: `contains` is a substring, `starts_with` the cell's first bytes and `ends_with` its last
+(the cell `ab` starts and ends with `ab`, and an empty literal is in every cell, at both ends); `in` is
+equality with any of the literals. A test of text decides a row from the cell alone, so it is never
+used to skip a Parquet row group by its least and most values.
 
 **Numeric comparison is opt-in per column**: `bytes:int >= 50000`. The cell must be an
 exact integer: an optional `+` or `-`, then at least one digit, nothing else, within
@@ -148,7 +152,7 @@ in that order (the whole cell against the grammar, then the scale, then the widt
 condition are read the same way at the same scale, so `12.505` against `:dec(2)` is an error of the
 expression at the literal, not of a row. **Equal as numbers**: `1.5` and `1.50` are one value
 (`price:dec(2) = 1.5` matches both), while the same column without a suffix is text and they differ.
-`contains` on a typed column is a syntax error. **One numeric type per column in one plan**:
+A test of text (`contains`, `starts_with`, `ends_with`) on a typed column is a syntax error. **One numeric type per column in one plan**:
 `x:dec(2)` beside `x:int` or `x:dec(3)`, or beside `sum:x`, is `column.type-conflict` (exit 2) before a
 row is read; an unmarked mention is text and mixes freely. The stages after N1 are built: typed
 aggregates, group keys and sort keys of a decimal, `:float` and the type report (below, and `docs/numbers.md`).
@@ -197,7 +201,7 @@ offset into the expression), `detail.expected` (what would have been right there
 words) and `detail.expression`: an empty expression, a missing operator or value, a
 `!` without `=`, `==`, `<>`, a missing `and`, `in` without `(` or with `()`, an unclosed
 quote, a trailing backslash, an `:int` literal that is not an integer or does not fit,
-`contains` or `not contains` on an `:int` column, `not` before a condition or after a column where it does not belong, more than 64 conditions, 1024 values or 8 levels of parentheses. The tests pin
+a test of text or its `not` on a typed column, `not` before a condition or after a column where it does not belong, more than 64 conditions, 1024 values or 8 levels of parentheses. The tests pin
 the offset of each. `and` mixed with `or` at one level is `where.mixed-and-or`, above.
 
 ## Groups

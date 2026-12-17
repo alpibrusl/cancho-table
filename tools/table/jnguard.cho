@@ -18,7 +18,7 @@ import toolbox.fail;
 
 // Whether `word` is one the grammar reads as a keyword where a column may stand.
 fn keyword[&w](word: &w [byte]) -> [] bool {
-    return bytes.equal(word, "and") || bytes.equal(word, "or") || bytes.equal(word, "not") || bytes.equal(word, "in") || bytes.equal(word, "contains");
+    return bytes.equal(word, "and") || bytes.equal(word, "or") || bytes.equal(word, "not") || bytes.equal(word, "in") || bytes.equal(word, "contains") || bytes.equal(word, "starts_with") || bytes.equal(word, "ends_with");
 }
 
 // Column `col` (0-based) of the header `names`/`ends` as an expression of `--where` writes it: its name when it is one word that no other column shares, in single quotes (a quote doubled)

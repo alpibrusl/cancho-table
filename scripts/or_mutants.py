@@ -104,8 +104,8 @@ MUTANTS = [
 # ---- slice A2: `not` (docs/or-and-columns.md section 17)
 A2_MUTANTS = [
     # the grammar of --where: where `not` is a keyword
-    ("not before in is the keyword (a column called not)", "orparse.cho", "!(bytes.equal(buffer.bytes(wr), \"in\") || bytes.equal(buffer.bytes(wr), \"contains\")", "!(bytes.equal(buffer.bytes(wr), \"i\") || bytes.equal(buffer.bytes(wr), \"contains\")"),
-    ("not before contains is the keyword (a column called not)", "orparse.cho", "|| bytes.equal(buffer.bytes(wr), \"contains\") || bytes.equal(buffer.bytes(wr), \"not\"));", "|| bytes.equal(buffer.bytes(wr), \"c\") || bytes.equal(buffer.bytes(wr), \"not\"));"),
+    ("not before in is the keyword (a column called not)", "orparse.cho", "!(bytes.equal(buffer.bytes(wr), \"in\") || expr.text_op(buffer.bytes(wr)) >= 0", "!(bytes.equal(buffer.bytes(wr), \"i\") || expr.text_op(buffer.bytes(wr)) >= 0"),
+    ("not before contains is the keyword (a column called not)", "orparse.cho", "|| expr.text_op(buffer.bytes(wr)) >= 0 || bytes.equal(buffer.bytes(wr), \"not\"));", "|| expr.text_op(buffer.bytes(wr)) > 0 || bytes.equal(buffer.bytes(wr), \"not\"));"),
     ("not before not is the keyword (not not in)", "orparse.cho", "|| bytes.equal(buffer.bytes(wr), \"not\"));", "|| bytes.equal(buffer.bytes(wr), \"n\"));"),
     ("not before a quoted operator word is a column", "orparse.cho", "refuse = quoted2 == 1 || !(", "refuse = !("),
     ("not ( is not a unit", "orparse.cho", "if c == '(' {\n        return (1, j);", "if c == '(' {\n        return (0, 0);"),
@@ -129,7 +129,7 @@ A2_MUTANTS = [
     ("not contains is allowed on a typed column", "expr.cho", "if not_contains && typed != 0 {", "if false {"),
     ("not contains on a typed column is refused at the not", "expr.cho", "return (0, 0, at, 6, at, false);", "return (0, 0, from, 6, from, false);"),
     ("not in is the plain in", "expr.cho", "return (2, 0, after2, 0, 0, true);", "return (2, 0, after2, 0, 0, false);"),
-    ("not contains is the plain contains", "expr.cho", "return (1, 0, after2, 0, 0, true);", "return (1, 0, after2, 0, 0, false);"),
+    ("not contains is the plain contains", "expr.cho", "return (1, not_code, after2, 0, 0, true);", "return (1, not_code, after2, 0, 0, false);"),
     ("a not before neither in nor contains is refused with the words of the operator", "expr.cho", "return (0, 0, at, 24, at, false);", "return (0, 0, at, 2, at, false);"),
     ("a not before neither in nor contains is refused at the not", "expr.cho", "return (0, 0, at, 24, at, false);", "return (0, 0, from, 24, from, false);"),
     # the repair of not COND

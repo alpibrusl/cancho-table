@@ -64,7 +64,7 @@ class Grammar(unittest.TestCase):
                 self.assertEqual((d["offset"], d["expression"]), (offset, expr), got.doc())
                 self.assertTrue(d["expected"])
         # what was expected is said in words, and a keyword is only a keyword unquoted
-        for expr, word in (("a in 5", "( after in"), ("a in (1 2)", ", or )"), ("a", "an operator"), ("a = 5 b", "and"), ("a:int contains 5", "contains compares text"), ("'a = 5", "closing quote")):
+        for expr, word in (("a in 5", "( after in"), ("a in (1 2)", ", or )"), ("a", "an operator"), ("a = 5 b", "and"), ("a:int contains 5", "starts_with and ends_with compare text"), ("'a = 5", "closing quote")):
             self.assertIn(word, self.where(expr).error()["detail"]["expected"], expr)
         got = self.where("a 'contains' x")
         self.assertEqual((got.first_rule(), got.error()["detail"]["offset"]), ("where.syntax", 2))

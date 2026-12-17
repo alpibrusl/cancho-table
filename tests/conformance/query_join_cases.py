@@ -148,7 +148,7 @@ REFUSALS = [
     ("select a.id from 'p.csv' as a join 'b.csv' as b on a.id = b.id and (b.n = 1 or a.v = 1)", "unsupported", "a.v", Q.F_LEFT_IN_ON),
     ("select a.id from 'p.csv' as a join 'b.csv' as b on a.id = b.id and not a.v = 1", "unsupported", "a.v", Q.F_LEFT_IN_ON),
     ("select a.id from 'p.csv' as a join 'b.csv' as b on a.id = b.id and (b.city = 'x' and b.n = 1 or b.n = 2)", "mixed", "or b.n = 2", None),
-    ("select a.id from 'p.csv' as a join 'b.csv' as b on a.id = b.id and b.city like 'x%'", "unsupported", "like", "like"),
+    ("select a.id from 'p.csv' as a join 'b.csv' as b on a.id = b.id and b.city like 'x_'", "unsupported", "like", "like"),
     ("select a.id from 'p.csv' as a join 'b.csv' as b on a.id = b.id and b.n in ()", "syntax", ")", WHAT_VALUE),
     # a semi or anti join gives the left table's columns only
     ("select b.city from 'p.csv' as a semi join 'b.csv' as b on a.id = b.id", "unsupported", "b.city", Q.F_RIGHT_OF_SEMI),

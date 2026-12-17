@@ -318,7 +318,7 @@ pub fn hint(code: int) -> [] &static [byte] {
         return "there is no null (an empty cell is the empty text: = '') and no boolean type";
     }
     if code == 73 {
-        return "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike";
+        return "like takes 'text' (the same as =), '%text%' (contains), 'text%' (starts_with) or '%text' (ends_with), with no other % and no _; there is no ilike";
     }
     if code == 75 {
         return "there is no null: an empty cell is the empty text, x = ''";

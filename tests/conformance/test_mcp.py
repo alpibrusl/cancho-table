@@ -221,7 +221,7 @@ CORPUS = [
     {"file": "data.csv", "rows": True, "limit": 3},
     {"file": "data.csv", "rows": True, "format": "csv", "max-rows": 20},
     {"file": "data.csv", "query": "selct id"},
-    {"file": "data.csv", "query": "select id, status where status like '4%'"},
+    {"file": "data.csv", "query": "select id, status where status like '4_4'"},
     {"file": "data.csv", "query": "select id, status where status = 404 or status = 500 limit 5"},
     {"file": "data.csv", "query": "select id, status where status = 404 or status = 500 and bytes != ''"},
     {"file": "data.csv", "where": "(status = 404 or status = 500) and bytes:int > 90000", "select": "id,status,bytes", "limit": 6},
