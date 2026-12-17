@@ -178,7 +178,7 @@ class Refusals(Base):
         kinds = {row[1] for row in query_cases.ALL_REFUSALS}
         self.assertEqual(kinds, {"syntax", "unsupported", "group-mismatch", "mixed"})
         features = {row[3] for row in query_cases.ALL_REFUSALS if row[1] == "unsupported"}
-        for feature in ("subquery", "join", "count-column", "cast-in-select", "cast-in-group", "column-comparison", "null", "boolean", "like", "between", "is-null",
+        for feature in ("subquery", "join", "count-column", "cast-in-select", "cast-in-group", "column-comparison", "null", "boolean", "like", "is-null",
                         "having", "union", "expression", "empty-name", "order-by-two-keys", "order-by-position", "order-by-dash-name"):
             self.assertIn(feature, features)
 
@@ -631,20 +631,12 @@ class Repairs(Base):
         r = run("--query", "selct a", "f.csv", cwd=self.cwd)
         self.assertEqual([o["argv"][1:] for o in doc(r)["error"]["repair"]["options"]], [["--select", "a", "f.csv"]])
 
-    def test_only_a_pattern_that_is_contains_is_repaired(self):
-        for pattern in ("%a%b%", "%x_y%", "%xy", "x%", "%", "%%", "_x_"):
+    def test_a_pattern_like_does_not_read_has_no_repair(self):
+        # `like 'x'` and `like '%x%'` are read (as = and contains, docs/query.md section 17); before, '%x%' was refused with contains as its repair
+        for pattern in ("%a%b%", "%x_y%", "%xy", "x%", "%", "_x_"):
             with self.subTest(pattern=pattern):
                 r = self.q("select a from 'f.csv' where b like '%s'" % pattern)
                 self.assertEqual((rule_of(r), doc(r)["error"]["repair"]["kind"]), ("query.unsupported", "none"), pattern)
-        r = self.q("select a from 'f.csv' where b like '%it''s%'")
-        self.assertEqual(self.options(r), [["--select", "a", "--where", "b contains 'it''s'", "f.csv"]])
-
-    def test_like(self):
-        r = self.q("select a from 'f.csv' where b like '%x%'")
-        self.assertEqual(self.options(r), [["--select", "a", "--where", "b contains 'x'", "f.csv"]])
-        # a pattern that is not "contains" has none
-        r = self.q("select a from 'f.csv' where b like 'x%'")
-        self.assertEqual((rule_of(r), doc(r)["error"]["repair"]["kind"]), ("query.unsupported", "none"))
 
     def test_group_mismatch(self):
         r = self.q("select a from 'f.csv' group by a")

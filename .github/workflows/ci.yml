@@ -115,6 +115,11 @@ jobs:
         working-directory: table
         run: python3 -W ignore -m unittest discover -s tests/conformance -v
 
+      # between and like in --query (docs/query.md section 17): each query answers the bytes of the flags it stands for.
+      - name: between and like in --query answer as the flags they stand for
+        working-directory: table
+        run: sh tests/query_like_between.sh build/table
+
       # A pattern of Parquet files against the one file of their rows (docs/parquet.md section 1), the files written by cancho-parquet's
       # csv2pq at the revision cancho.toml pins the reader at, built with this job's compiler.
       - name: A pattern of Parquet files answers as the one file of their rows

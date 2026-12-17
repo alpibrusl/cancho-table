@@ -44,6 +44,19 @@ WHAT_SORT_AMBIGUOUS = "an order by name that no earlier column of the answer has
 WHAT_CEILING = "fewer conditions or values: the ceiling is 64 conditions and 1024 values"
 WHAT_DEPTH = "fewer nested parentheses: the ceiling is 8"
 MAX_DEPTH = 8
+LIKE_BETWEEN = True       # whether `like` and `between` are read (docs/query.md section 17); before_q17 reads as the grammar did before them, which the compat tests of the earlier slices use
+
+
+class before_q17:
+    """`with before_q17():` reads as the grammar did before docs/query.md section 17: `like` and `between` are refused as unsupported, with the hints they had."""
+
+    def __enter__(self):
+        global LIKE_BETWEEN
+        self.was, LIKE_BETWEEN = LIKE_BETWEEN, False
+
+    def __exit__(self, *exc):
+        global LIKE_BETWEEN
+        LIKE_BETWEEN = self.was
 MAX_PAIRS = 8
 
 # the join (docs/joins.md sections 2.3 and 20): what is expected, and the features the language leaves out
@@ -437,7 +450,39 @@ class P:
             if not self.eat_sym(","):
                 return out
 
-    def leaf(self, at):
+    def between(self, e, at, word_at, negated, depth):
+        """`x [not] between a and b`: the parenthesised `x >= a and x <= b` (`not (...)`), its parenthesis a level of the ceiling of depth."""
+        if depth >= MAX_DEPTH:
+            raise QueryError("syntax", word_at, expected=WHAT_DEPTH)
+        if len(self.conds) + 2 > MAX_CONDITIONS:
+            raise QueryError("syntax", word_at, expected=WHAT_CEILING)
+        low = {"col": e, "op": ">=", "vals": [self.literal()], "at": at}
+        if self.word() != "and":
+            raise QueryError("syntax", self.peek()[2], expected="and, then the upper bound of between")
+        self.k += 1
+        high = {"col": e, "op": "<=", "vals": [self.literal()], "at": at}
+        self.conds += [low, high]
+        self.wh += (["not"] if negated else []) + ["(", low, "and", high, ")"]
+
+    def like(self, e, word_at, negated):
+        """`x [not] like 'p'`: with no wildcard `=` (`!=`), and '%text%' with no other wildcard `contains 'text'` (`not contains`)."""
+        if e[1] is not None:
+            raise QueryError("syntax", word_at, expected="a typed column is compared with = != < <= > >= or in, not contains")
+        t = self.peek()
+        hint = "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike"
+        if t[0] != "STR":
+            raise QueryError("unsupported", word_at, feature="like", hint=hint)
+        p = t[1]
+        if "%" not in p and "_" not in p:
+            op, v = ("!=" if negated else "="), p
+        elif len(p) >= 2 and p[0] == "%" and p[-1] == "%" and "%" not in p[1:-1] and "_" not in p[1:-1]:
+            op, v = ("not contains" if negated else "contains"), p[1:-1]
+        else:
+            raise QueryError("unsupported", word_at, feature="like", hint=hint)
+        self.k += 1
+        return op, ("str", v, t[2])
+
+    def leaf(self, at, depth=0):
         """One condition, appended to self.conds (the leaves) and to self.items (the where clause in order)."""
         e = self.expr(WHAT_COLUMN)
         w = self.word()
@@ -483,16 +528,33 @@ class P:
                 if e[1] is not None:
                     raise QueryError("syntax", nt[2], expected="a typed column is compared with = != < <= > >= or in, not contains")
                 self.conds.append({"col": e, "op": "not contains", "vals": [self.literal()], "at": at})
-            elif nw in ("like", "ilike"):
-                raise QueryError("unsupported", nt[2], feature="like", hint="contains 'text' finds a substring; there are no patterns")
+            elif not LIKE_BETWEEN and nw in ("like", "ilike", "between"):
+                raise QueryError("unsupported", nt[2], feature="between" if nw == "between" else "like",
+                                 hint="write two conditions: x >= a and x <= b" if nw == "between" else "contains 'text' finds a substring; there are no patterns")
+            elif nw == "like":
+                self.k += 2
+                op, v = self.like(e, nt[2], True)
+                self.conds.append({"col": e, "op": op, "vals": [v], "at": at})
+            elif nw == "ilike":
+                raise QueryError("unsupported", nt[2], feature="like", hint="like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike")
             elif nw == "between":
-                raise QueryError("unsupported", nt[2], feature="between", hint="write two conditions: x >= a and x <= b")
+                self.k += 2
+                return self.between(e, at, nt[2], True, depth)
             else:
                 raise QueryError("syntax", nt[2], expected="in or contains after not")
-        elif w in ("like", "ilike", "between", "is"):
-            feat = {"like": "like", "ilike": "like", "between": "between", "is": "is-null"}[w]
-            hints = {"like": "contains 'text' finds a substring; there are no patterns",
-                     "between": "write two conditions: x >= a and x <= b",
+        elif not LIKE_BETWEEN and w in ("like", "ilike", "between"):
+            raise QueryError("unsupported", t[2], feature="between" if w == "between" else "like",
+                             hint="write two conditions: x >= a and x <= b" if w == "between" else "contains 'text' finds a substring; there are no patterns")
+        elif w == "like":
+            self.k += 1
+            op, v = self.like(e, t[2], False)
+            self.conds.append({"col": e, "op": op, "vals": [v], "at": at})
+        elif w == "between":
+            self.k += 1
+            return self.between(e, at, t[2], False, depth)
+        elif w in ("ilike", "is"):
+            feat = {"ilike": "like", "is": "is-null"}[w]
+            hints = {"like": "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike",
                      "is-null": "there is no null: an empty cell is the empty text, x = ''"}
             raise QueryError("unsupported", t[2], feature=feat, hint=hints[feat])
         else:
@@ -525,7 +587,7 @@ class P:
             self.expect_sym(")", ")")
             self.wh.append(")")
         else:
-            self.leaf(at)
+            self.leaf(at, depth)
 
     def level(self, depth):
         kind = None

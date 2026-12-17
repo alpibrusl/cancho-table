@@ -133,6 +133,12 @@ def expr_b1(argv):
     return expr is not None and expr[0] == "query" and rename_b1.b1_changed(expr[1])
 
 
+def expr_q17(argv):
+    """Whether the expression of a case is a query that docs/query.md section 17 (`like`, `between`) reads differently or answers with a new hint."""
+    expr = expression_of(argv)
+    return expr is not None and expr[0] == "query" and rename_b1.q17_changed(expr[1])
+
+
 def hint_moved(argv):
     """Whether the expression of a case is a query refused as unsupported `join` or `subquery`, whose hint slice J3b rewrote (the hint said there were no joins)."""
     expr = expression_of(argv)
@@ -172,7 +178,7 @@ class Compat(unittest.TestCase):
             row = self.now[cid]
             expr = expression_of(argv)
             r_old = r_new = r_a2 = None
-            b1 = expr_b1(argv) or expr_c0(argv)       # slice B1, and a column on the right (docs/column-comparison.md): read differently from slice A2, held by their own tests
+            b1 = expr_b1(argv) or expr_c0(argv) or expr_q17(argv)       # slice B1, a column on the right (docs/column-comparison.md), like and between (docs/query.md section 17): held by their own tests
             if expr is not None and expr[0] == "where":
                 r_old, r_new = reading_where(expr[1], True), reading_where(expr[1], False)
             elif expr is not None:

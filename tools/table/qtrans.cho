@@ -560,7 +560,14 @@ fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.V
                     info = vec.push(heap, info, t);
                     maps = maps + 1;
                 }
-                text = buffer.append(heap, text, q[qarena.tok_start(m, tok)..qarena.tok_end(m, tok)]);
+                if m[at + 5] == 1 {
+                    // `like '%text%'`: the string without its first and last byte, the wildcards
+                    text = buffer.push(heap, text, byte_of(39));
+                    text = buffer.append(heap, text, q[qarena.tok_start(m, tok) + 2..qarena.tok_end(m, tok) - 2]);
+                    text = buffer.push(heap, text, byte_of(39));
+                } else {
+                    text = buffer.append(heap, text, q[qarena.tok_start(m, tok)..qarena.tok_end(m, tok)]);
+                }
                 v = v + 1;
             }
             if op == 7 || op == 8 {
