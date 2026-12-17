@@ -643,6 +643,359 @@ pub fn build_only_g[&h, &t, &q, &c, &w, &x, &a, &z, &k, &m](heap: &!h Heap, jt: 
     return (groups2, escr2, kept2, jrec2);
 }
 
+// THE GROUPED JOIN OF A PARQUET FILE BY ITS KEY'S INDEX (docs/joins.md section 26). A FILE that is Parquet, joined (inner or
+// left) on one key of text with a `--join` file that holds each key once, in a plan of one group column of text (a column of
+// the `--join` file, or the key) whose aggregates are counts, or sums, least or most of plain integers of the FILE: every row
+// of a row group whose key has the same dictionary index makes the same joined row but for those integers, so it goes to the
+// same group. The first row of each index in its row group is made a record (its key and its integers as the text has them)
+// and joined and grouped as any row (`probe_g`), meeting any refusal where the text would; each later row of the index is
+// counted as a joined row and its integers are added up, and the sums go to that row's group when the row group ends
+// (`agg.add_more`, as `pqread` groups a file by index). A row with no index (its key on a page written plain) or with a null
+// is read as any row, its null the empty cell (`--absent empty`), or refused where the text refuses it. A row read as any
+// row is refused as a line past `--max-line-bytes` where the text would be (its record is the text's line), and an index
+// whose first record is within 21 bytes an integer of that bound has all its rows read so. It is so only when the footer says
+// that no row is past `--max-rows` or `--max-join-rows`; else the text is read.
+
+// The plan of the read by index, or [0]: [0] 1, [1] the columns read (w), [2] the group's column of the joined row, [3] the
+// aggregates (na), [4 + a] the place of aggregate a's column among those read or -1, [4 + na + i] the i-th column read (the
+// key first), [4 + na + w + i] how it is read (2 the key's index, 1 an integer).
+fn pq_plan[&h, &s, &t, &q, &c, &k](heap: &!h Heap, src: &s pqlines.Src, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], keys: &k [int], np: int, jtype: int, simple: bool, full: bool, push_p: bool, filtering: bool, fast_ok: bool, mode: int, most: int, max_join: int) -> [heap] Box[[int]] {
+    let no = box_slice(heap, 1, 0);
+    if !pqlines.fresh(src) || jtype > 1 || full || !simple || push_p || filtering || !fast_ok || mode != 2 || query.count_of(tree, 4) != 0 {
+        return no;
+    }
+    if query.count_of(tree, 2) != 1 || query.gkind_raw_at(tree, 0) != 0 || jtab.distinct(jt) != jtab.rows_of(jt) {
+        return no;
+    }
+    let pkey = keys[0];
+    if pkey < 0 || pkey >= np || pkey >= pqlines.columns(src) || !pqlines.index_kind(src, pkey) {
+        return no;
+    }
+    let base = query.group_base(tree);
+    let gc = cols[base];
+    if gc < np && gc != pkey {
+        return no;
+    }
+    let na = query.agg_count(tree);
+    // every name but the group's is the column of an aggregate that is not a count: a plain integer of the FILE, read as one
+    var k = 0;
+    while k < query.name_count(tree) {
+        if k != base {
+            let c = cols[k];
+            var by_agg = false;
+            var a = 0;
+            while a < na {
+                let function = query.agg_at(tree, a, 0);
+                if function != 0 && query.agg_at(tree, a, 1) == k {
+                    by_agg = true;
+                    if function == 4 || query.agg_at(tree, a, 2) != 1 {
+                        return no;
+                    }
+                }
+                a = a + 1;
+            }
+            if !by_agg || c < 0 || c >= np || c == pkey || !pqlines.plain_int(src, c) {
+                return no;
+            }
+        }
+        k = k + 1;
+    }
+    let total = pqlines.rows_total(src);
+    if total > most || total > max_join {
+        return no;
+    }
+    // the columns read: the key, then each aggregate's column once
+    unbox_slice(heap, no);
+    var plan = box_slice(heap, 4 + 3 * na + 4, 0);
+    borrow mut plan as &!pw in {
+        let p = contents(pw);
+        var which = box_slice(heap, na + 1, 0);
+        var w = 1;
+        borrow mut which as &!ww in {
+            let wh = contents(ww);
+            wh[0] = pkey;
+            var a = 0;
+            while a < na {
+                p[4 + a] = 0 - 1;
+                if query.agg_at(tree, a, 0) != 0 {
+                    let c = cols[query.agg_at(tree, a, 1)];
+                    var at = 0 - 1;
+                    var i = 1;
+                    while i < w {
+                        if wh[i] == c {
+                            at = i;
+                        }
+                        i = i + 1;
+                    }
+                    if at < 0 {
+                        wh[w] = c;
+                        at = w;
+                        w = w + 1;
+                    }
+                    p[4 + a] = at;
+                }
+                a = a + 1;
+            }
+            p[0] = 1;
+            p[1] = w;
+            p[2] = gc;
+            p[3] = na;
+            var i = 0;
+            while i < w {
+                p[4 + na + i] = wh[i];
+                p[4 + na + w + i] = 1;
+                i = i + 1;
+            }
+            p[4 + na + w] = 2;
+        }
+        unbox_slice(heap, which);
+    }
+    return plan;
+}
+
+// The dictionary indexes of a row group that are grouped by index (`probe_pq`); a row of a larger index is read as any row.
+fn pq_indexes() -> [] int {
+    return 16384;
+}
+
+// The record of a row of the bare read, as the FILE's text has it: the key, the integers read, every other cell empty.
+fn pq_record[&h, &s, &p](heap: &!h Heap, rec: buffer.Buffer, src: &s pqlines.Src, plan: &p [int], row: int, np: int, delim: int) -> [heap] buffer.Buffer {
+    let na = plan[3];
+    let w = plan[1];
+    var b = rec;
+    borrow mut b as &!bw in {
+        buffer.clear(bw);
+    }
+    var c = 0;
+    while c < np {
+        if c > 0 {
+            b = buffer.push(heap, b, byte_of(delim));
+        }
+        var at = 0 - 1;
+        var i = 0;
+        while i < w {
+            if plan[4 + na + i] == c {
+                at = i;
+            }
+            i = i + 1;
+        }
+        if at >= 0 && pqlines.bare_mark(src, row, at) == 1 {
+            // a null: the empty cell
+        } else if at == 0 {
+            b = pqlines.put(heap, b, pqlines.bare_text(src, row, 0), delim);
+        } else if at > 0 {
+            b = agg.put_int(heap, b, pqlines.bare_value(src, row, at));
+        }
+        c = c + 1;
+    }
+    return b;
+}
+
+// The probe of `pq_plan`: what `probe_pass3`'s loop does, a row group of the FILE at a time. Answers the source (whose fault,
+// if the read met one, is the refusal), the groups and the buffers.
+fn probe_pq[&h, &f, &p, &t, &q, &c, &w, &x, &z, &a, &k, &m, &g](heap: &!h Heap, file: &!f File, src0: pqlines.Src, plan: &p [int], jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], cells: &!w [int], bcells: &!x [int], st: &!z [int], a: &!a [int], keys: &k [int], kmap: &m [int], groups0: agg.Groups, escr0: buffer.Buffer, kept0: buffer.Buffer, jrec0: buffer.Buffer, kscr0: buffer.Buffer, kbuf0: buffer.Buffer, np: int, nb: int, delim: int, g: &g [int], filtering: bool, fast_ok: bool, max_join: int, cap: int) -> [heap, file_read] (pqlines.Src, agg.Groups, buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer) {
+    let na = plan[3];
+    let w = plan[1];
+    let gc = plan[2];
+    var src = pqlines.bare_open(heap, src0, plan[4 + na..4 + na + w], plan[4 + na + w..4 + na + 2 * w]);
+    var groups = groups0;
+    var escr = escr0;
+    var kept = kept0;
+    var jrec = jrec0;
+    var kscr = kscr0;
+    var kbuf = kbuf0;
+    var rec = buffer.empty(heap, 256);
+    // for each index of the row group below `pq_indexes()`: the entry of its group (-3 not met yet, -1 no joined row, -2 each of
+    // its rows read as any row), its later rows, and their sums (4 integers an aggregate: the low 32 bits, the rest, the least,
+    // the most); a row of a larger index, or of none, is read as any row
+    let most_k = pq_indexes();
+    var entries = box_slice(heap, most_k, 0 - 3);
+    var counts = box_slice(heap, most_k, 0);
+    var part = box_slice(heap, 4 * na * most_k + 1, 0);
+    var touched = box_slice(heap, most_k, 0);
+    var nt = 0;
+    var in_group = 0 - 1;
+    var going = true;
+    borrow mut entries as &!enw in {
+        borrow mut counts as &!cnw in {
+            borrow mut part as &!ptw in {
+                borrow mut touched as &!tow in {
+                    let en = contents(enw);
+                    let cn = contents(cnw);
+                    let pt = contents(ptw);
+                    let to = contents(tow);
+                    while going {
+                        let (s2, n, f) = pqlines.bare_next(heap, file, src);
+                        src = s2;
+                        if f != 0 {
+                            src = pqlines.bare_fault(src, f, plan[4 + na..4 + na + w], st[s_probe()] + 1);
+                            a[engine.k_stop()] = 1;
+                            going = false;
+                        } else if n == 0 {
+                            going = false;
+                        }
+                        var here = in_group;
+                        borrow src as &sr in {
+                            if n > 0 {
+                                here = pqlines.bare_group(sr);
+                            }
+                        }
+                        if !going || here != in_group {
+                            // the later rows of each index of the row group that ended go to the group of its first
+                            var t = 0;
+                            while t < nt {
+                                let k = to[t];
+                                if en[k] >= 0 && cn[k] > 0 && a[engine.k_abort()] == 0 && a[engine.k_stop()] == 0 {
+                                    borrow mut groups as &!gw in {
+                                        agg.add_more(gw, tree, en[k], cn[k], pt[4 * na * k..4 * na * (k + 1)]);
+                                    }
+                                }
+                                en[k] = 0 - 3;
+                                cn[k] = 0;
+                                t = t + 1;
+                            }
+                            nt = 0;
+                            in_group = here;
+                        }
+                        var row = 0;
+                        while going && row < n {
+                            st[s_probe()] = st[s_probe()] + 1;
+                            let number = st[s_probe()] + 1;
+                            var k = 0 - 1;
+                            // the first column of the file (in its order) that is null in the row, or -1
+                            var null_col = 0 - 1;
+                            var nulls_ok = true;
+                            borrow src as &sr in {
+                                // the key keeps its text, and its value is its index, or -1 (a null, a page written plain)
+                                k = pqlines.bare_value(sr, row, 0);
+                                nulls_ok = pqlines.nulls_empty(sr);
+                                var i = 0;
+                                while i < w {
+                                    let fc = plan[4 + na + i];
+                                    if pqlines.bare_mark(sr, row, i) == 1 && (null_col < 0 || fc < null_col) {
+                                        null_col = fc;
+                                    }
+                                    i = i + 1;
+                                }
+                            }
+                            var e = 0 - 2;
+                            if k >= 0 && k < most_k {
+                                e = en[k];
+                            }
+                            if null_col >= 0 && !nulls_ok {
+                                // refused as the text refuses it: the row is not joined
+                                src = pqlines.null_fault(src, null_col, st[s_probe()]);
+                                a[engine.k_stop()] = 1;
+                                going = false;
+                                e = 0 - 4;
+                            } else if null_col >= 0 && e >= 0 - 1 {
+                                // a null, read as any row; its index's group is the one its first row went to
+                                e = 0 - 2;
+                            }
+                            var length = 0;
+                            if e == 0 - 3 || e == 0 - 2 {
+                                // a row read as any row: its record, joined and grouped by `probe_g`
+                                borrow src as &sr in {
+                                    rec = pq_record(heap, rec, sr, plan, row, np, delim);
+                                }
+                                borrow rec as &rr in {
+                                    length = buffer.size(rr);
+                                }
+                                if length > cap {
+                                    // the text's line past --max-line-bytes: refused there, before the row is counted
+                                    st[s_probe()] = st[s_probe()] - 1;
+                                    a[engine.k_abort()] = 4;
+                                    a[engine.k_abort_line()] = number;
+                                    a[engine.k_long()] = length;
+                                    going = false;
+                                    e = 0 - 4;
+                                }
+                            }
+                            if e == 0 - 3 || e == 0 - 2 {
+                                let before = st[s_produced()];
+                                borrow rec as &rr in {
+                                    let (fields, open, wrong) = reader.fields(buffer.bytes(rr), delim, cells, np);
+                                    let (g2, e2, k2, j2, q2, b2) = probe_g(heap, jt, tree, cols, cells, bcells, buffer.bytes(rr), number, st, a, keys, kmap, groups, escr, kept, jrec, kscr, kbuf, np, nb, delim, g[0], g[1], g[2], filtering, fast_ok, max_join);
+                                    groups = g2;
+                                    escr = e2;
+                                    kept = k2;
+                                    jrec = j2;
+                                    kscr = q2;
+                                    kbuf = b2;
+                                }
+                                if e == 0 - 3 {
+                                    // the first row of the index in its row group: the group it went to, for the rows after it
+                                    var entry = 0 - 2;
+                                    let made = st[s_produced()] - before;
+                                    if made == 0 {
+                                        entry = 0 - 1;
+                                    } else if made == 1 && cells[3 * gc + 2] == 0 && length + 21 * (w - 1) < cap {
+                                        borrow jrec as &jr in {
+                                            let (g3, found) = agg.entry_of_text(heap, groups, buffer.bytes(jr)[cells[3 * gc]..cells[3 * gc + 1]]);
+                                            groups = g3;
+                                            if found >= 0 {
+                                                entry = found;
+                                            }
+                                        }
+                                    }
+                                    en[k] = entry;
+                                    cn[k] = 0;
+                                    var q = 0;
+                                    while q < na {
+                                        pt[4 * (k * na + q)] = 0;
+                                        pt[4 * (k * na + q) + 1] = 0;
+                                        pt[4 * (k * na + q) + 2] = 9223372036854775807;
+                                        pt[4 * (k * na + q) + 3] = 0 - 9223372036854775807 - 1;
+                                        q = q + 1;
+                                    }
+                                    to[nt] = k;
+                                    nt = nt + 1;
+                                }
+                            } else if e >= 0 {
+                                // a later row of the index: one joined row more, its integers added up
+                                st[s_produced()] = st[s_produced()] + 1;
+                                a[engine.k_records()] = st[s_produced()];
+                                cn[k] = cn[k] + 1;
+                                var q = 0;
+                                while q < na {
+                                    let at = plan[4 + q];
+                                    if at > 0 {
+                                        var v = 0;
+                                        borrow src as &sr in {
+                                            v = pqlines.bare_value(sr, row, at);
+                                        }
+                                        let o = 4 * (k * na + q);
+                                        pt[o] = pt[o] + (v & 0xffffffff);
+                                        pt[o + 1] = pt[o + 1] + (v >> 32);
+                                        if v < pt[o + 2] {
+                                            pt[o + 2] = v;
+                                        }
+                                        if v > pt[o + 3] {
+                                            pt[o + 3] = v;
+                                        }
+                                    }
+                                    q = q + 1;
+                                }
+                            }
+                            // e == -1: an inner join's row whose key the `--join` file does not have: no joined row
+                            if a[engine.k_stop()] == 1 || a[engine.k_abort()] != 0 {
+                                going = false;
+                            }
+                            row = row + 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    buffer.drop(heap, rec);
+    unbox_slice(heap, entries);
+    unbox_slice(heap, counts);
+    unbox_slice(heap, part);
+    unbox_slice(heap, touched);
+    return (src, groups, escr, kept, jrec, kscr, kbuf);
+}
+
 // The probe phase of a join with the filters and the groups of J3 (a copy of `jnread.probe_pass`, which is not changed): the leading run of `--where` is applied to the probe row before its key is read, and the joined
 // rows go to the groups or the sorter when the plan has them. `g` is: 0 max groups (or sort rows), 1 max distinct, 2 the bytes left for the groups, 3 filtering, 4 fast_ok, 5 sort field, 6 sort slot, 7 sort descending.
 // Answers the reader, what was counted, and the buffers: the csv or json rows pending, the scratch of the writers, the escape scratch and the first bytes of a refused cell.
@@ -694,6 +1047,28 @@ pub fn probe_pass3[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z](heap: &!h
             }
             if full {
                 st[jnread.s_full()] = 1;
+            }
+            // a grouped join of a Parquet FILE by its key's index (`pq_plan`), when the footer says it answers as the text does
+            if grouping && !stdin {
+                var pqp = box_slice(heap, 1, 0);
+                borrow src as &sr0 in {
+                    unbox_slice(heap, pqp);
+                    pqp = pq_plan(heap, sr0, jt, tree, cols, keys, np, jtype, simple, full, push_p, filtering, fast_ok, mode, most, max_join);
+                }
+                borrow pqp as &pr in {
+                    if contents(pr)[0] == 1 {
+                        let (s2, g2, e2, k2, j2, q2, b2) = probe_pq(heap, file, src, contents(pr), jt, tree, cols, cells, bcells, st, a, keys, kmap, groups, escr, kept, jrec, kscr, kbuf, np, nb, delim, g, filtering, fast_ok, max_join, cap);
+                        src = s2;
+                        groups = g2;
+                        escr = e2;
+                        kept = k2;
+                        jrec = j2;
+                        kscr = q2;
+                        kbuf = b2;
+                        going = false;
+                    }
+                }
+                unbox_slice(heap, pqp);
             }
             while going {
                 var status = 9;

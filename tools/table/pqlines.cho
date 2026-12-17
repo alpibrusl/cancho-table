@@ -6,7 +6,9 @@ module pqlines;
 // the file one batch of rows at a time and handed to the same line reader the csv sides use (`toolbox.lines`), so every
 // pass of a join reads it as it reads a csv file. The text is the text `pq2csv` writes, in the side's delimiter: an empty
 // string is "", a cell holding the delimiter, a quote, a CR or an LF is quoted, and a null is refused (parse.parquet-null)
-// or, with `--absent empty`, the empty cell. Every column of the file is read: the joined row has them all.
+// or, with `--absent empty`, the empty cell. Once the plan is known, `prune` keeps the columns it names (with the keys and
+// the columns of `--join-where`): the others are not decoded, and their cells are empty, their delimiters kept, so each
+// cell is where it was.
 //
 // A fault of the file (or a refused null) ends the side's text, so each pass ends there; the run then names the Parquet
 // rule (`abort`, `err_row`, `err_col`, `err_fn`) ahead of any other refusal of that side.
@@ -41,17 +43,28 @@ pub res struct Src {
     row: int,
     // the rows given so far
     given: int,
+    // for each column of the file, its place among the columns read, or -1 for one not read (its cell empty)
+    place: vec.Vec[int],
+    // the rows of a read of bare values (`bare_open`): a FILE's dictionary indexes and integers, for a join grouped by the
+    // key's index (`jn3pass.probe_pq`); none read until it is opened
+    bare: reader.Rows,
 }
 
-// Rows of the first `n` columns (always some: an option, so that a caller can hold it before it has it).
-fn rows_of[&h, &m](heap: &!h Heap, m: &m meta.Meta, n: int) -> [heap] option.Option[reader.Rows] {
+// Rows of the columns whose `place` is not -1, in the order of the file (always some: an option, so that a caller can hold
+// it before it has it).
+fn rows_of[&h, &m, &p](heap: &!h Heap, m: &m meta.Meta, place: &p vec.Vec[int]) -> [heap] option.Option[reader.Rows] {
+    let n = vec.size(place);
     var all = box_slice(heap, n + 1, 0);
     var rows: option.Option[reader.Rows] = option.Option::None;
     borrow mut all as &!aw in {
         let t = contents(aw);
+        var k = 0;
         var i = 0;
         while i < n {
-            t[i] = i;
+            if vec.get(place, i) >= 0 {
+                t[k] = i;
+                k = k + 1;
+            }
             i = i + 1;
         }
         match rows {
@@ -61,15 +74,55 @@ fn rows_of[&h, &m](heap: &!h Heap, m: &m meta.Meta, n: int) -> [heap] option.Opt
                 reader.drop(heap, x);
             }
         }
-        rows = option.Option::Some(reader.open(heap, m, t[0..n]));
+        rows = option.Option::Some(reader.open(heap, m, t[0..k]));
     }
     unbox_slice(heap, all);
     return rows;
 }
 
+// Every one of `n` columns read, each in its own place.
+fn every[&h](heap: &!h Heap, n: int) -> [heap] vec.Vec[int] {
+    var v = vec.empty(heap, n + 1, 0);
+    var i = 0;
+    while i < n {
+        v = vec.push(heap, v, i);
+        i = i + 1;
+    }
+    return v;
+}
+
+// A bare read of no column.
+fn no_bare[&h](heap: &!h Heap) -> [heap] reader.Rows {
+    let m0 = meta.empty(heap);
+    var r: option.Option[reader.Rows] = option.Option::None;
+    let z = box_slice(heap, 1, 0);
+    borrow m0 as &mr in {
+        borrow z as &zr in {
+            match r {
+                option.Option::None => {
+                }
+                option.Option::Some(x) => {
+                    reader.drop(heap, x);
+                }
+            }
+            r = option.Option::Some(reader.open(heap, mr, contents(zr)[0..0]));
+        }
+    }
+    unbox_slice(heap, z);
+    meta.drop(heap, m0);
+    match r {
+        option.Option::None => {
+            return no_bare(heap);
+        }
+        option.Option::Some(x) => {
+            return x;
+        }
+    }
+}
+
 // The source of a side that is not Parquet.
 pub fn off[&h](heap: &!h Heap) -> [heap] Src {
-    return Src { on: false, m: meta.empty(heap), rows: option.Option::None, text: buffer.empty(heap, 1), delim: 44, nulls: true, headed: false, done: false, why: 0, column: 0 - 1, row: 0, given: 0 };
+    return Src { on: false, m: meta.empty(heap), rows: option.Option::None, text: buffer.empty(heap, 1), delim: 44, nulls: true, headed: false, done: false, why: 0, column: 0 - 1, row: 0, given: 0, place: vec.empty(heap, 1, 0), bare: no_bare(heap) };
 }
 
 // The source of an open Parquet file, read in the delimiter `delim`, a null the empty cell when `nulls`: the footer is read here, and every column must be
@@ -80,6 +133,7 @@ pub fn open[&h, &f](heap: &!h Heap, file: &!f File, delim: int, nulls: bool) -> 
     var bad = why;
     var col = 0 - 1;
     var rows: option.Option[reader.Rows] = option.Option::None;
+    var place = vec.empty(heap, 1, 0);
     borrow m as &mr in {
         var c = 0;
         while bad == 0 && c < meta.count(mr) {
@@ -90,9 +144,9 @@ pub fn open[&h, &f](heap: &!h Heap, file: &!f File, delim: int, nulls: bool) -> 
             }
             c = c + 1;
         }
-        var wanted = 0;
         if bad == 0 {
-            wanted = meta.count(mr);
+            vec.drop(heap, place);
+            place = every(heap, meta.count(mr));
         }
         match rows {
             option.Option::None => {
@@ -101,13 +155,18 @@ pub fn open[&h, &f](heap: &!h Heap, file: &!f File, delim: int, nulls: bool) -> 
                 reader.drop(heap, x);
             }
         }
-        rows = rows_of(heap, mr, wanted);
+        borrow place as &pr in {
+            rows = rows_of(heap, mr, pr);
+        }
     }
-    return (Src { on: bad == 0, m: m, rows: rows, text: buffer.empty(heap, 4096), delim: delim, nulls: nulls, headed: false, done: bad != 0, why: bad, column: col, row: 0, given: 0 }, bad, col);
+    let none = no_bare(heap);
+    return (Src { on: bad == 0, m: m, rows: rows, text: buffer.empty(heap, 4096), delim: delim, nulls: nulls, headed: false, done: bad != 0, why: bad, column: col, row: 0, given: 0, place: place, bare: none }, bad, col);
 }
 
 pub fn drop[&h](heap: &!h Heap, s: Src) -> [heap] int {
-    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given } = s;
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s;
+    vec.drop(heap, place);
+    reader.drop(heap, bare);
     match rows {
         option.Option::None => {
         }
@@ -217,7 +276,8 @@ fn header_text[&h, &m](heap: &!h Heap, t0: buffer.Buffer, m: &m meta.Meta, delim
 
 // The rows of a batch as lines, up to the first null when nulls are refused: the text, and the row (0-based in the batch)
 // and column of that null, or -1, -1.
-fn rows_text[&h, &r](heap: &!h Heap, t0: buffer.Buffer, rr: &r reader.Rows, n: int, ncol: int, delim: int, nulls: bool) -> [heap] (buffer.Buffer, int, int) {
+fn rows_text[&h, &r, &p](heap: &!h Heap, t0: buffer.Buffer, rr: &r reader.Rows, n: int, place: &p vec.Vec[int], delim: int, nulls: bool) -> [heap] (buffer.Buffer, int, int) {
+    let ncol = vec.size(place);
     var t = t0;
     var row = 0;
     var at_row = 0 - 1;
@@ -225,7 +285,8 @@ fn rows_text[&h, &r](heap: &!h Heap, t0: buffer.Buffer, rr: &r reader.Rows, n: i
     while row < n && at_row < 0 {
         var i = 0;
         while i < ncol && !nulls && at_row < 0 {
-            if reader.is_null(rr, row, i) {
+            let k = vec.get(place, i);
+            if k >= 0 && reader.is_null(rr, row, k) {
                 at_row = row;
                 at_col = i;
             }
@@ -237,8 +298,9 @@ fn rows_text[&h, &r](heap: &!h Heap, t0: buffer.Buffer, rr: &r reader.Rows, n: i
                 if i > 0 {
                     t = buffer.push(heap, t, byte_of(delim));
                 }
-                if !reader.is_null(rr, row, i) {
-                    t = put_cell(heap, t, reader.cell(rr, row, i), delim);
+                let k = vec.get(place, i);
+                if k >= 0 && !reader.is_null(rr, row, k) {
+                    t = put_cell(heap, t, reader.cell(rr, row, k), delim);
                 }
                 i = i + 1;
             }
@@ -251,7 +313,7 @@ fn rows_text[&h, &r](heap: &!h Heap, t0: buffer.Buffer, rr: &r reader.Rows, n: i
 
 // The next text of the side: the header, then a batch of rows, then nothing.
 fn more[&h, &f](heap: &!h Heap, file: &!f File, s: Src) -> [heap, file_read] Src {
-    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given } = s;
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s;
     var t = text;
     borrow mut t as &!tw in {
         buffer.clear(tw);
@@ -263,46 +325,178 @@ fn more[&h, &f](heap: &!h Heap, file: &!f File, s: Src) -> [heap, file_read] Src
     var col = column;
     var at = row;
     var g = given;
-    borrow m as &mr in {
-        if !h {
-            t = header_text(heap, t, mr, delim);
-            h = true;
-        } else if !d {
-            match r {
-                option.Option::None => {
-                    d = true;
-                    r = option.Option::None;
-                }
-                option.Option::Some(given) => {
-                    let (r2, n, f) = reader.next(heap, file, mr, given);
-                    if f != 0 {
-                        w = f;
-                        at = g + 1;
-                        borrow r2 as &rr in {
-                            col = reader.fault_column(rr);
-                        }
+    borrow place as &plr in {
+        borrow m as &mr in {
+            if !h {
+                t = header_text(heap, t, mr, delim);
+                h = true;
+            } else if !d {
+                match r {
+                    option.Option::None => {
                         d = true;
-                    } else if n == 0 {
-                        d = true;
-                    } else {
-                        borrow r2 as &rr in {
-                            let (t2, null_row, null_col) = rows_text(heap, t, rr, n, meta.count(mr), delim, nulls);
-                            t = t2;
-                            if null_row >= 0 {
-                                w = 0 - 1;
-                                col = null_col;
-                                at = g + null_row + 1;
-                                d = true;
-                            }
-                        }
-                        g = g + n;
+                        r = option.Option::None;
                     }
-                    r = option.Option::Some(r2);
+                    option.Option::Some(given) => {
+                        let (r2, n, f) = reader.next(heap, file, mr, given);
+                        if f != 0 {
+                            w = f;
+                            at = g + 1;
+                            borrow r2 as &rr in {
+                                col = file_column(plr, reader.fault_column(rr));
+                            }
+                            d = true;
+                        } else if n == 0 {
+                            d = true;
+                        } else {
+                            borrow r2 as &rr in {
+                                let (t2, null_row, null_col) = rows_text(heap, t, rr, n, plr, delim, nulls);
+                                t = t2;
+                                if null_row >= 0 {
+                                    w = 0 - 1;
+                                    col = null_col;
+                                    at = g + null_row + 1;
+                                    d = true;
+                                }
+                            }
+                            g = g + n;
+                        }
+                        r = option.Option::Some(r2);
+                    }
                 }
             }
         }
     }
-    return Src { on: on, m: m, rows: r, text: t, delim: delim, nulls: nulls, headed: h, done: d, why: w, column: col, row: at, given: g };
+    return Src { on: on, m: m, rows: r, text: t, delim: delim, nulls: nulls, headed: h, done: d, why: w, column: col, row: at, given: g, place: place, bare: bare };
+}
+
+// The column of the file whose place among the columns read is `k` (or `k`, when it is not one).
+fn file_column[&p](place: &p vec.Vec[int], k: int) -> [] int {
+    var i = 0;
+    while i < vec.size(place) {
+        if vec.get(place, i) == k {
+            return i;
+        }
+        i = i + 1;
+    }
+    return k;
+}
+
+// Keep the columns of the file whose `named` entry is 1 (at least the first `len(named)` columns are looked at; one past
+// them is named): the others are not decoded, their cells empty. Call before any row is given; a side that is off, that
+// stopped, or that names every column is as it was.
+pub fn prune[&h, &n](heap: &!h Heap, s: Src, named: &n [int]) -> [heap] Src {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s;
+    var r = rows;
+    var pl = place;
+    var ncol = 0;
+    borrow pl as &pr0 in {
+        ncol = vec.size(pr0);
+    }
+    if on && !done && given == 0 {
+        var all = true;
+        var i = 0;
+        while i < ncol {
+            if i < len(named) && named[i] == 0 {
+                all = false;
+            }
+            i = i + 1;
+        }
+        if !all {
+            vec.drop(heap, pl);
+            pl = vec.empty(heap, ncol + 1, 0);
+            var k = 0;
+            i = 0;
+            while i < ncol {
+                if i < len(named) && named[i] == 0 {
+                    pl = vec.push(heap, pl, 0 - 1);
+                } else {
+                    pl = vec.push(heap, pl, k);
+                    k = k + 1;
+                }
+                i = i + 1;
+            }
+            match r {
+                option.Option::None => {
+                }
+                option.Option::Some(x) => {
+                    reader.drop(heap, x);
+                }
+            }
+            borrow m as &mr in {
+                borrow pl as &pr in {
+                    r = rows_of(heap, mr, pr);
+                }
+            }
+        }
+    }
+    return Src { on: on, m: m, rows: r, text: text, delim: delim, nulls: nulls, headed: headed, done: done, why: why, column: column, row: row, given: given, place: pl, bare: bare };
+}
+
+// The columns of the FILE of a join (`np` of them) that its plan names: those of the plan's names (`cols`, `names` of
+// them, a column of the joined row each) and of the answer (the first `picked` of `sel`) that are the file's, and the keys
+// (`keys`: three integers a pair, the file's column first).
+pub fn probe_named[&h, &c, &s, &k](heap: &!h Heap, cols: &c [int], names: int, sel: &s [int], picked: int, np: int, keys: &k [int], pairs: int) -> [heap] Box[[int]] {
+    var b = box_slice(heap, np + 1, 0);
+    borrow mut b as &!bw in {
+        let m = contents(bw);
+        var i = 0;
+        while i < names {
+            if cols[i] >= 0 && cols[i] < np {
+                m[cols[i]] = 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while i < picked {
+            if sel[i] >= 0 && sel[i] < np {
+                m[sel[i]] = 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while i < pairs {
+            m[keys[3 * i]] = 1;
+            i = i + 1;
+        }
+    }
+    return b;
+}
+
+// The columns of the `--join` file (`nb` of them) that the plan names: as `probe_named`, a column of the joined row past
+// the FILE's `np` being the `kmap` entry of the `--join` file's column, with the keys and the columns of `--join-where`
+// (`jw`, `njw` of them, the file's own).
+pub fn build_named[&h, &c, &s, &m, &k, &j](heap: &!h Heap, cols: &c [int], names: int, sel: &s [int], picked: int, np: int, nb: int, kmap: &m [int], keys: &k [int], pairs: int, jw: &j [int], njw: int) -> [heap] Box[[int]] {
+    var b = box_slice(heap, nb + 1, 0);
+    borrow mut b as &!bw in {
+        let m = contents(bw);
+        var i = 0;
+        while i < names {
+            if cols[i] >= np && cols[i] - np < len(kmap) {
+                m[kmap[cols[i] - np]] = 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while i < picked {
+            if sel[i] >= np && sel[i] - np < len(kmap) {
+                m[kmap[sel[i] - np]] = 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while i < pairs {
+            m[keys[3 * i + 1]] = 1;
+            i = i + 1;
+        }
+        i = 0;
+        while i < njw {
+            if jw[i] >= 0 && jw[i] < nb {
+                m[jw[i]] = 1;
+            }
+            i = i + 1;
+        }
+    }
+    return b;
 }
 
 fn any_nul[&d](data: &d [byte]) -> [] bool {
@@ -346,4 +540,155 @@ pub fn fill[&h, &f](heap: &!h Heap, r: lines.Lines, file: &!f File, s: Src) -> [
         r2 = fill_bytes(heap, r2, buffer.bytes(sr.text));
     }
     return (r2, s2);
+}
+
+// THE BARE READ, for a join grouped by the key's dictionary index (`jn3pass.probe_pq`): what the footer says, and a read of
+// a FILE's columns whose cells are the key's dictionary index (`reader.open_bare`, 2) and integers (1).
+
+// The rows of the file, all its row groups together.
+pub fn rows_total[&s](s: &s Src) -> [] int {
+    var n = 0;
+    var g = 0;
+    while g < meta.group_count(s.m) {
+        n = n + meta.rows(s.m, g);
+        g = g + 1;
+    }
+    return n;
+}
+
+// Whether the footer says column `c` has no null in any row group, and, when `dict`, that every data page of it in every row
+// group is of its dictionary's indexes.
+pub fn clean[&s](s: &s Src, c: int, dict: bool) -> [] bool {
+    var g = 0;
+    while g < meta.group_count(s.m) {
+        if meta.chunk(s.m, g, c, 7) != 0 {
+            return false;
+        }
+        if dict && (meta.chunk(s.m, g, c, 9) != 1 || meta.chunk(s.m, g, c, 8) < 0) {
+            return false;
+        }
+        g = g + 1;
+    }
+    return true;
+}
+
+// Whether column `c` is a plain integer read bare (the kind 1 of `pqread.default_kind`: a signed integer, or an unsigned one
+// of fewer than 64 bits; not a decimal), whose text is its digits.
+pub fn plain_int[&s](s: &s Src, c: int) -> [] bool {
+    if meta.of(s.m, c, 5) == 1 || meta.of(s.m, c, 8) == 1 || !reader.bare_kind(s.m, c) {
+        return false;
+    }
+    let kind = meta.of(s.m, c, 6);
+    return kind == meta.signed() || kind == meta.unsigned() && meta.of(s.m, c, 7) < 64;
+}
+
+// Whether column `c` can be read with its dictionary indexes (text or bytes).
+pub fn index_kind[&s](s: &s Src, c: int) -> [] bool {
+    return meta.of(s.m, c, 5) != 1 && reader.index_kind(s.m, c);
+}
+
+// The most bytes a value of column `c` has in any row group, or -1 when one is not known.
+pub fn longest[&h, &f, &s](heap: &!h Heap, file: &!f File, s: &s Src, c: int) -> [heap, file_read] int {
+    var most = 0;
+    var g = 0;
+    while g < meta.group_count(s.m) {
+        let n = reader.longest(heap, file, s.m, g, c);
+        if n < 0 {
+            return 0 - 1;
+        }
+        if n > most {
+            most = n;
+        }
+        g = g + 1;
+    }
+    return most;
+}
+
+// Open the bare read of the columns `which` of the file, column which[i] read as `bare[i]` says (`reader.open_bare`).
+pub fn bare_open[&h, &w, &b](heap: &!h Heap, s0: Src, which: &w [int], how: &b [int]) -> [heap] Src {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s0;
+    reader.drop(heap, bare);
+    var r = no_bare(heap);
+    borrow m as &mr in {
+        reader.drop(heap, r);
+        r = reader.open_bare(heap, mr, which, how);
+    }
+    return Src { on: on, m: m, rows: rows, text: text, delim: delim, nulls: nulls, headed: headed, done: done, why: why, column: column, row: row, given: given, place: place, bare: r };
+}
+
+// The next batch of the bare read: the rows in it (0 at the end) and 0 or the fault that stopped it.
+pub fn bare_next[&h, &f](heap: &!h Heap, file: &!f File, s: Src) -> [heap, file_read] (Src, int, int) {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s;
+    var r = bare;
+    var n = 0;
+    var f = 0;
+    borrow m as &mr in {
+        let (r2, n2, f2) = reader.next(heap, file, mr, r);
+        r = r2;
+        n = n2;
+        f = f2;
+    }
+    return (Src { on: on, m: m, rows: rows, text: text, delim: delim, nulls: nulls, headed: headed, done: done, why: why, column: column, row: row, given: given, place: place, bare: r }, n, f);
+}
+
+// The row group of the batch the bare read gave last.
+pub fn bare_group[&s](s: &s Src) -> [] int {
+    return s.bare.group;
+}
+
+// The bare value of row `row` of the batch at the place `i` of `which`: an integer, or a dictionary index (-1 for a null or a
+// cell of a page written plain).
+pub fn bare_value[&s](s: &s Src, row: int, i: int) -> [] int {
+    return contents(s.bare.values)[row * s.bare.wanted + i];
+}
+
+// Whether that cell has its bare value (2), or is text (0) or null (1).
+pub fn bare_mark[&s](s: &s Src, row: int, i: int) -> [] int {
+    return contents(s.bare.cells)[3 * (row * s.bare.wanted + i) + 2];
+}
+
+// The text of that cell (a column read with its indexes keeps its text).
+pub fn bare_text[&s](s: &s Src, row: int, i: int) -> [] &s [byte] {
+    return reader.cell(s.bare, row, i);
+}
+
+// A cell as the side's text has it (`put_cell`), for the record of a row of the bare read.
+pub fn put[&h, &c](heap: &!h Heap, out: buffer.Buffer, cell: &c [byte], delim: int) -> [heap] buffer.Buffer {
+    return put_cell(heap, out, cell, delim);
+}
+
+// The meta's columns (for the plan of the bare read).
+pub fn columns[&s](s: &s Src) -> [] int {
+    return meta.count(s.m);
+}
+
+// Whether the side is Parquet and no row of it was given yet.
+pub fn fresh[&s](s: &s Src) -> [] bool {
+    return s.on && !s.done && s.given == 0;
+}
+
+// The bare read stopped at fault `why` in the column at place `k` of `which`, at row `row` (1-based): the side then refuses
+// as `more` would have (`abort`, `err_row`, `err_col`).
+pub fn bare_fault[&w](s: Src, fw: int, which: &w [int], at: int) -> [] Src {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s;
+    var col = 0 - 1;
+    borrow bare as &br in {
+        col = reader.fault_column(br);
+    }
+    if col >= 0 && col < len(which) {
+        col = which[col];
+    }
+    return Src { on: on, m: m, rows: rows, text: text, delim: delim, nulls: nulls, headed: headed, done: true, why: fw, column: col, row: at, given: given, place: place, bare: bare };
+}
+
+// Whether a null is the empty cell (`--absent empty`) rather than refused.
+pub fn nulls_empty[&s](s: &s Src) -> [] bool {
+    return s.nulls;
+}
+
+// The bare read met a null in column `col` of the file at row `row` (1-based) while nulls are refused: the side refuses as
+// `more` would have (parse.parquet-null).
+pub fn null_fault(s: Src, col: int, at: int) -> [] Src {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given, place, bare } = s;
+    return Src { on: on, m: m, rows: rows, text: text, delim: delim, nulls: nulls, headed: headed, done: true, why: 0 - 1, column: col, row: at, given: given, place: place, bare: bare };
 }

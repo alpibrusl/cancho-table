@@ -1391,6 +1391,7 @@ Machine `Linux-6.18.44-fc-v140-x86_64-with-glibc2.39`, 4 cores, load average 1.4
 
 ### 25.1 What was built
 
+* **Update (section 26):** a Parquet side now reads only the columns its plan names, and a grouped join of a Parquet FILE adds the later rows of a key's index without their text; a null in a column not named is not refused, and `--max-line-bytes` measures the line of the columns read.
 * **The rule (a choice).** A Parquet file of a join is read as the text `pq2csv` (cancho-parquet) writes of it: its header, then each row as a csv line, in the answer's delimiter. An empty string is `""`, a cell that holds the delimiter, a quote, a CR or an LF is quoted, and a null is `parse.parquet-null`, or with `--absent empty` the empty cell. Every column of the file is read: the joined row has them all. So a join over Parquet files answers what the same join over their `pq2csv` text answers, byte for byte, and every other rule of a join (the keys, `--join-where`, the bounds, the refusals of a row) is the csv one.
 * **Text, not types (a choice).** A column of a Parquet FILE outside a join takes the file's type when the plan gives it none (`docs/parquet.md` section 1). In a join it does not, on either side: it is text unless the plan types it, as a csv file's column is. Typing one side alone would make `--where 'qty >= 5'` compare numbers on one file and bytes on the other.
 * **The flow.** `pqlines.cho` decodes one batch of rows at a time (`parquet.reader`, at most `reader.most()` rows) into csv text and hands it to the line reader the csv sides use (`toolbox.lines`, through a copy of its refill, as `bulk.cho` and `scan.cho` keep theirs). The decoder goes along with the reader by value, so the header read (`jnhead.head_of`) and the hash passes (`jnread.build_pass`, `jnread.probe_pass`, `jn3pass.build_pass3`, `jn3pass.probe_pass3`) take it and give it back. A side that is not Parquet has a decoder that is off, and its refill is `lines.fill_file` as before.
@@ -1428,6 +1429,55 @@ The answers are the same. *Reading:* the Parquet side costs its decoding into te
 
 * Any time other than 25.4; a Parquet file of more than 1,000,000 rows in a join; a `--join` file near `--max-state-bytes`; the resident set when a batch's text is large (`reader.most_text()`, 64 MB).
 * The instruction budget of section 24.5 (`scripts/join_callgrind.py`) on Linux: the csv passes now take and give back a decoder that is off, one branch more per refill (a refill is a 64 KiB read).
-* A join that reads the plan's columns of a Parquet file and its values without text (the fast step); a pattern in a join; `--join-sorted` over Parquet.
+* A join that reads the plan's columns of a Parquet file and its values without text (the fast step: built in section 26); a pattern in a join; `--join-sorted` over Parquet.
 * **NOT RUN here:** the full conformance suite of CI, which CI runs.
 
+
+## 26. The plan's columns of a Parquet file, and a grouped join by the key's index (2026-12-17)
+
+> Everything below is **measured** unless it says *computed* or a **choice**. Conditions: one Mac (Apple silicon, 16 cores, load average about 3.9), compiler `cancho` 0.1.4, cancho-parquet at `75e5050`.
+
+### 26.1 What was built
+
+* **The plan's columns (a choice).** A Parquet side of a join decodes only the columns its plan names: its keys, the columns the answer shows, those `--where`, `--group`, `--agg` and `--order-by` read, and for the `--join` file those of `--join-where` (`pqlines.probe_named`, `pqlines.build_named`, `pqlines.prune`). A column it does not name is the empty cell of its line, so the line has the delimiters it had and the joined row the columns. A plan that names every column (no `--select`, rows out) reads them all, as in section 25.
+* **A grouped join by the key's index.** When the FILE is Parquet, the plan is grouped by one column of text, and the key's pages are of a dictionary's indexes, the rows of one index in one row group have one key, and so one build row (`probe_pq`, in `jn3pass.cho`). The first row of an index in its row group is joined and grouped as any row (`probe_g`); when it made one joined row, and its group cell is not quoted and its line is far enough under `--max-line-bytes`, its group is remembered. Each later row of the index is not made into text: it adds one to the count and its integers to the index's sum (low and high halves), least and most, which go to the group (`agg.add_more`) at the end of the row group. A row with a null, on a page written plain, or of an index past 16,384 is read as any row.
+* **When (every condition).** The FILE is not standard input and nothing of it has been read; an inner or left join (not `full`); a key of one pair, compared as text; no `--where`; one group column, of text; each aggregate `count`, or `sum`, `min`, `max` of `:int` over a column of the FILE that is a plain integer (not repeated, not a null type, signed or unsigned of 64 bits or fewer) and is not the key; the `--join` file holds each key once; and the footer says that the FILE's rows are within `--max-rows` and `--max-join-rows`, so that neither bound can be met. Else the rows are read as text, as in section 25.
+* **Refusals.** A null with nulls refused is refused at its row and the file's first null column, as the text read refuses it. A null with `--absent empty` is the empty cell, and the row is read as any row. A line past `--max-line-bytes` is refused at its line with its length, as the text read refuses it; an index whose first line is within 21 bytes an integer of that bound has all its rows read as text, so that a later row's longer integer is measured. A fault in a page is the Parquet rule of section 25.
+* **Code.** Changed: `pqlines.cho` (the pruning; the bare read: `bare_open`, `bare_next`, `bare_value`, `bare_mark`, `bare_text`, `bare_fault`, `null_fault`, `plain_int`, `index_kind`), `jn3pass.cho` (`pq_plan`, `pq_record`, `probe_pq`, and the hook in `probe_pass3`), `jnrun.cho` (the pruning of both sides).
+
+### 26.2 Where it differs from section 25 (every narrow reading)
+
+1. **A null in a column the plan does not name is not refused.** It is not read. Section 25 refused a null in any column of a Parquet side, because every column was read.
+2. **`--max-line-bytes` measures the line of the columns read.** A column not read is an empty cell, so a line is no longer than section 25's line and may be shorter: a plan that met the bound there may not here.
+3. **No other answer differs.** The rows, the groups, their order and every other refusal are section 25's.
+
+### 26.3 The gates
+
+`tests/parquet_join_index.sh` (shell, run by CI after `tests/parquet_join.sh`; `tests/pqgroups.cho` writes its files, with row groups of a given size and nulls): 20,000 orders in row groups of 997 rows, keys of 400 customers, keys the customer file lacks, null keys, the keys `c,7`, `c"q` and the empty string, a row group of long distinct keys (its pages written plain), signed integers, integers with nulls, a decimal, integers past 2^50, and a customer file with segments `s,x`, `q"t`, `q""t` and the empty string. 26 plans (counts, sums, least and most of a rising and a falling column, a growing sum, a sum past 2^63, a left join, grouped by the key, a column twice, `--join-where`, `--max-groups`, and eleven that are not by index: a mean, a distinct count, `--where`, two group columns, a `--join` file's column, an untyped sum, a decimal, an integer summed as a decimal, a group column of the FILE, a semi and an anti join) in two formats (csv, json) with the customers as csv and as Parquet answer what the same plan answers over the `pq2csv` text. Then: a `--join` file that holds a key twice, the refusals of a null of the key and of an integer, a damaged page, `--max-line-bytes` on a plain page and on a later row of an index, a later row's null read as the empty cell and refused as not an integer, and a later row's nulls refused at the file's first null column. **112 checks**; `tests/parquet_join.sh` holds its 94.
+
+Each of 30 planted bugs in the new code was tried against both tests (`tests/parquet_join_index.sh` and `tests/parquet_join.sh`). 25 were caught: later rows of an index not added or not counted, the high half of a sum, the least or the most not kept, an index kept past its row group, a quoted group cell looked up by its quoted bytes, no room left for a later row's integers, a row with no joined row given a group, a later row's null added as a value, a null's row off by one or its column not the file's first, a long line not refused, a null written as a value, a key not quoted, the row bounds, an aggregate not of `:int`, a column not a plain integer, a group column of the FILE, and the six columns the pruning keeps. Five were not, and cannot change an answer: the count of joined rows of a later row and of a long line (only `--max-join-rows` reads it, and the footer rules that bound out); a `--join` file that holds a key twice (its index's first row makes two joined rows, so its rows are read as text); a semi or anti join (it is grouped by the key, so an index's first row answers for its later rows); and a name no aggregate takes (no flag of a plan that reaches the check gives one). The last three are kept as narrowings.
+
+### 26.4 What it costs
+
+A Parquet FILE joined with a Parquet `--join` file of 1,000 customers, grouped into 7 segments (or 1,000 customers), best of five; `main` is section 25:
+
+| plan | rows | `main` | now | resident, `main` / now | DuckDB 1.5.6, 1 thread | DuckDB, 16 threads |
+|---|---:|---:|---:|---:|---:|---:|
+| `count,sum:bytes:int` by segment | 1,000,000 | 0.32 s | 0.02 s | 16 / 8 MB | 0.015 s | 0.016 s |
+| `count` by segment | 1,000,000 | 0.32 s | 0.01 s | 16 / 3 MB | 0.012 s | 0.013 s |
+| by customer | 1,000,000 | 0.34 s | 0.02 s | 16 / 7 MB | 0.012 s | 0.013 s |
+| a left join | 1,000,000 | 0.32 s | 0.02 s | 16 / 8 MB | 0.015 s | 0.015 s |
+| `--where status=404` (not by index) | 1,000,000 | 0.24 s | 0.11 s | 16 / 7 MB | 0.008 s | 0.008 s |
+| `count,sum:bytes:int` by segment | 20,000,000 | 6.33 s | 0.36 s | 32 / 10 MB | 0.277 s | 0.036 s |
+| `count` by segment | 20,000,000 | 6.13 s | 0.21 s | 32 / 3 MB | 0.223 s | 0.029 s |
+| by customer | 20,000,000 | 6.61 s | 0.36 s | 32 / 10 MB | 0.227 s | 0.031 s |
+| a left join | 20,000,000 | 6.37 s | 0.38 s | 32 / 10 MB | 0.284 s | 0.037 s |
+| `--where status=404` (not by index) | 20,000,000 | 4.88 s | 2.12 s | 32 / 9 MB | 0.157 s | 0.024 s |
+
+The answers of `main` and now are the same. DuckDB was timed in Python around the query alone (no start-up), `table` around the process. *Reading:* a grouped join by index is within about 1.3 times DuckDB on one thread; DuckDB's threads make it about 10 times faster than `table` on 20,000,000 rows, and a plan with a `--where` gains only the pruning (about 2.3 times).
+
+### 26.5 What was not measured, and what did not run
+
+* A quiet machine; Linux; the instruction budget of section 24.5 (`scripts/join_callgrind.py`).
+* A file whose key's pages are all written plain (it is read as text, so costs what the pruned text read costs); a key of more than 16,384 distinct values in one row group (its later indexes are read as text).
+* Threads for a join over Parquet; `--where` read by index in a join; `mean`, `distinct` or a typed aggregate other than `:int` by index; a group column of the FILE other than the key.

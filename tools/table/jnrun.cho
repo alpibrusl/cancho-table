@@ -365,6 +365,31 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
             }
         }
     }
+    // a Parquet side decodes only the columns the plan names, with the keys and the columns of `--join-where` (docs/joins.md section 26): the cells of the others are empty
+    if go && (fmt.p_parquet || fmt.b_parquet) {
+        borrow cols as &kr in {
+            borrow sel as &sr in {
+                borrow keys as &kyr in {
+                    let pn = pqlines.probe_named(heap, contents(kr), query.name_count(tree), contents(sr), picked, np, contents(kyr), pairs);
+                    borrow pn as &pnr in {
+                        psrc = pqlines.prune(heap, psrc, contents(pnr));
+                    }
+                    unbox_slice(heap, pn);
+                    borrow kmap as &kmr in {
+                        borrow jwcols as &jwr in {
+                            borrow jwtree as &jwq in {
+                                let bn = pqlines.build_named(heap, contents(kr), query.name_count(tree), contents(sr), picked, np, nb, contents(kmr), contents(kyr), pairs, contents(jwr), query.name_count(jwq));
+                                borrow bn as &bnr in {
+                                    bsrc = pqlines.prune(heap, bsrc, contents(bnr));
+                                }
+                                unbox_slice(heap, bn);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     var bcounts = jnread.nothing();
     var consumed = 0;
     // `--join-sorted` (docs/joins.md section 23): both files are declared sorted by the key, and the join is a merge of the two. The window of the `--join` file is given the flag, or the half of it when the plan groups or sorts

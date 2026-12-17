@@ -132,6 +132,14 @@ jobs:
         working-directory: table
         run: sh tests/parquet_join.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq" "$RUNNER_TEMP/cancho-parquet/build/pq2csv"
 
+      # A grouped join of a Parquet file by its key's dictionary index (docs/joins.md section 26) answers as the join over the text:
+      # tests/pqgroups.cho writes the files, with row groups of a given size and nulls, from the cancho-parquet sources above.
+      - name: A grouped join read by the key's index answers as the join over the text
+        working-directory: table
+        run: |
+          cancho build --std -o build/pqgroups tests/pqgroups.cho "$RUNNER_TEMP"/cancho-parquet/src/*.cho
+          sh tests/parquet_join_index.sh build/table build/pqgroups "$RUNNER_TEMP/cancho-parquet/build/pq2csv"
+
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs
         working-directory: table
