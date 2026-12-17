@@ -1,11 +1,13 @@
 # Parquet files
 
-`--input-format parquet` reads a Parquet file as the table it is. The columns are the file's and so are their types, so nothing is declared, and only the columns the plan names are read.
+`--input-format parquet` reads a Parquet file, or the files a pattern names, as the table it is. The columns are the file's and so are their types, so nothing is declared, and only the columns the plan
+names are read.
 
 ```console
 $ table --input-format parquet sales.parquet                                   # the columns and the number of rows, from the footer alone
 $ table --input-format parquet --group day --agg count,sum:total sales.parquet  # total is a decimal(12,2) in the file: summed as one
 $ table --input-format parquet --query "select day, total from 'sales.parquet' where total > 100 order by total desc"
+$ table --input-format parquet --group day --agg count 'sales/part-*.parquet'   # every file the pattern names, read as one table
 ```
 
 Every plan works as on a CSV file of the same cells with each column's type written, and gives the same bytes: `--select`, `--where`, `--group`, `--agg`, `--order-by`, `--report types`, `--query`,
@@ -47,12 +49,19 @@ a NaN of a float column, a decimal past 18 digits.
 **A null is refused** (`parse.parquet-null`, with the row and the column) unless `--absent empty` is given, which reads it as the empty cell: a null and an empty text would otherwise be one thing, silently. It is the rule
 of JSON lines (docs/readers.md section 5.3), and the repair runs.
 
+**A pattern names several files.** An operand (or a query's `from`) whose last part holds a `*` is the files of its directory whose names it matches, `*` matching any run of
+bytes and every other byte itself, read one after another in bytewise order of their names as one table: the same answer as one file of their rows in that order. A name that begins with `.` is
+matched only by a pattern that does too, a directory or a link is never matched, and a pattern that matches nothing is `io.not-found`. Every file must have the first one's columns, the same names
+in the same order with the same types; a file that does not is refused (`parse.parquet-unsupported`, `detail.reason` `columns-differ`, naming the file and the column). Row numbers, `--from`
+and `--max-rows` count the rows of every file; a refusal of a file's own bytes or rows names that file (`detail.path`) and its row in it, and a bound of the whole read names the pattern. A CSV or
+JSON-lines operand is the one file it names, `*` and all.
+
 ## 2. Refusals
 
 | rule | when |
 |---|---|
 | `parse.parquet-null` | a column the plan reads has a null |
-| `parse.parquet-unsupported` | a list or a map, another type, encoding or compression (Brotli, LZ4), an encrypted file, a column kept in another file |
+| `parse.parquet-unsupported` | a list or a map, another type, encoding or compression (Brotli, LZ4), an encrypted file, a column kept in another file; a file of a pattern whose columns are not its first file's |
 | `parse.parquet-damaged` | not a Parquet file, or cut, or a page that does not decode or is not what its checksum says |
 | `limit.parquet-too-large` | past a bound of section 3 |
 | `limit.record-too-large` | the cells the plan reads of one row are more than `--max-line-bytes` |
@@ -98,7 +107,8 @@ join or a computed column, write the columns it needs with `--format csv --out F
   an exact sum of doubles (73 integers, most of them zero) takes a tenth of its room. A
   grouping's answer does not depend on the order of its rows. A thread that meets a refusal or `--max-rows`, groups that need more than 8 MiB to be handed back, or a merge that
   could answer otherwise sends the read back to one core, from the first row: the answer and every refusal are one core's bytes. Anything else is read on one core, and `--explain`
-  says which.
+  says which. The files of a pattern are each read so in their turn, the groups of each added to those of the files before it as a thread's are (the file is read on one core when
+  they could not be); a file of one row group is read on one core.
 - **A row group no row of which can hold the `--where` is not read.** A writer writes each column's least and most value in a row group; when the `--where` is conditions joined by
   `and` (no `or`, no `not`, no two columns compared), each of text or of the type the file gives its column (not `:float`), a row group is passed over when one condition is an integer,
   decimal, date or timestamp comparison or `in` that no value between that least and most holds. It is passed over only when reading it could change nothing else: no column the plan
@@ -132,5 +142,6 @@ in the same way, on files of many row groups, small pages and a dictionary given
 among its plans; the plans of groups with a `--where` of `and` alone, `!=` on a column read after the first among them, are read with the `--where` first, and held to
 the CSV in the same way. Then the type of each kind of column, written types and `contains`, the `sql` of `--explain` run again as a query, an
 empty file whose text is a column of nulls, a sort that reads one column of many (a trap before 2026-12-15), a name the header has twice, nulls, columns and files that are not read, damaged files (never a trap), and the flags it does
-not go with. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
+not go with. `tests/parquet_files.sh` holds a pattern of files written by cancho-parquet's `csv2pq` to the one file of their rows: every plan in three shapes on one core and on threads,
+files of more than one row group, and each refusal only a pattern can meet. `scripts/parquet_mutants.py` breaks the loop to see that the tests notice. The decoding has a judge of its own in
 cancho-parquet.

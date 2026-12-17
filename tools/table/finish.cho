@@ -616,11 +616,23 @@ fn json_code_name(code: int) -> [] &static [byte] {
 // A refusal of a JSON-lines record (docs/readers.md section 12.5, jrec.cho): abort 50 to 55. It is not a branch of `explain`: a call added there changed how the compiler
 // allocated registers in `read_file`, which calls `explain`, and cost every one-thread read of a csv file 13 instructions a row on x86-64 (measured with valgrind, docs/readers.md 12.10).
 // Called by the JSON-lines loops, which call `explain` for everything else. with the line, the row and the facts the reader left in the tally.
-// The refusals of a Parquet file (pqread.cho): 70 damaged, 71 made in a way that is not read, 72 past a bound of the reader, 73 a null.
+// The refusals of a Parquet file (pqread.cho): 70 damaged, 71 made in a way that is not read, 72 past a bound of the reader, 73 a null, 74 a file of a pattern
+// whose columns are not its first file's.
 pub fn parquet_refusal[&h, &g, &p, &n, &d, &s](heap: &!h Heap, errs: fail.Errors, args: &g Args, parsed: &p cli.Parsed, names: &n buffer.Buffer, hends: &d vec.Vec[int], c: Counts, shown: &s [byte]) -> [heap, args] fail.Errors {
     let table = spec.flag_table();
     if c.abort == 70 && c.err_fn == fault.io() {
         return fail.io_error(heap, errs, 5, false, shown);
+    }
+    if c.abort == 74 {
+        var w = fail.open_in(heap, extra(), "parse.parquet-unsupported", "a file of the pattern has columns other than its first file's", "read the files of one set of columns together");
+        w = fail.repair_none(heap, w, "the files have to be read apart");
+        w = fail.detail_open(heap, w);
+        w = fail.detail_text(heap, w, "path", shown);
+        if c.err_col >= 0 {
+            w = fail.detail_text(heap, w, "column", name_of(names, hends, c.err_col));
+        }
+        w = fail.detail_str(heap, w, "reason", "columns-differ");
+        return fail.add(heap, errs, w);
     }
     var rule = "parse.parquet-damaged";
     var what = "the file is not a Parquet file that can be read whole";
