@@ -1,0 +1,199 @@
+edition 6;
+
+module pqfiles;
+
+// The files a Parquet operand names (docs/parquet.md section 1). An operand whose last part holds a `*` is a pattern: the files
+// of its directory whose names it matches, a `*` matching any run of bytes (none included) and every other byte itself, in
+// bytewise order of their names. A name that begins with `.` is matched only by a pattern that does too, and an entry that is
+// not a file (a directory, a link, a pipe) is not matched. Any other operand is the one file it names, as before.
+
+import std.buffer;
+import std.bytes;
+import std.dirs;
+import std.vec;
+import toolbox.place;
+
+// Whether the last part of `rel` holds a `*`.
+pub fn is_pattern[&p](rel: &p [byte]) -> [] bool {
+    let leaf = place.leaf(rel);
+    var i = 0;
+    while i < len(leaf) {
+        if int_of(leaf[i]) == '*' {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// Whether `name` is matched by `pat`, whose `*` matches any run of bytes: the last `*` met is tried at one byte more each
+// time the bytes after it fail, which is enough for `*` alone (no `?` or class).
+pub fn matches[&n, &p](name: &n [byte], pat: &p [byte]) -> [] bool {
+    if len(name) > 0 && int_of(name[0]) == '.' && (len(pat) == 0 || int_of(pat[0]) != '.') {
+        return false;
+    }
+    var i = 0;
+    var j = 0;
+    var star = 0 - 1;
+    var mark = 0;
+    while i < len(name) {
+        if j < len(pat) && int_of(pat[j]) == '*' {
+            star = j;
+            mark = i;
+            j = j + 1;
+        } else if j < len(pat) && pat[j] == name[i] {
+            i = i + 1;
+            j = j + 1;
+        } else if star >= 0 {
+            mark = mark + 1;
+            i = mark;
+            j = star + 1;
+        } else {
+            return false;
+        }
+    }
+    while j < len(pat) && int_of(pat[j]) == '*' {
+        j = j + 1;
+    }
+    return j == len(pat);
+}
+
+// The files a pattern matches: the `i`th one's path as written beneath the root (`rel`) and as opened (`full`), each the
+// operand's with its last part replaced by the name; `failed` the errno of a directory that could not be opened or listed.
+pub res struct Files {
+    rels: buffer.Buffer,
+    rends: vec.Vec[int],
+    fulls: buffer.Buffer,
+    fends: vec.Vec[int],
+    failed: int,
+}
+
+// The most names a directory is listed for; a pattern in a larger one is refused as one the directory could not be listed for.
+pub fn most() -> [] int {
+    return 100000;
+}
+
+pub fn list[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte]) -> [heap, fs_read(""), dir_read] Files {
+    var rels = buffer.empty(heap, 256);
+    var rends = vec.empty(heap, 16, 0);
+    var fulls = buffer.empty(heap, 256);
+    var fends = vec.empty(heap, 16, 0);
+    var failed = 0;
+    let pat = place.leaf(rel);
+    let rel_dir = rel[0..len(rel) - len(pat)];
+    let full_dir = full[0..len(full) - len(place.leaf(full))];
+    match place.parent(fs, root, rel, full) {
+        DirOpened::Failed(reason) => {
+            failed = reason;
+        }
+        DirOpened::Ok(opened) => {
+            var dir = opened;
+            borrow dir as &dr in {
+                let names = dirs.list(heap, dr, most() + 1);
+                borrow names as &nr in {
+                    if dirs.failed(nr) != 0 {
+                        failed = dirs.failed(nr);
+                    } else if dirs.truncated(nr) || dirs.count(nr) > most() {
+                        failed = 7;
+                    } else {
+                        var i = 0;
+                        while i < dirs.count(nr) {
+                            let name = dirs.name(nr, i);
+                            let kind = dirs.kind(nr, i);
+                            if (kind == dirs.kind_file() || kind == dirs.kind_unknown()) && matches(name, pat) {
+                                rels = buffer.append(heap, rels, rel_dir);
+                                rels = buffer.append(heap, rels, name);
+                                borrow rels as &rr in {
+                                    rends = vec.push(heap, rends, buffer.size(rr));
+                                }
+                                fulls = buffer.append(heap, fulls, full_dir);
+                                fulls = buffer.append(heap, fulls, name);
+                                borrow fulls as &fr in {
+                                    fends = vec.push(heap, fends, buffer.size(fr));
+                                }
+                            }
+                            i = i + 1;
+                        }
+                    }
+                }
+                dirs.drop(heap, names);
+            }
+            dir_close(dir);
+        }
+    }
+    return Files { rels: rels, rends: rends, fulls: fulls, fends: fends, failed: failed };
+}
+
+// Open an operand: its first file when it is a pattern of a Parquet read (`parquet`), the file it names otherwise. A pattern that matches no
+// file is ENOENT, as a file that is not there is.
+pub fn open[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte], parquet: bool) -> [heap, fs_read(""), dir_read] Opened {
+    if !parquet || !is_pattern(rel) {
+        return place.open_operand(fs, root, rel, full);
+    }
+    let found = list(heap, fs, root, rel, full);
+    var why = 2;
+    var first = 0 - 1;
+    borrow found as &fr in {
+        if failed(fr) != 0 {
+            why = failed(fr);
+        } else if count(fr) > 0 {
+            first = 0;
+        }
+    }
+    if first < 0 {
+        drop(heap, found);
+        return Opened::Failed(why);
+    }
+    var out = Opened::Failed(why);
+    borrow found as &fr in {
+        match out {
+            Opened::Ok(unused) => {
+                file_close(unused);
+            }
+            Opened::Failed(unused) => {
+            }
+        }
+        out = place.open_operand(fs, root, rel_at(fr, 0), full_at(fr, 0));
+    }
+    drop(heap, found);
+    return out;
+}
+
+// No files: an operand that is not a pattern.
+pub fn none[&h](heap: &!h Heap) -> [heap] Files {
+    return Files { rels: buffer.empty(heap, 1), rends: vec.empty(heap, 1, 0), fulls: buffer.empty(heap, 1), fends: vec.empty(heap, 1, 0), failed: 0 };
+}
+
+pub fn count[&s](f: &s Files) -> [] int {
+    return vec.size(f.rends);
+}
+
+pub fn failed[&s](f: &s Files) -> [] int {
+    return f.failed;
+}
+
+// The `i`th file's path beneath the root.
+pub fn rel_at[&s](f: &s Files, i: int) -> [] &s [byte] {
+    var at = 0;
+    if i > 0 {
+        at = vec.get(f.rends, i - 1);
+    }
+    return buffer.bytes(f.rels)[at..vec.get(f.rends, i)];
+}
+
+// The `i`th file's path as it is opened.
+pub fn full_at[&s](f: &s Files, i: int) -> [] &s [byte] {
+    var at = 0;
+    if i > 0 {
+        at = vec.get(f.fends, i - 1);
+    }
+    return buffer.bytes(f.fulls)[at..vec.get(f.fends, i)];
+}
+
+pub fn drop[&h](heap: &!h Heap, f: Files) -> [heap] int {
+    let Files { rels, rends, fulls, fends, failed } = f;
+    buffer.drop(heap, rels);
+    vec.drop(heap, rends);
+    buffer.drop(heap, fulls);
+    return vec.drop(heap, fends);
+}

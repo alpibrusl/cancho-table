@@ -71,6 +71,7 @@ import jnfail;
 import jnflags;
 import jnrun;
 import jsonl;
+import pqfiles;
 import pqread;
 import par;
 import plan;
@@ -2596,7 +2597,7 @@ fn file_types[&h, &g, &f, &x](heap: &!h Heap, args: &g Args, fs: &f Fs(""), inp:
                 e = checked;
                 borrow target as &tp in {
                     if path.ok(tp) {
-                        match place.open_operand(fs, buffer.bytes(rr), path.shown(tp), path.full(tp)) {
+                        match pqfiles.open(heap, fs, buffer.bytes(rr), path.shown(tp), path.full(tp), true) {
                             Opened::Failed(reason) => {
                                 refused = true;
                             }
@@ -3053,7 +3054,7 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9](he
                     if shown_at >= 0 {
                         let whole = buffer.bytes(fr);
                         let shown = whole[shown_at..len(whole)];
-                        match place.open_operand(fs, buffer.bytes(rr), shown, whole) {
+                        match pqfiles.open(heap, fs, buffer.bytes(rr), shown, whole, pqread.is_it(args, parsed)) {
                             Opened::Failed(reason) => {
                                 e = fail.io_error(heap, e, reason, false, shown);
                             }
@@ -3077,7 +3078,7 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9](he
                 e = checked;
                 borrow target as &tp in {
                     if path.ok(tp) {
-                        match place.open_operand(fs, buffer.bytes(rr), path.shown(tp), path.full(tp)) {
+                        match pqfiles.open(heap, fs, buffer.bytes(rr), path.shown(tp), path.full(tp), pqread.is_it(args, parsed)) {
                             Opened::Failed(reason) => {
                                 e = fail.io_error(heap, e, reason, false, path.shown(tp));
                             }

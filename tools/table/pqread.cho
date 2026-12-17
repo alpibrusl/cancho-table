@@ -28,6 +28,7 @@ import parquet.reader;
 import parquet.text;
 import facc;
 import flt;
+import pqfiles;
 import query;
 import sorter;
 import spec;
@@ -2504,6 +2505,616 @@ fn pfilter[&r](w: &!r PJob) -> [heap, file_read] int {
     return 0;
 }
 
+// Whether the file of footer `mk` has the columns of the first file of a pattern (`m0`): -1 when it has, as many names in the same order, each with the
+// type a mention with no type of its own takes (`default_kind`); otherwise the first column that differs, or the first file's count of columns when it
+// has more or fewer: the first one past the shorter list, which names no column when the first file is the shorter.
+fn count_min(x: int, y: int) -> [] int {
+    if x < y {
+        return x;
+    }
+    return y;
+}
+
+fn columns_differ[&h, &a, &b](heap: &!h Heap, m0: &a meta.Meta, mk: &b meta.Meta) -> [heap] int {
+    let (n0, e0) = header(heap, m0);
+    let (n1, e1) = header(heap, mk);
+    var at = 0 - 1;
+    borrow n0 as &b0 in {
+        borrow e0 as &d0 in {
+            borrow n1 as &b1 in {
+                borrow e1 as &d1 in {
+                    var count = vec.size(d0);
+                    if vec.size(d1) < count {
+                        count = vec.size(d1);
+                    }
+                    var c = 0;
+                    var start = 0;
+                    while at < 0 && c < count {
+                        let end = vec.get(d0, c);
+                        if end != vec.get(d1, c) || !bytes.equal(buffer.bytes(b0)[start..end], buffer.bytes(b1)[start..end]) || default_kind(m0, c) != default_kind(mk, c) {
+                            at = c;
+                        }
+                        start = end;
+                        c = c + 1;
+                    }
+                }
+            }
+        }
+    }
+    borrow e0 as &d0 in {
+        borrow e1 as &d1 in {
+            if at < 0 && vec.size(d0) != vec.size(d1) {
+                at = count_min(vec.size(d0), vec.size(d1));
+            }
+        }
+    }
+    buffer.drop(heap, n0);
+    vec.drop(heap, e0);
+    buffer.drop(heap, n1);
+    vec.drop(heap, e1);
+    return at;
+}
+
+// One file of a read (`read`): its row groups read into the groups, the rows and the counts (`a`) the files before it left in `carry`, by
+// whichever path its plan and its footer allow, and what they are after it. `merging` is a file after the first: the groups a path makes of its own
+// (`filtered`, `threaded`) are then added to those (`absorb`), and the file is read row by row when they could not be.
+fn one_file[&h, &i, &f, &m, &q, &c, &s, &e, &w, &t, &fs, &rt, &rl, &fu](heap: &!h Heap, io: &!i Io, file: &!f File, m: &m meta.Meta, fs: &fs Fs(""), root: &rt [byte], rel: &rl [byte], full: &fu [byte], tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!e [int], wanted_columns: &w [int], a: &!t [int], plan: Plan, carry: Carry) -> [heap, file_read, io_write, conc, fs_read(""), dir_read] Carry {
+    let Plan { n, nfields, mode, row_mode, ordering, fast_ok, filtering, sorting, as_csv, delim, cap, most, max_groups, max_distinct, max_state, threads, min_bytes, absent, from, limit, budget, row_from, picked, merging } = plan;
+    let Carry { cgroups, crows, cscratch, cescr, ckept, crec, crebuilt } = carry;
+    var groups = cgroups;
+    var rows = crows;
+    var scratch = cscratch;
+    var escr = cescr;
+    var kept = ckept;
+    var rec = crec;
+    var rebuilt = crebuilt;
+    var going = true;
+    var size = 0;
+    match file_size(file) {
+        Done::Ok(got) => {
+            size = got;
+        }
+        Done::Failed(reason) => {
+            size = 0;
+        }
+    }
+    // a column that cannot be read is refused before a page is
+    var i = 0;
+    while going && i < n {
+        let why = reader.readable(m, wanted_columns[i]);
+        if why != 0 {
+            a[engine.k_abort()] = abort_of(why);
+            a[engine.k_err_fn()] = why;
+            a[engine.k_err_col()] = wanted_columns[i];
+            going = false;
+        }
+        i = i + 1;
+    }
+    // a plain plan of groups reads its keys and aggregates of the file's own type as integers, with no text
+    var bare = box_slice(heap, n, 0);
+    if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
+        borrow mut bare as &!bw in {
+            bare_of(tree, cols, m, wanted_columns, contents(bw));
+            text_bare(tree, cols, m, wanted_columns, contents(bw));
+        }
+    }
+    // a plan of one text group column groups a batch at a time by its dictionary index (`by_index`)
+    let na = query.agg_count(tree);
+    var aggs = box_slice(heap, na, 0);
+    var place = 0 - 1;
+    // a plan whose aggregates take a double read as its bits is grouped by index when it is read filter first alone (`fplace`)
+    var fplace = 0 - 1;
+    // (with a `--where`, a batch whose rows cannot be kept or dropped by their values alone is read row by row: `kept_rows`)
+    if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
+        borrow bare as &br in {
+            borrow mut aggs as &!aw in {
+                place = by_index(tree, cols, m, wanted_columns, contents(br), contents(aw), false);
+                fplace = place;
+                if place < 0 {
+                    fplace = by_index(tree, cols, m, wanted_columns, contents(br), contents(aw), true);
+                }
+            }
+        }
+        if place >= 0 && query.gkind_raw_at(tree, 0) == 0 {
+            borrow mut bare as &!bw in {
+                contents(bw)[place] = 2;
+            }
+        }
+        if place < 0 && fplace >= 0 && query.gkind_raw_at(tree, 0) == 0 {
+            borrow mut bare as &!bw in {
+                contents(bw)[fplace] = 2;
+            }
+        }
+    }
+    // the row groups passed over by their statistics (`passed_over`), or none
+    var skip = box_slice(heap, meta.group_count(m) + 1, 0);
+    var skipping = false;
+    var planned = false;
+    planned = going && mode != 0 && stats_plan(tree, cols, m);
+    if planned {
+        unbox_slice(heap, skip);
+        skip = passed_over(heap, file, m, tree, cols, wanted_columns, cap, most);
+        borrow skip as &sk in {
+            var g = 0;
+            while g < meta.group_count(m) {
+                if contents(sk)[g] == 1 {
+                    skipping = true;
+                }
+                g = g + 1;
+            }
+        }
+    }
+    // filter first (`filtered`), on threads or not: its groups, and nothing more is read; or not taken, and the file is read as before
+    var first_mode = 0;
+    if going && mode == 2 && !ordering && fast_ok && !query.reporting(tree) && fplace >= 0 {
+        borrow bare as &br in {
+            borrow skip as &sk in {
+                if filter_plan(tree, cols, m, wanted_columns, contents(br), fplace, contents(sk), absent) {
+                    first_mode = 1;
+                }
+            }
+        }
+    }
+    // (a file of one row group has nothing to share among threads)
+    let on_threads = threads > 1 && size >= min_bytes && meta.group_count(m) > 1;
+    if going && first_mode == 1 && !on_threads {
+        var made = agg.start(heap, tree);
+        agg.drop(heap, made);
+        var taken = false;
+        var rows_read = 0;
+        borrow bare as &br in {
+            borrow aggs as &ag in {
+                borrow skip as &sk in {
+                    let (ok, g2, r2) = filtered(heap, file, m, tree, cols, wanted_columns, contents(br), contents(ag), contents(sk), 0, meta.group_count(m), a[engine.k_records()], nfields, fplace, cap, most, max_groups, max_distinct, max_state);
+                    taken = ok;
+                    made = g2;
+                    rows_read = r2;
+                }
+            }
+        }
+        let (g3, merged) = absorb(heap, groups, made, taken, tree, merging, max_groups, max_distinct, max_state);
+        groups = g3;
+        if merged {
+            a[engine.k_records()] = a[engine.k_records()] + rows_read;
+            going = false;
+        }
+    }
+    // a grouping on threads (`threaded`): its groups, and nothing more is read; or not taken, and the file is read here (filter first, and
+    // then as before)
+    var trying = going && mode == 2 && on_threads;
+    while trying {
+        var par = box_slice(heap, 16, 0);
+        borrow mut par as &!pw in {
+            let p = contents(pw);
+            p[0] = n;
+            p[1] = nfields;
+            p[2] = place;
+            if first_mode == 1 {
+                p[2] = fplace;
+            }
+            p[3] = delim;
+            p[4] = first_mode;
+            p[5] = absent;
+            p[6] = cap;
+            p[7] = max_groups;
+            p[8] = max_distinct;
+            p[9] = max_state;
+            p[10] = most - a[engine.k_records()];
+            if fast_ok {
+                p[14] = 1;
+            }
+            if filtering {
+                p[15] = 1;
+            }
+        }
+        var taken = false;
+        var made = agg.start(heap, tree);
+        var rows_read = 0;
+        agg.drop(heap, made);
+        borrow par as &pr in {
+            borrow bare as &br in {
+                borrow aggs as &ag in {
+                    borrow skip as &sk in {
+                        let (ok, g2, r2) = threaded(heap, fs, root, rel, full, m, tree, cols, wanted_columns, contents(br), contents(ag), contents(pr), contents(sk), threads, max_groups, max_distinct, max_state);
+                        taken = ok;
+                        made = g2;
+                        rows_read = r2;
+                    }
+                }
+            }
+        }
+        unbox_slice(heap, par);
+        let (g3, merged) = absorb(heap, groups, made, taken, tree, merging, max_groups, max_distinct, max_state);
+        groups = g3;
+        if merged {
+            a[engine.k_records()] = a[engine.k_records()] + rows_read;
+            going = false;
+            trying = false;
+        } else if first_mode == 1 {
+            first_mode = 0;
+        } else {
+            trying = false;
+        }
+    }
+    // grouped by index: the arrays are as large as the largest index met and one (`room`), and are of one row group
+    var room = 0;
+    var first_of = box_slice(heap, reader.most(), 0);
+    // the rows of a batch the `--where` keeps (`kept_rows`)
+    var keep = box_slice(heap, reader.most(), 1);
+    // the answers of the `--where`'s conditions of text an index (`kept_rows`)
+    var memo = box_slice(heap, query.count_of(tree, 1) * memo_size() + 1, 0);
+    var seen = box_slice(heap, 1, 0);
+    var part = box_slice(heap, 1, 0);
+    var touched = box_slice(heap, 2, 0);
+    var entries = box_slice(heap, 1, 0);
+    var met = 0;
+    var in_group = 0 - 1;
+    // an integer key is grouped by its value less its row group's least (`key_range`); a text key by its dictionary index (span -1)
+    let ints = place >= 0 && query.gkind_raw_at(tree, 0) != 0;
+    var ilo = 0;
+    var ispan = 0 - 1;
+    var rd = reader.open(heap, m, wanted_columns);
+    reader.drop(heap, rd);
+    var run_end = meta.group_count(m);
+    borrow bare as &br in {
+        rd = reader.open_bare(heap, m, wanted_columns, contents(br));
+        if skipping {
+            // the first run of row groups not passed over, and the rows of those before it counted
+            reader.drop(heap, rd);
+            borrow skip as &sk in {
+                let (r0, r1) = run_of(contents(sk), 0, meta.group_count(m));
+                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, 0, r0);
+                run_end = r1;
+                rd = reader.open_bare_groups(heap, m, wanted_columns, contents(br), r0, r1);
+            }
+        }
+    }
+    var bits = false;
+    borrow bare as &bb in {
+        bits = any_bits(contents(bb));
+    }
+    while going {
+        let (rd2, count, why) = reader.next(heap, file, m, rd);
+        rd = rd2;
+        if bits && why == 0 {
+            borrow mut rd as &!rw in {
+                borrow bare as &bb in {
+                    keys_of_bits(rw, count, contents(bb));
+                }
+            }
+        }
+        if why != 0 {
+            a[engine.k_abort()] = abort_of(why);
+            a[engine.k_err_fn()] = why;
+            a[engine.k_err_row()] = a[engine.k_records()] + 1;
+            borrow rd as &rr in {
+                a[engine.k_err_col()] = reader.fault_column(rr);
+            }
+            going = false;
+        } else if count == 0 && run_end < meta.group_count(m) {
+            // the next run of row groups not passed over, after the rows of those that are counted
+            borrow skip as &sk in {
+                let (a2, b2) = run_of(contents(sk), run_end, meta.group_count(m));
+                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, run_end, a2);
+                run_end = b2;
+                if a2 < meta.group_count(m) {
+                    reader.drop(heap, rd);
+                    borrow bare as &br in {
+                        rd = reader.open_bare_groups(heap, m, wanted_columns, contents(br), a2, b2);
+                    }
+                } else {
+                    going = false;
+                }
+            }
+        } else if count == 0 {
+            going = false;
+        }
+        borrow rd as &rr in {
+            let batch = buffer.bytes(rr.text);
+            let at = contents(rr.cells);
+            let vals = contents(rr.values);
+            // grouped by index: a new row group has a new dictionary, so what was counted of the last is added first
+            var fast = false;
+            var met_before = met;
+            if place >= 0 && going && count > 0 && rr.group != in_group {
+                if a[engine.k_abort()] == 0 {
+                    borrow mut groups as &!gw in {
+                        borrow touched as &tr in {
+                            borrow mut seen as &!sw in {
+                                borrow part as &pr in {
+                                    borrow entries as &er in {
+                                        index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                met = 0;
+                in_group = rr.group;
+                if ints {
+                    let (l2, s2) = key_range(m, rr.group, wanted_columns[place]);
+                    ilo = l2;
+                    ispan = s2;
+                }
+            }
+            if place >= 0 && going && count > 0 && a[engine.k_records()] + count <= most {
+                var size = 0 - 1;
+                borrow aggs as &ag in {
+                    var have = true;
+                    if filtering {
+                        borrow mut keep as &!kw in {
+                            borrow mut memo as &!mo in {
+                                borrow bare as &br in {
+                                    have = kept_rows(tree, cols, wanted_columns, at, vals, count, n, contents(kw), contents(br), batch, rr.group, contents(mo));
+                                }
+                            }
+                        }
+                    }
+                    if have {
+                        size = index_scan(at, vals, count, n, place, contents(ag), ilo, ispan, wanted_columns, m, cap, roomy(batch, n, cap));
+                    }
+                }
+                if size > room {
+                    // larger arrays: what the row group counted so far is added first, and its rows are counted again from here
+                    if a[engine.k_abort()] == 0 {
+                        borrow mut groups as &!gw in {
+                            borrow touched as &tr in {
+                                borrow mut seen as &!sw in {
+                                    borrow part as &pr in {
+                                        borrow entries as &er in {
+                                            index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    met = 0;
+                    unbox_slice(heap, seen);
+                    unbox_slice(heap, part);
+                    unbox_slice(heap, touched);
+                    unbox_slice(heap, entries);
+                    room = size;
+                    seen = box_slice(heap, room, 0);
+                    part = box_slice(heap, 4 * room * na + 1, 0);
+                    touched = box_slice(heap, 2 * room, 0);
+                    entries = box_slice(heap, room, 0 - 1);
+                }
+                if size > 0 {
+                    met_before = met;
+                    borrow aggs as &ag in {
+                        borrow mut first_of as &!fw in {
+                            borrow mut seen as &!sw in {
+                                borrow mut part as &!pw in {
+                                    borrow mut touched as &!tw in {
+                                        borrow keep as &kr2 in {
+                                            met = index_add(at, vals, count, n, place, contents(ag), contents(fw), contents(sw), contents(pw), contents(tw), met, ilo, ispan, contents(kr2), filtering);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    fast = true;
+                }
+            }
+            var row = 0;
+            while going && row < count {
+                var skip = false;
+                if fast {
+                    borrow first_of as &fr in {
+                        skip = contents(fr)[row] == 0;
+                    }
+                }
+                if a[engine.k_records()] >= most {
+                    a[engine.k_capped()] = 1;
+                    going = false;
+                } else if mode == 1 && !filtering && a[engine.k_records()] >= from && a[engine.k_emitted()] >= limit {
+                    a[engine.k_more()] = 1;
+                    a[engine.k_next()] = a[engine.k_records()];
+                    going = false;
+                } else if skip {
+                    // grouped by index: the row is added with the others of its index after the batch
+                    a[engine.k_records()] = a[engine.k_records()] + 1;
+                } else {
+                    let number = a[engine.k_records()] + 1;
+                    // 0: the cells are in the batch as they are; 1: they are in `rec`, a CSV record
+                    var shape = 0;
+                    let cell = cells;
+                    if rebuilt {
+                        // `jrec.csv_record` left every field where it is in `rec`, and a column the plan does not read must be 0, 0, 0 again: it is not in this batch
+                        var z = 0;
+                        while z < 3 * nfields {
+                            cell[z] = 0;
+                            z = z + 1;
+                        }
+                        rebuilt = false;
+                    }
+                    let (s1, size, null_at) = fill_row(cell, at, vals, row, n, wanted_columns, absent, as_csv, m, batch, delim, cap, bits);
+                    shape = s1;
+                    if shape == 73 {
+                        a[engine.k_err_col()] = null_at;
+                    }
+                    if shape < 70 && size > cap {
+                        shape = 7;
+                    } else if shape < 70 && (sorting || shape == 1) {
+                        rec = remade(heap, rec, cell, at, vals, row, n, wanted_columns, batch, nfields, delim);
+                        shape = 1;
+                        rebuilt = true;
+                    }
+                    if shape > 1 {
+                        a[engine.k_abort()] = shape;
+                        a[engine.k_abort_line()] = number;
+                        a[engine.k_err_line()] = number;
+                        a[engine.k_err_row()] = number;
+                        going = false;
+                    } else if engine.count_row(a, nfields, number, row_from) {
+                        borrow rec as &rcr in {
+                            var record = buffer.bytes(rcr);
+                            if shape == 0 {
+                                record = batch;
+                            }
+                            if row_mode == 1 {
+                                let (r2, s2, e2, k2) = engine.process_rows(heap, io, rows, scratch, escr, kept, tree, cols, record, cells, sel, picked, delim, as_csv, budget, number, limit, a);
+                                rows = r2;
+                                scratch = s2;
+                                escr = e2;
+                                kept = k2;
+                            } else {
+                                // (written out where the row is read: a call a row that is handed the groups costs the read a tenth of its time, one that takes them and gives them back half)
+                                var hot = 1;
+                                if !fast_ok {
+                                    // a distinct count is not added in place: `process_groups`
+                                } else if !filtering {
+                                    var got = 1;
+                                    borrow mut groups as &!gw in {
+                                        got = engine.group_plain(gw, tree, cols, record, cells);
+                                    }
+                                    if got >= 16 {
+                                        kept = engine.group_refused(heap, kept, tree, cols, record, cells, number, got, a);
+                                        hot = 0;
+                                    } else {
+                                        hot = got;
+                                    }
+                                } else {
+                                    borrow mut groups as &!gw in {
+                                        let (f2, e2, k2) = engine.group_fast(heap, gw, escr, kept, tree, cols, record, cells, number, a);
+                                        hot = f2;
+                                        escr = e2;
+                                        kept = k2;
+                                    }
+                                }
+                                if hot == 1 || hot == 3 {
+                                    let (g2, e2, k2) = engine.process_groups(heap, groups, escr, kept, tree, cols, record, cells, number, max_groups, max_distinct, max_state, hot == 3, a);
+                                    groups = g2;
+                                    escr = e2;
+                                    kept = k2;
+                                }
+                            }
+                        }
+                    }
+                }
+                if a[engine.k_stop()] == 1 {
+                    going = false;
+                }
+                row = row + 1;
+            }
+            // grouped by index: the group each index's first row found or made, for the rows after it
+            if fast && a[engine.k_abort()] == 0 {
+                borrow touched as &tr in {
+                    borrow mut entries as &!ew in {
+                        groups = index_entries(heap, groups, contents(tr), contents(ew), at, vals, batch, n, place, met_before, met, ispan);
+                    }
+                }
+            }
+        }
+    }
+    if place >= 0 && a[engine.k_abort()] == 0 {
+        borrow mut groups as &!gw in {
+            borrow touched as &tr in {
+                borrow mut seen as &!sw in {
+                    borrow part as &pr in {
+                        borrow entries as &er in {
+                            index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    reader.drop(heap, rd);
+    unbox_slice(heap, entries);
+    unbox_slice(heap, aggs);
+    unbox_slice(heap, first_of);
+    unbox_slice(heap, keep);
+    unbox_slice(heap, memo);
+    unbox_slice(heap, seen);
+    unbox_slice(heap, part);
+    unbox_slice(heap, touched);
+    unbox_slice(heap, bare);
+    unbox_slice(heap, skip);
+    return Carry { cgroups: groups, crows: rows, cscratch: scratch, cescr: escr, ckept: kept, crec: rec, crebuilt: rebuilt };
+}
+
+// What `one_file` is told of the plan.
+struct Plan {
+    n: int,
+    nfields: int,
+    mode: int,
+    row_mode: int,
+    ordering: bool,
+    fast_ok: bool,
+    filtering: bool,
+    sorting: bool,
+    as_csv: bool,
+    delim: int,
+    cap: int,
+    most: int,
+    max_groups: int,
+    max_distinct: int,
+    max_state: int,
+    threads: int,
+    min_bytes: int,
+    absent: int,
+    from: int,
+    limit: int,
+    budget: int,
+    row_from: int,
+    picked: int,
+    merging: bool,
+}
+
+// What one file of a read leaves to the next (`one_file`).
+res struct Carry {
+    cgroups: agg.Groups,
+    crows: buffer.Buffer,
+    cscratch: buffer.Buffer,
+    cescr: buffer.Buffer,
+    ckept: buffer.Buffer,
+    crec: buffer.Buffer,
+    crebuilt: bool,
+}
+
+// The groups a path of its own made of a file (`made`, when `taken`) put with `groups`: in their place for the first file, added to them
+// (`agg.merge`, as the threads' are) for a later one. Answers the groups and whether `made` is in them; `made` is dropped when it is not,
+// and the file is then read row by row.
+fn absorb[&h, &q](heap: &!h Heap, groups: agg.Groups, made: agg.Groups, taken: bool, tree: &q query.Query, merging: bool, max_groups: int, max_distinct: int, max_state: int) -> [heap] (agg.Groups, bool) {
+    if !taken {
+        agg.drop(heap, made);
+        return (groups, false);
+    }
+    if !merging {
+        agg.drop(heap, groups);
+        return (made, true);
+    }
+    var room = 1048576;
+    var size = 0 - 1;
+    var blob = box_slice(heap, 1, byte_of(0));
+    while size < 0 && room <= 2 * max_state + 1048576 {
+        unbox_slice(heap, blob);
+        blob = box_slice(heap, room, byte_of(0));
+        borrow made as &mr in {
+            borrow mut blob as &!bw in {
+                size = agg.serialize(mr, contents(bw));
+            }
+        }
+        room = 2 * room;
+    }
+    agg.drop(heap, made);
+    var g = groups;
+    var refused = 1;
+    if size >= 0 {
+        borrow blob as &br in {
+            let (g2, r2) = agg.merge(heap, g, contents(br)[0..size], tree, max_groups, max_distinct, max_state);
+            g = g2;
+            refused = r2;
+        }
+    }
+    unbox_slice(heap, blob);
+    return (g, refused == 0);
+}
+
 pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, fs: &fs Fs(""), root: &rt [byte], rel: &rl [byte], full: &fu [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write, conc, fs_read(""), dir_read] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
     let table = spec.flag_table();
     let cap = cli.nat(args, parsed, table, "max-line-bytes");
@@ -2535,6 +3146,23 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
         absent = 1;
     }
     let (held, broken) = reader.footer(heap, file);
+    // an operand that is a pattern names its files (`pqfiles`), the first of them `file`; the file a refusal is of, and the rows of the files before it
+    var files = pqfiles.none(heap);
+    if pqfiles.is_pattern(rel) {
+        pqfiles.drop(heap, files);
+        files = pqfiles.list(heap, fs, root, rel, full);
+    }
+    var nfiles = 1;
+    var open_failed = 0;
+    borrow files as &fl in {
+        if pqfiles.count(fl) > 1 {
+            nfiles = pqfiles.count(fl);
+        }
+        open_failed = pqfiles.failed(fl);
+    }
+    var err_file = 0;
+    var base = 0;
+    var nread = 0;
     let filtering = query.count_of(tree, 1) > 0;
     let fast_ok = engine.fast_ok(tree);
     let ordering = query.count_of(tree, 4) > 0;
@@ -2680,6 +3308,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
         if going {
             borrow held as &m in {
                 var n = 0;
+                // (and for the files after the first: `nread`)
                 borrow mut which as &!ww in {
                     borrow cols as &kr in {
                         borrow sel as &sr in {
@@ -2687,493 +3316,113 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                         }
                     }
                 }
+                nread = n;
                 borrow which as &wr in {
                     let wanted_columns = contents(wr)[0..n];
-                    // a column that cannot be read is refused before a page is
-                    var i = 0;
-                    while going && i < n {
-                        let why = reader.readable(m, wanted_columns[i]);
-                        if why != 0 {
-                            a[engine.k_abort()] = abort_of(why);
-                            a[engine.k_err_fn()] = why;
-                            a[engine.k_err_col()] = wanted_columns[i];
-                            going = false;
-                        }
-                        i = i + 1;
-                    }
-                    // a plain plan of groups reads its keys and aggregates of the file's own type as integers, with no text
-                    var bare = box_slice(heap, n, 0);
-                    if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
-                        borrow mut bare as &!bw in {
-                            borrow cols as &kr in {
-                                bare_of(tree, contents(kr), m, wanted_columns, contents(bw));
-                                text_bare(tree, contents(kr), m, wanted_columns, contents(bw));
-                            }
-                        }
-                    }
-                    // a plan of one text group column groups a batch at a time by its dictionary index (`by_index`)
-                    let na = query.agg_count(tree);
-                    var aggs = box_slice(heap, na, 0);
-                    var place = 0 - 1;
-                    // a plan whose aggregates take a double read as its bits is grouped by index when it is read filter first alone (`fplace`)
-                    var fplace = 0 - 1;
-                    // (with a `--where`, a batch whose rows cannot be kept or dropped by their values alone is read row by row: `kept_rows`)
-                    if mode == 2 && !ordering && fast_ok && !query.reporting(tree) {
-                        borrow bare as &br in {
-                            borrow mut aggs as &!aw in {
-                                borrow cols as &kr in {
-                                    place = by_index(tree, contents(kr), m, wanted_columns, contents(br), contents(aw), false);
-                                    fplace = place;
-                                    if place < 0 {
-                                        fplace = by_index(tree, contents(kr), m, wanted_columns, contents(br), contents(aw), true);
-                                    }
-                                }
-                            }
-                        }
-                        if place >= 0 && query.gkind_raw_at(tree, 0) == 0 {
-                            borrow mut bare as &!bw in {
-                                contents(bw)[place] = 2;
-                            }
-                        }
-                        if place < 0 && fplace >= 0 && query.gkind_raw_at(tree, 0) == 0 {
-                            borrow mut bare as &!bw in {
-                                contents(bw)[fplace] = 2;
-                            }
-                        }
-                    }
-                    // the row groups passed over by their statistics (`passed_over`), or none
-                    var skip = box_slice(heap, meta.group_count(m) + 1, 0);
-                    var skipping = false;
-                    var planned = false;
+                    // a column that cannot be read is refused before a page is, then every file of the operand in its turn (`one_file`)
+                    let plan = Plan { n: n, nfields: nfields, mode: mode, row_mode: row_mode, ordering: ordering, fast_ok: fast_ok, filtering: filtering, sorting: sorting, as_csv: as_csv, delim: delim, cap: cap, most: most, max_groups: max_groups, max_distinct: max_distinct, max_state: max_state, threads: threads, min_bytes: min_bytes, absent: absent, from: from, limit: limit, budget: budget, row_from: row_from, picked: picked, merging: false };
+                    var carry = Carry { cgroups: groups, crows: rows, cscratch: scratch, cescr: escr, ckept: kept, crec: rec, crebuilt: rebuilt };
                     borrow cols as &kr in {
-                        planned = going && mode != 0 && stats_plan(tree, contents(kr), m);
-                    }
-                    if planned {
-                        unbox_slice(heap, skip);
-                        borrow cols as &kr in {
-                            skip = passed_over(heap, file, m, tree, contents(kr), wanted_columns, cap, most);
-                        }
-                        borrow skip as &sk in {
-                            var g = 0;
-                            while g < meta.group_count(m) {
-                                if contents(sk)[g] == 1 {
-                                    skipping = true;
-                                }
-                                g = g + 1;
+                        borrow sel as &sr in {
+                            borrow mut cells as &!cw in {
+                                carry = one_file(heap, io, file, m, fs, root, rel, full, tree, contents(kr), contents(sr), contents(cw), wanted_columns, a, plan, carry);
                             }
                         }
                     }
-                    // filter first (`filtered`), on threads or not: its groups, and nothing more is read; or not taken, and the file is read as before
-                    var first_mode = 0;
-                    if going && mode == 2 && !ordering && fast_ok && !query.reporting(tree) && fplace >= 0 {
-                        borrow cols as &kr in {
-                            borrow bare as &br in {
-                                borrow skip as &sk in {
-                                    if filter_plan(tree, contents(kr), m, wanted_columns, contents(br), fplace, contents(sk), absent) {
-                                        first_mode = 1;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let on_threads = threads > 1 && size >= min_bytes;
-                    if going && first_mode == 1 && !on_threads {
-                        var made = agg.start(heap, tree);
-                        agg.drop(heap, made);
-                        var taken = false;
-                        var rows_read = 0;
-                        borrow cols as &kr in {
-                            borrow bare as &br in {
-                                borrow aggs as &ag in {
-                                    borrow skip as &sk in {
-                                        let (ok, g2, r2) = filtered(heap, file, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(sk), 0, meta.group_count(m), 0, nfields, fplace, cap, most, max_groups, max_distinct, max_state);
-                                        taken = ok;
-                                        made = g2;
-                                        rows_read = r2;
-                                    }
-                                }
-                            }
-                        }
-                        if taken {
-                            agg.drop(heap, groups);
-                            groups = made;
-                            a[engine.k_records()] = rows_read;
-                            going = false;
-                        } else {
-                            agg.drop(heap, made);
-                        }
-                    }
-                    // a grouping on threads (`threaded`): its groups, and nothing more is read; or not taken, and the file is read here (filter first, and
-                    // then as before)
-                    var trying = going && mode == 2 && on_threads;
-                    while trying {
-                        var par = box_slice(heap, 16, 0);
-                        borrow mut par as &!pw in {
-                            let p = contents(pw);
-                            p[0] = n;
-                            p[1] = nfields;
-                            p[2] = place;
-                            if first_mode == 1 {
-                                p[2] = fplace;
-                            }
-                            p[3] = delim;
-                            p[4] = first_mode;
-                            p[5] = absent;
-                            p[6] = cap;
-                            p[7] = max_groups;
-                            p[8] = max_distinct;
-                            p[9] = max_state;
-                            p[10] = most;
-                            if fast_ok {
-                                p[14] = 1;
-                            }
-                            if filtering {
-                                p[15] = 1;
-                            }
-                        }
-                        var taken = false;
-                        var made = agg.start(heap, tree);
-                        var rows_read = 0;
-                        agg.drop(heap, made);
-                        borrow par as &pr in {
-                            borrow bare as &br in {
-                                borrow aggs as &ag in {
-                                    borrow cols as &kr in {
-                                        borrow skip as &sk in {
-                                            let (ok, g2, r2) = threaded(heap, fs, root, rel, full, m, tree, contents(kr), wanted_columns, contents(br), contents(ag), contents(pr), contents(sk), threads, max_groups, max_distinct, max_state);
-                                            taken = ok;
-                                            made = g2;
-                                            rows_read = r2;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        unbox_slice(heap, par);
-                        if taken {
-                            agg.drop(heap, groups);
-                            groups = made;
-                            a[engine.k_records()] = rows_read;
-                            going = false;
-                            trying = false;
-                        } else {
-                            agg.drop(heap, made);
-                            if first_mode == 1 {
-                                first_mode = 0;
-                            } else {
-                                trying = false;
-                            }
-                        }
-                    }
-                    // grouped by index: the arrays are as large as the largest index met and one (`room`), and are of one row group
-                    var room = 0;
-                    var first_of = box_slice(heap, reader.most(), 0);
-                    // the rows of a batch the `--where` keeps (`kept_rows`)
-                    var keep = box_slice(heap, reader.most(), 1);
-                    // the answers of the `--where`'s conditions of text an index (`kept_rows`)
-                    var memo = box_slice(heap, query.count_of(tree, 1) * memo_size() + 1, 0);
-                    var seen = box_slice(heap, 1, 0);
-                    var part = box_slice(heap, 1, 0);
-                    var touched = box_slice(heap, 2, 0);
-                    var entries = box_slice(heap, 1, 0);
-                    var met = 0;
-                    var in_group = 0 - 1;
-                    // an integer key is grouped by its value less its row group's least (`key_range`); a text key by its dictionary index (span -1)
-                    let ints = place >= 0 && query.gkind_raw_at(tree, 0) != 0;
-                    var ilo = 0;
-                    var ispan = 0 - 1;
-                    var rd = reader.open(heap, m, wanted_columns);
-                    reader.drop(heap, rd);
-                    var run_end = meta.group_count(m);
-                    borrow bare as &br in {
-                        rd = reader.open_bare(heap, m, wanted_columns, contents(br));
-                        if skipping {
-                            // the first run of row groups not passed over, and the rows of those before it counted
-                            reader.drop(heap, rd);
-                            borrow skip as &sk in {
-                                let (r0, r1) = run_of(contents(sk), 0, meta.group_count(m));
-                                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, 0, r0);
-                                run_end = r1;
-                                rd = reader.open_bare_groups(heap, m, wanted_columns, contents(br), r0, r1);
-                            }
-                        }
-                    }
-                    var bits = false;
-                    borrow bare as &bb in {
-                        bits = any_bits(contents(bb));
-                    }
-                    while going {
-                        let (rd2, count, why) = reader.next(heap, file, m, rd);
-                        rd = rd2;
-                        if bits && why == 0 {
-                            borrow mut rd as &!rw in {
-                                borrow bare as &bb in {
-                                    keys_of_bits(rw, count, contents(bb));
-                                }
-                            }
-                        }
-                        if why != 0 {
-                            a[engine.k_abort()] = abort_of(why);
-                            a[engine.k_err_fn()] = why;
-                            a[engine.k_err_row()] = a[engine.k_records()] + 1;
-                            borrow rd as &rr in {
-                                a[engine.k_err_col()] = reader.fault_column(rr);
-                            }
-                            going = false;
-                        } else if count == 0 && run_end < meta.group_count(m) {
-                            // the next run of row groups not passed over, after the rows of those that are counted
-                            borrow skip as &sk in {
-                                let (a2, b2) = run_of(contents(sk), run_end, meta.group_count(m));
-                                a[engine.k_records()] = a[engine.k_records()] + rows_of(m, run_end, a2);
-                                run_end = b2;
-                                if a2 < meta.group_count(m) {
-                                    reader.drop(heap, rd);
-                                    borrow bare as &br in {
-                                        rd = reader.open_bare_groups(heap, m, wanted_columns, contents(br), a2, b2);
-                                    }
-                                } else {
-                                    going = false;
-                                }
-                            }
-                        } else if count == 0 {
-                            going = false;
-                        }
-                        borrow rd as &rr in {
-                            let batch = buffer.bytes(rr.text);
-                            let at = contents(rr.cells);
-                            let vals = contents(rr.values);
-                            // grouped by index: a new row group has a new dictionary, so what was counted of the last is added first
-                            var fast = false;
-                            var met_before = met;
-                            if place >= 0 && going && count > 0 && rr.group != in_group {
-                                if a[engine.k_abort()] == 0 {
-                                    borrow mut groups as &!gw in {
-                                        borrow touched as &tr in {
-                                            borrow mut seen as &!sw in {
-                                                borrow part as &pr in {
-                                                    borrow entries as &er in {
-                                                        index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                met = 0;
-                                in_group = rr.group;
-                                if ints {
-                                    let (l2, s2) = key_range(m, rr.group, wanted_columns[place]);
-                                    ilo = l2;
-                                    ispan = s2;
-                                }
-                            }
-                            if place >= 0 && going && count > 0 && a[engine.k_records()] + count <= most {
-                                var size = 0 - 1;
-                                borrow aggs as &ag in {
-                                    var have = true;
-                                    if filtering {
-                                        borrow cols as &kr in {
-                                            borrow mut keep as &!kw in {
-                                                borrow mut memo as &!mo in {
-                                                    borrow bare as &br in {
-                                                        have = kept_rows(tree, contents(kr), wanted_columns, at, vals, count, n, contents(kw), contents(br), batch, rr.group, contents(mo));
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if have {
-                                        size = index_scan(at, vals, count, n, place, contents(ag), ilo, ispan, wanted_columns, m, cap, roomy(batch, n, cap));
-                                    }
-                                }
-                                if size > room {
-                                    // larger arrays: what the row group counted so far is added first, and its rows are counted again from here
-                                    if a[engine.k_abort()] == 0 {
-                                        borrow mut groups as &!gw in {
-                                            borrow touched as &tr in {
-                                                borrow mut seen as &!sw in {
-                                                    borrow part as &pr in {
-                                                        borrow entries as &er in {
-                                                            index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    met = 0;
-                                    unbox_slice(heap, seen);
-                                    unbox_slice(heap, part);
-                                    unbox_slice(heap, touched);
-                                    unbox_slice(heap, entries);
-                                    room = size;
-                                    seen = box_slice(heap, room, 0);
-                                    part = box_slice(heap, 4 * room * na + 1, 0);
-                                    touched = box_slice(heap, 2 * room, 0);
-                                    entries = box_slice(heap, room, 0 - 1);
-                                }
-                                if size > 0 {
-                                    met_before = met;
-                                    borrow aggs as &ag in {
-                                        borrow mut first_of as &!fw in {
-                                            borrow mut seen as &!sw in {
-                                                borrow mut part as &!pw in {
-                                                    borrow mut touched as &!tw in {
-                                                        borrow keep as &kr2 in {
-                                                            met = index_add(at, vals, count, n, place, contents(ag), contents(fw), contents(sw), contents(pw), contents(tw), met, ilo, ispan, contents(kr2), filtering);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    fast = true;
-                                }
-                            }
-                            var row = 0;
-                            while going && row < count {
-                                var skip = false;
-                                if fast {
-                                    borrow first_of as &fr in {
-                                        skip = contents(fr)[row] == 0;
-                                    }
-                                }
-                                if a[engine.k_records()] >= most {
-                                    a[engine.k_capped()] = 1;
-                                    going = false;
-                                } else if mode == 1 && !filtering && a[engine.k_records()] >= from && a[engine.k_emitted()] >= limit {
-                                    a[engine.k_more()] = 1;
-                                    a[engine.k_next()] = a[engine.k_records()];
-                                    going = false;
-                                } else if skip {
-                                    // grouped by index: the row is added with the others of its index after the batch
-                                    a[engine.k_records()] = a[engine.k_records()] + 1;
-                                } else {
-                                    let number = a[engine.k_records()] + 1;
-                                    // 0: the cells are in the batch as they are; 1: they are in `rec`, a CSV record
-                                    var shape = 0;
-                                    borrow mut cells as &!cw in {
-                                        let cell = contents(cw);
-                                        if rebuilt {
-                                            // `jrec.csv_record` left every field where it is in `rec`, and a column the plan does not read must be 0, 0, 0 again: it is not in this batch
-                                            var z = 0;
-                                            while z < 3 * nfields {
-                                                cell[z] = 0;
-                                                z = z + 1;
-                                            }
-                                            rebuilt = false;
-                                        }
-                                        let (s1, size, null_at) = fill_row(cell, at, vals, row, n, wanted_columns, absent, as_csv, m, batch, delim, cap, bits);
-                                        shape = s1;
-                                        if shape == 73 {
-                                            a[engine.k_err_col()] = null_at;
-                                        }
-                                        if shape < 70 && size > cap {
-                                            shape = 7;
-                                        } else if shape < 70 && (sorting || shape == 1) {
-                                            rec = remade(heap, rec, cell, at, vals, row, n, wanted_columns, batch, nfields, delim);
-                                            shape = 1;
-                                            rebuilt = true;
-                                        }
-                                    }
-                                    if shape > 1 {
-                                        a[engine.k_abort()] = shape;
-                                        a[engine.k_abort_line()] = number;
-                                        a[engine.k_err_line()] = number;
-                                        a[engine.k_err_row()] = number;
-                                        going = false;
-                                    } else if engine.count_row(a, nfields, number, row_from) {
-                                        borrow cells as &cr in {
-                                            borrow sel as &sr in {
-                                                borrow cols as &kr in {
-                                                    borrow rec as &rcr in {
-                                                        var record = buffer.bytes(rcr);
-                                                        if shape == 0 {
-                                                            record = batch;
-                                                        }
-                                                        if row_mode == 1 {
-                                                            let (r2, s2, e2, k2) = engine.process_rows(heap, io, rows, scratch, escr, kept, tree, contents(kr), record, contents(cr), contents(sr), picked, delim, as_csv, budget, number, limit, a);
-                                                            rows = r2;
-                                                            scratch = s2;
-                                                            escr = e2;
-                                                            kept = k2;
-                                                        } else {
-                                                            // (written out where the row is read: a call a row that is handed the groups costs the read a tenth of its time, one that takes them and gives them back half)
-                                                            var hot = 1;
-                                                            if !fast_ok {
-                                                                // a distinct count is not added in place: `process_groups`
-                                                            } else if !filtering {
-                                                                var got = 1;
-                                                                borrow mut groups as &!gw in {
-                                                                    got = engine.group_plain(gw, tree, contents(kr), record, contents(cr));
-                                                                }
-                                                                if got >= 16 {
-                                                                    kept = engine.group_refused(heap, kept, tree, contents(kr), record, contents(cr), number, got, a);
-                                                                    hot = 0;
-                                                                } else {
-                                                                    hot = got;
-                                                                }
-                                                            } else {
-                                                                borrow mut groups as &!gw in {
-                                                                    let (f2, e2, k2) = engine.group_fast(heap, gw, escr, kept, tree, contents(kr), record, contents(cr), number, a);
-                                                                    hot = f2;
-                                                                    escr = e2;
-                                                                    kept = k2;
-                                                                }
-                                                            }
-                                                            if hot == 1 || hot == 3 {
-                                                                let (g2, e2, k2) = engine.process_groups(heap, groups, escr, kept, tree, contents(kr), record, contents(cr), number, max_groups, max_distinct, max_state, hot == 3, a);
-                                                                groups = g2;
-                                                                escr = e2;
-                                                                kept = k2;
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if a[engine.k_stop()] == 1 {
-                                    going = false;
-                                }
-                                row = row + 1;
-                            }
-                            // grouped by index: the group each index's first row found or made, for the rows after it
-                            if fast && a[engine.k_abort()] == 0 {
-                                borrow touched as &tr in {
-                                    borrow mut entries as &!ew in {
-                                        groups = index_entries(heap, groups, contents(tr), contents(ew), at, vals, batch, n, place, met_before, met, ispan);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if place >= 0 && a[engine.k_abort()] == 0 {
-                        borrow mut groups as &!gw in {
-                            borrow touched as &tr in {
-                                borrow mut seen as &!sw in {
-                                    borrow part as &pr in {
-                                        borrow entries as &er in {
-                                            index_flush(gw, tree, contents(tr), contents(sw), contents(pr), contents(er), met);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    reader.drop(heap, rd);
-                    unbox_slice(heap, entries);
-                    unbox_slice(heap, aggs);
-                    unbox_slice(heap, first_of);
-                    unbox_slice(heap, keep);
-                    unbox_slice(heap, memo);
-                    unbox_slice(heap, seen);
-                    unbox_slice(heap, part);
-                    unbox_slice(heap, touched);
-                    unbox_slice(heap, bare);
-                    unbox_slice(heap, skip);
+                    let Carry { cgroups, crows, cscratch, cescr, ckept, crec, crebuilt } = carry;
+                    groups = cgroups;
+                    rows = crows;
+                    scratch = cscratch;
+                    escr = cescr;
+                    kept = ckept;
+                    rec = crec;
+                    rebuilt = crebuilt;
                 }
+            }
+        }
+        // the files of a pattern after the first (`pqfiles`), each with the first one's columns, read into what the files before it left
+        var k = 1;
+        while k < nfiles && a[engine.k_abort()] == 0 && a[engine.k_capped()] == 0 && a[engine.k_more()] == 0 && a[engine.k_stop()] == 0 && open_failed == 0 {
+            borrow files as &fl in {
+                let rel_k = pqfiles.rel_at(fl, k);
+                let full_k = pqfiles.full_at(fl, k);
+                err_file = k;
+                base = a[engine.k_records()];
+                match place.open_operand(fs, root, rel_k, full_k) {
+                    Opened::Failed(reason) => {
+                        open_failed = reason;
+                    }
+                    Opened::Ok(opened) => {
+                        var fk = opened;
+                        borrow mut fk as &!fw in {
+                            let (held_k, broken_k) = reader.footer(heap, fw);
+                            if broken_k != 0 {
+                                a[engine.k_abort()] = abort_of(broken_k);
+                                a[engine.k_err_fn()] = broken_k;
+                                a[engine.k_err_col()] = 0 - 1;
+                            } else {
+                                var differs = 0 - 1;
+                                borrow held as &m0 in {
+                                    borrow held_k as &mk in {
+                                        differs = columns_differ(heap, m0, mk);
+                                    }
+                                }
+                                if differs >= 0 {
+                                    a[engine.k_abort()] = 74;
+                                    a[engine.k_err_col()] = differs;
+                                    if differs >= nfields {
+                                        a[engine.k_err_col()] = 0 - 1;
+                                    }
+                                } else if mode == 0 {
+                                    borrow held_k as &mk in {
+                                        a[engine.k_records()] = a[engine.k_records()] + rows_of(mk, 0, meta.group_count(mk));
+                                    }
+                                    if a[engine.k_records()] > most {
+                                        a[engine.k_records()] = most;
+                                        a[engine.k_capped()] = 1;
+                                    }
+                                } else {
+                                    let plan = Plan { n: nread, nfields: nfields, mode: mode, row_mode: row_mode, ordering: ordering, fast_ok: fast_ok, filtering: filtering, sorting: sorting, as_csv: as_csv, delim: delim, cap: cap, most: most, max_groups: max_groups, max_distinct: max_distinct, max_state: max_state, threads: threads, min_bytes: min_bytes, absent: absent, from: from, limit: limit, budget: budget, row_from: row_from, picked: picked, merging: true };
+                                    var carry = Carry { cgroups: groups, crows: rows, cscratch: scratch, cescr: escr, ckept: kept, crec: rec, crebuilt: rebuilt };
+                                    borrow held_k as &mk in {
+                                        borrow which as &wr in {
+                                            borrow cols as &kr in {
+                                                borrow sel as &sr in {
+                                                    borrow mut cells as &!cw in {
+                                                        carry = one_file(heap, io, fw, mk, fs, root, rel_k, full_k, tree, contents(kr), contents(sr), contents(cw), contents(wr)[0..nread], a, plan, carry);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    let Carry { cgroups, crows, cscratch, cescr, ckept, crec, crebuilt } = carry;
+                                    groups = cgroups;
+                                    rows = crows;
+                                    scratch = cscratch;
+                                    escr = cescr;
+                                    kept = ckept;
+                                    rec = crec;
+                                    rebuilt = crebuilt;
+                                }
+                            }
+                            meta.drop(heap, held_k);
+                        }
+                        file_close(fk);
+                    }
+                }
+            }
+            k = k + 1;
+        }
+        // a refusal in a file after the first names its row in that file
+        if err_file > 0 && a[engine.k_abort()] != 0 {
+            if a[engine.k_err_row()] > 0 {
+                a[engine.k_err_row()] = a[engine.k_err_row()] - base;
+            }
+            if a[engine.k_err_line()] > 0 {
+                a[engine.k_err_line()] = a[engine.k_err_line()] - base;
+            }
+            if a[engine.k_abort_line()] > 0 {
+                a[engine.k_abort_line()] = a[engine.k_abort_line()] - base;
             }
         }
         var finished = rows;
@@ -3242,21 +3491,44 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
             c = finish.Counts { columns: c.columns, records: c.records, ragged: c.ragged, first_row: c.first_row, first_line: c.first_line, first_found: c.first_found, capped: c.capped, abort: 9, abort_line: 0, long_length: 0, emitted: c.emitted, more: c.more, next: c.next, bad_name: c.bad_name, err_col: 0, err_fn: 0, err_row: 0, err_line: 0, err_cond: 0, err_digits: 0, groups: c.groups, skipped: -1, skipped_join: -1 };
         }
     }
-    borrow names as &nr in {
-        borrow hends as &er3 in {
-            borrow labels as &lr in {
-                borrow lends as &le in {
-                    borrow out_kept as &kr in {
-                        if c.abort >= 70 && c.abort <= 73 {
-                            e = finish.parquet_refusal(heap, e, args, parsed, nr, er3, c, shown);
-                        } else {
-                            e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, shown, names_at, 0, as_csv, budget, e);
+    var err_shown = buffer.empty(heap, 64);
+    err_shown = buffer.append(heap, err_shown, shown);
+    var of_file = false;
+    borrow files as &fl in {
+        // (a refusal of a file's own bytes or rows names the file; a bound of the whole read, as --max-groups, the pattern)
+        of_file = pqfiles.count(fl) > 0 && (open_failed != 0 || c.abort >= 70 && c.abort <= 74 || c.err_row > 0);
+    }
+    if of_file {
+        buffer.drop(heap, err_shown);
+        err_shown = buffer.empty(heap, 64);
+        err_shown = buffer.append(heap, err_shown, shown[0..len(shown) - len(place.leaf(shown))]);
+        borrow files as &fl in {
+            err_shown = buffer.append(heap, err_shown, place.leaf(pqfiles.rel_at(fl, err_file)));
+        }
+    }
+    borrow err_shown as &sh in {
+        if open_failed != 0 {
+            e = fail.io_error(heap, e, open_failed, false, buffer.bytes(sh));
+        } else {
+            borrow names as &nr in {
+                borrow hends as &er3 in {
+                    borrow labels as &lr in {
+                        borrow lends as &le in {
+                            borrow out_kept as &kr in {
+                                if c.abort >= 70 && c.abort <= 74 {
+                                    e = finish.parquet_refusal(heap, e, args, parsed, nr, er3, c, buffer.bytes(sh));
+                                } else {
+                                    e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, buffer.bytes(sh), names_at, 0, as_csv, budget, e);
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+    buffer.drop(heap, err_shown);
+    pqfiles.drop(heap, files);
     buffer.drop(heap, labels);
     vec.drop(heap, lends);
     buffer.drop(heap, out_kept);

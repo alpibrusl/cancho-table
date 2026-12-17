@@ -115,6 +115,17 @@ jobs:
         working-directory: table
         run: python3 -W ignore -m unittest discover -s tests/conformance -v
 
+      # A pattern of Parquet files against the one file of their rows (docs/parquet.md section 1), the files written by cancho-parquet's
+      # csv2pq at the revision cancho.toml pins the reader at, built with this job's compiler.
+      - name: A pattern of Parquet files answers as the one file of their rows
+        working-directory: table
+        run: |
+          rev=$(grep -A1 '^git *= *".*/cancho-parquet"' cancho.toml | sed -n 's/^rev *= *"\([0-9a-f]*\)".*/\1/p' | sort -u)
+          git clone -q https://github.com/alpibrusl/cancho-parquet "$RUNNER_TEMP/cancho-parquet"
+          git -C "$RUNNER_TEMP/cancho-parquet" checkout -q "$rev"
+          (cd "$RUNNER_TEMP/cancho-parquet" && cancho build --ignore-compiler-rev)
+          sh tests/parquet_files.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq"
+
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs
         working-directory: table
