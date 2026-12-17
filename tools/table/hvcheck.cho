@@ -1,0 +1,59 @@
+edition 5;
+
+module hvcheck;
+
+// `--having` read for its grammar alone, before any file is opened (having.cho has the rest): the refusals are --where's, with `detail.flag` --having.
+
+import std.buffer;
+import toolbox.cli;
+import toolbox.fail;
+import expr;
+import finish;
+import orparse;
+import query;
+import spec;
+import wrepair;
+
+// The expected text of a type written in --having.
+pub fn untyped() -> [] &static [byte] {
+    return "a column with no type: --having compares each column of the answer as it is printed (type a group column in --group)";
+}
+
+// The grammar of `given`, the text of --having, added to `errs` when it is not one: `where.syntax` or `where.mixed-and-or` with `detail.flag` --having.
+pub fn check[&h, &g, &p, &w](heap: &!h Heap, errs: fail.Errors, args: &g Args, parsed: &p cli.Parsed, given: &w [byte]) -> [heap, args] fail.Errors {
+    let table = spec.flag_table();
+    var e = errs;
+    let (t, what0, at0) = orparse.parse(heap, query.empty(heap), given);
+    var what = what0;
+    var at = at0;
+    var typed = false;
+    borrow t as &tr in {
+        var k = 0;
+        while what == 0 && k < query.count_of(tr, 1) {
+            if query.cond_at(tr, k, 1) != 0 {
+                typed = true;
+                what = 1;
+                at = query.cond_at(tr, k, 6);
+            }
+            k = k + 1;
+        }
+    }
+    query.drop(heap, t);
+    if what == orparse.mixed() {
+        e = wrepair.refuse_for(heap, e, given, at, args, cli.value_index(parsed, table, "having"), cli.value_is_whole(parsed, table, "having"), "--having");
+    } else if what != 0 {
+        var w = fail.open_in(heap, finish.extra(), "where.syntax", "--having is not an expression", "the grammar is in the help of --where; --having names the answer's columns, a name with a colon 'quoted'");
+        w = fail.repair_none(heap, w, "what the expression was meant to say is not known");
+        w = fail.detail_open(heap, w);
+        w = fail.detail_str(heap, w, "flag", "--having");
+        w = fail.detail_int(heap, w, "offset", at);
+        if typed {
+            w = fail.detail_str(heap, w, "expected", untyped());
+        } else {
+            w = fail.detail_str(heap, w, "expected", expr.expected(what));
+        }
+        w = fail.detail_text(heap, w, "expression", given);
+        e = fail.add(heap, e, w);
+    }
+    return e;
+}

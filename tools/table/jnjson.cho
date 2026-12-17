@@ -394,7 +394,7 @@ pub fn build_passj[&h, &f, &k, &w, &j, &q, &c, &l, &x, &z](heap: &!h Heap, r0: l
 // The probe phase for a probe that is JSON lines (`dc` its declaration): a copy of `jn3pass.probe_pass3` with the reading of a row replaced. `g` is as there: 0 max groups (or sort rows), 1 max distinct, 2 the bytes
 // left for the groups, 3 filtering, 4 fast_ok, 5 sort field, 6 sort slot, 7 sort descending. The row number of a refusal of the reader is the probe's own (the tally counts joined rows). Answers the reader,
 // what was counted, and the buffers: the csv or json rows pending, the scratch of the writers and the first bytes of a refused cell.
-pub fn probe_passj[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z, &y](heap: &!h Heap, r0: lines.Lines, file: &!f File, io: &!i Io, stdin: bool, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], bcells: &!x [int], keys: &k [int], kmap: &m [int], pairs: int, simple: bool, jtype: int, nk: int, rows0: buffer.Buffer, scratch0: buffer.Buffer, np: int, nb: int, delim: int, as_csv: bool, from: int, limit: int, budget: int, picked: int, cap: int, most: int, max_join: int, cls: &l [int], push_p: bool, grouping: bool, mode: int, groups0: agg.Groups, g: &z [int], top: int, dc: &y Decl) -> [heap, file_read, io_read, io_write] (lines.Lines, finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer) {
+pub fn probe_passj[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z, &y, &hl, &hm](heap: &!h Heap, r0: lines.Lines, file: &!f File, io: &!i Io, stdin: bool, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], bcells: &!x [int], keys: &k [int], kmap: &m [int], pairs: int, simple: bool, jtype: int, nk: int, rows0: buffer.Buffer, scratch0: buffer.Buffer, np: int, nb: int, delim: int, as_csv: bool, from: int, limit: int, budget: int, picked: int, cap: int, most: int, max_join: int, cls: &l [int], push_p: bool, grouping: bool, mode: int, groups0: agg.Groups, g: &z [int], top: int, dc: &y Decl, hlabels: &hl buffer.Buffer, hlends: &hm vec.Vec[int]) -> [heap, file_read, io_read, io_write] (lines.Lines, finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer) {
     var r = r0;
     var rows = rows0;
     var scratch = scratch0;
@@ -569,7 +569,7 @@ pub fn probe_passj[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z, &y](heap:
                 kept = k2;
                 if a[engine.k_abort()] == 0 {
                     borrow groups as &gr in {
-                        let (r2, s2) = finish.finish_groups(heap, io, finished, spare, gr, tree, sel, as_csv, delim, from, limit, top, budget, a);
+                        let (r2, s2) = finish.finish_groups(heap, io, finished, spare, gr, tree, sel, as_csv, delim, from, limit, top, budget, a, hlabels, hlends);
                         finished = r2;
                         spare = s2;
                     }

@@ -286,7 +286,7 @@ id,customer,bytes
 
 ### Count and sum by a key
 
-`count`, `sum`, `min`, `max`, `mean` and `distinct`, of whole numbers and of `:dec(S)` columns. Sums are exact at any width: a sum past 64 bits is printed in full (up to 28 digits), and it is the same on any number of cores.
+`count`, `sum`, `min`, `max`, `mean` and `distinct`, of whole numbers and of `:dec(S)` columns. Sums are exact at any width: a sum past 64 bits is printed in full (up to 28 digits), and it is the same on any number of cores. `--having` keeps the groups whose answer row satisfies an expression of the `--where` grammar over the answer's columns, named as its header names them (`count`, `sum:bytes`, a group column, `#N`). Each column compares as it is printed: a count as an integer, a sum of a `:dec(2)` column as a decimal of 2 digits. It is decided before `--sort`'s `--top` and the page, and `group_count` counts the groups it keeps.
 
 <!-- gen:t-group -->
 ```console
@@ -295,6 +295,10 @@ customer,count,sum:bytes
 "Doe, Jane",2,2560
 Acme,1,128
 Zed,1,64
+$ table --where "bytes != ''" --group customer --agg count,sum:bytes --having "count >= 2 or sum:bytes > 100" --format csv orders.csv
+customer,count,sum:bytes
+Acme,1,128
+"Doe, Jane",2,2560
 ```
 <!-- /gen:t-group -->
 
@@ -400,7 +404,7 @@ $ table --query "select id, t.tier from 'orders.csv' as o join 'tiers.csv' as t 
 <!-- gen:t-explain -->
 ```console
 $ table --explain --threads 4 --where "bytes:int > 100" --group customer --agg count,sum:bytes --sort -sum:bytes --limit 2 orders.csv
-{"ok":true,"command":"table","schema":"table.v2","data":{"explain":{"source":{"kind":"file","path":"orders.csv","reader":"file","block_bytes":65536,"format":"csv","delimiter":",","size":110,"header_read":true,"columns":4,"bytes_read":110},"plan":{"form":"groups","select":[],"where":[{"column":{"ref":"bytes","position":4,"name":"bytes"},"type":"int","op":">","values":["100"]}],"group":[{"column":{"ref":"customer","position":2,"name":"customer"},"type":"text"}],"aggregates":[{"function":"count","column":null,"type":null,"scale":null},{"function":"sum","column":{"ref":"bytes","position":4,"name":"bytes"},"type":"int","scale":null}],"order_by":[],"sort":"-sum:bytes","top":null,"limit":2,"from":0},"output":{"format":"json","columns":["customer","count","sum:bytes"]},"work":{"class":"grouped single pass","reads":"all rows","bounds":{"max_rows":10000000,"max_line_bytes":1048576,"max_bytes":1048576,"max_groups":100000,"max_state_bytes":67108864},"threads":{"requested":4,"effective":1,"reason":"the file after the header is under --parallel-min-bytes"}},"refusals":{"possible":["io.read-failed","parse.csv-ragged-row","parse.csv-bad-quote","parse.csv-unterminated-quote","limit.line-too-long","limit.record-too-large","value.not-integer","value.integer-overflow","limit.output-too-large","limit.too-many-groups","limit.state-too-large"]},"notes":[],"sql":"select customer, count(*), sum(bytes) from 'orders.csv' where bytes::int > 100 group by customer order by sum(bytes) desc limit 2","sql_flags":[]}},"meta":{"version":"0.3.0"}}
+{"ok":true,"command":"table","schema":"table.v2","data":{"explain":{"source":{"kind":"file","path":"orders.csv","reader":"file","block_bytes":65536,"format":"csv","delimiter":",","size":110,"header_read":true,"columns":4,"bytes_read":110},"plan":{"form":"groups","select":[],"where":[{"column":{"ref":"bytes","position":4,"name":"bytes"},"type":"int","op":">","values":["100"]}],"group":[{"column":{"ref":"customer","position":2,"name":"customer"},"type":"text"}],"aggregates":[{"function":"count","column":null,"type":null,"scale":null},{"function":"sum","column":{"ref":"bytes","position":4,"name":"bytes"},"type":"int","scale":null}],"order_by":[],"sort":"-sum:bytes","having":null,"top":null,"limit":2,"from":0},"output":{"format":"json","columns":["customer","count","sum:bytes"]},"work":{"class":"grouped single pass","reads":"all rows","bounds":{"max_rows":10000000,"max_line_bytes":1048576,"max_bytes":1048576,"max_groups":100000,"max_state_bytes":67108864},"threads":{"requested":4,"effective":1,"reason":"the file after the header is under --parallel-min-bytes"}},"refusals":{"possible":["io.read-failed","parse.csv-ragged-row","parse.csv-bad-quote","parse.csv-unterminated-quote","limit.line-too-long","limit.record-too-large","value.not-integer","value.integer-overflow","limit.output-too-large","limit.too-many-groups","limit.state-too-large"]},"notes":[],"sql":"select customer, count(*), sum(bytes) from 'orders.csv' where bytes::int > 100 group by customer order by sum(bytes) desc limit 2","sql_flags":[]}},"meta":{"version":"0.3.0"}}
 ```
 <!-- /gen:t-explain -->
 

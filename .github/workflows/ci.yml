@@ -149,6 +149,11 @@ jobs:
       - name: starts_with and ends_with keep the rows their text says
         working-directory: table
         run: sh tests/where_starts_ends.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq"
+      # --having (docs/filter.md, Groups): the groups each expression keeps against awk's counts and sums, then types, --rename, the top and the page,
+      # threads, sums past 64 bits, the refusals at their offsets, JSON lines, Parquet, both joins and --explain
+      - name: having keeps the groups its expression says
+        working-directory: table
+        run: sh tests/having.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq"
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs

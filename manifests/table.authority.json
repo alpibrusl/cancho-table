@@ -227,6 +227,7 @@
     "compare_field",
     "compare_keys",
     "compare_means",
+    "compare_printed",
     "comparison",
     "compiler",
     "cond_at",
@@ -259,6 +260,7 @@
     "debug_high",
     "debug_low",
     "dec_suffix",
+    "decide",
     "decimal",
     "declines",
     "decode",
@@ -425,6 +427,7 @@
     "has_quote",
     "hash",
     "hash",
+    "having_text",
     "hdr",
     "hdr2",
     "head_before",
@@ -994,6 +997,7 @@
     "same",
     "same_letters",
     "same_letters",
+    "says",
     "scale_literal",
     "scale_of",
     "scale_of",
@@ -1136,6 +1140,7 @@
     "unnamed_non_key",
     "unreadable",
     "unsigned",
+    "untyped",
     "update",
     "usable",
     "uuid",
@@ -1195,5 +1200,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 2052
+  "functions": 2065
 }

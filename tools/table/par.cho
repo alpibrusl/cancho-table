@@ -1664,6 +1664,11 @@ pub fn run[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h Heap, i
             want = 100000001;
         }
     }
+    if len(query.having_text(tree)) > 0 {
+        // --having (having.cho) decides each group on its whole answer row, after the merge: no thread writes the rows or cuts a top, and the groups
+        // are finished by the caller, as for more than 100,000 (`finish.finish_groups`)
+        want = 100000001;
+    }
     var r = rows;
     if jout.jsonl(tree) {
         r = jout.drop_mark(heap, r);

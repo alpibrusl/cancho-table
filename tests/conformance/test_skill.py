@@ -49,7 +49,7 @@ HELP_EXAMPLES = {
 # One value per flag, valid for sales.csv, to put a flag into an invocation.
 SAMPLE = {
     "--root": ".", "--delimiter": ",", "--max-rows": "100", "--max-line-bytes": "1000", "--select": "host",
-    "--where": "host = a", "--order-by": "host", "--group": "host", "--agg": "count", "--sort": "count",
+    "--where": "host = a", "--order-by": "host", "--group": "host", "--agg": "count", "--sort": "count", "--having": "count > 0",
     "--top": "1", "--limit": "1", "--from": "0", "--max-bytes": "100000", "--max-sort-rows": "100",
     "--max-groups": "100", "--max-distinct": "100", "--max-state-bytes": "100000", "--threads": "1",
     "--report": "types", "--chunk-bytes": "100000", "--parallel-min-bytes": "100000", "--format": "json",
@@ -65,11 +65,11 @@ PAGED = {"--top", "--limit", "--from", "--max-bytes", "--max-state-bytes", "--th
 FORM_FLAGS = {
     "shape": COMMON,
     "rows": COMMON | PAGED | {"--select", "--where", "--rename", "--order-by", "--max-sort-rows"},
-    "groups": COMMON | PAGED | {"--group", "--agg", "--where", "--rename", "--sort", "--max-groups", "--max-distinct"},
+    "groups": COMMON | PAGED | {"--group", "--agg", "--where", "--rename", "--having", "--sort", "--max-groups", "--max-distinct"},
     "report": (COMMON | PAGED | {"--report", "--select", "--where"}) - {"--top"},
     "all": COMMON | (PAGED - {"--top", "--max-state-bytes"}) | {"--rows", "--rename"},
     "query": COMMON | PAGED | {"--query", "--max-sort-rows", "--max-groups", "--max-distinct"},
-    "join": COMMON | {"--join", "--on", "--join-type", "--join-prefix", "--join-where", "--max-join-rows", "--join-input-format", "--join-fields", "--join-delimiter", "--join-sorted", "--select", "--where", "--group", "--agg", "--sort", "--order-by", "--top", "--rename", "--limit", "--from", "--max-bytes", "--max-groups", "--max-distinct", "--max-sort-rows", "--max-state-bytes", "--threads"},
+    "join": COMMON | {"--join", "--on", "--join-type", "--join-prefix", "--join-where", "--max-join-rows", "--join-input-format", "--join-fields", "--join-delimiter", "--join-sorted", "--select", "--where", "--group", "--agg", "--having", "--sort", "--order-by", "--top", "--rename", "--limit", "--from", "--max-bytes", "--max-groups", "--max-distinct", "--max-sort-rows", "--max-state-bytes", "--threads"},
 }
 FORM_BASE = {"shape": [], "rows": ["--select", "host"], "groups": ["--group", "host"], "report": ["--report", "types"], "all": ["--rows"], "compute": ["--compute", "t=port:int+1"], "query": ["--query", "select host, count(*) group by host"], "join": ["--join", "sales.csv", "--on", "host=host", "--join-prefix", "r_"]}
 
@@ -254,7 +254,7 @@ class Usage(unittest.TestCase):
                         extra = ["--order-by", "host"] + extra
                     if flag == "--sort":
                         extra = [flag, SAMPLE[flag]]
-                    if form == "join" and flag in ("--sort", "--top", "--agg"):
+                    if form == "join" and flag in ("--sort", "--top", "--agg", "--having"):
                         extra = ["--group", "host"] + extra
                     if flag == "--format":
                         extra = [flag, "text" if form == "shape" else "csv"]

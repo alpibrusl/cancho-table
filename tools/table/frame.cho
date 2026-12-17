@@ -13,6 +13,7 @@ import std.buffer;
 import std.bytes;
 import std.json;
 import std.vec;
+import having;
 import jout;
 import plan;
 import query;
@@ -319,6 +320,31 @@ pub fn prepare[&h, &q, &n, &e](heap: &!h Heap, tree: &q query.Query, names: &n b
                 }
             }
         }
+    }
+    if mode == 2 && abort == 0 && len(query.having_text(tree)) > 0 {
+        // `--having` names the answer's columns as its header does (after --rename): resolved here, before any data is read, as --sort is. Abort 81 a name
+        // that is no column of the answer, 82 one that is two, 83 an expression that does not read with the answer's types; `bad` the name's index in the plan of --having (finish.explain compiles it again to say which)
+        let types = having.kinds(heap, tree);
+        borrow labels as &hlr in {
+            borrow lends as &hle in {
+                borrow types as &htr in {
+                    let (hp, hcols, status, at, offset) = having.compile(heap, query.having_text(tree), hlr, hle, htr);
+                    if status == 1 {
+                        abort = 81;
+                        bad = at;
+                    } else if status == 2 {
+                        abort = 82;
+                        bad = at;
+                    } else if status == 3 {
+                        // a literal that does not fit the type its column is printed as (finish.explain compiles it again for what and where)
+                        abort = 83;
+                    }
+                    query.drop(heap, hp);
+                    unbox_slice(heap, hcols);
+                }
+            }
+        }
+        vec.drop(heap, types);
     }
     let jsonl = jout.jsonl(tree);
     if jsonl {

@@ -16,6 +16,7 @@ import dtfail;
 import engine;
 import expr;
 import frame;
+import having;
 import jnguard;
 import jout;
 import numrow;
@@ -95,7 +96,7 @@ pub fn line_ceiling() -> [] int {
 
 // The groups, in order, as the answer: the page `--from` and `--limit` ask for
 // of the first `--top` of them, as csv written out or as json rows kept.
-pub fn finish_groups[&h, &i, &g, &q, &z, &a](heap: &!h Heap, io: &!i Io, rows: buffer.Buffer, scratch: buffer.Buffer, groups: &g agg.Groups, tree: &q query.Query, sel: &z [int], as_csv: bool, delim: int, from: int, limit: int, top: int, budget: int, a: &!a [int]) -> [heap, io_write] (buffer.Buffer, buffer.Buffer) {
+pub fn finish_groups[&h, &i, &g, &q, &z, &a, &hl, &hm](heap: &!h Heap, io: &!i Io, rows: buffer.Buffer, scratch: buffer.Buffer, groups: &g agg.Groups, tree: &q query.Query, sel: &z [int], as_csv: bool, delim: int, from: int, limit: int, top: int, budget: int, a: &!a [int], hlabels: &hl buffer.Buffer, hlends: &hm vec.Vec[int]) -> [heap, io_write] (buffer.Buffer, buffer.Buffer) {
     let n = agg.groups(groups);
     a[engine.k_groups()] = n;
     let ng = query.count_of(tree, 2);
@@ -124,8 +125,14 @@ pub fn finish_groups[&h, &i, &g, &q, &z, &a](heap: &!h Heap, io: &!i Io, rows: b
                         } else {
                             agg.sort_into(groups, contents(ow), contents(sw), contents(pw), query.agg_count(tree), ng, a[engine.k_sort_field()], a[engine.k_sort_slot()], a[engine.k_sort_desc()] == 1);
                         }
-                        var end = n;
-                        if top > 0 && top < n {
+                        var count = n;
+                        if len(query.having_text(tree)) > 0 {
+                            // --having (having.cho): the groups it keeps, in the same order, before --top, --from and --limit; group_count counts them
+                            count = having.filter(heap, groups, tree, hlabels, hlends, contents(ow), n);
+                            a[engine.k_groups()] = count;
+                        }
+                        var end = count;
+                        if top > 0 && top < count {
                             end = top;
                         }
                         var pos = from;
@@ -1061,6 +1068,50 @@ pub fn explain[&h, &g, &p, &q, &n, &d, &l, &m, &k, &s](heap: &!h Heap, args: &g 
         w = json.begin_array(heap, w);
         w = json.put_string(heap, w, type_name(c.bad_name / 32 % 32));
         w = json.put_string(heap, w, type_name(c.bad_name % 32));
+        w = json.end_array(heap, w);
+        e = fail.add(heap, e, w);
+    } else if c.abort == 83 {
+        // --having reads with the types of the answer's columns, and a literal does not fit one (frame.prepare)
+        let (none, offset, expected) = having.bad_name(heap, tree, labels, lends, 0);
+        buffer.drop(heap, none);
+        var w = fail.open_in(heap, extra(), "where.syntax", "--having is not an expression: a value does not fit the type its column is printed as", "--having compares each column as it is printed: count as an integer, a sum of a :dec(2) column as a decimal of 2 digits, a group column as its --group type");
+        w = fail.repair_none(heap, w, "what the expression was meant to say is not known");
+        w = fail.detail_open(heap, w);
+        w = fail.detail_str(heap, w, "flag", "--having");
+        w = fail.detail_int(heap, w, "offset", offset);
+        w = fail.detail_str(heap, w, "expected", expr.expected(expected));
+        w = fail.detail_text(heap, w, "expression", query.having_text(tree));
+        e = fail.add(heap, e, w);
+    } else if c.abort == 81 || c.abort == 82 {
+        // a name in --having that is no column of the answer, or two of them (frame.prepare)
+        var rule = "column.unknown";
+        var what = "--having names a column that the answer of the grouping does not have";
+        var hint = "pick from detail.available: the answer's columns as its header names them, a name with a colon 'quoted' ('sum:bytes' > 10), or #N";
+        if c.abort == 82 {
+            rule = "column.ambiguous";
+            what = "--having names a column that the answer of the grouping has more than once";
+            hint = "name it by position, as #3 for the third column";
+        }
+        let (name, offset, none) = having.bad_name(heap, tree, labels, lends, c.bad_name);
+        var w = fail.open_in(heap, extra(), rule, what, hint);
+        w = fail.repair_none(heap, w, "which column was meant is not known");
+        w = fail.detail_open(heap, w);
+        w = fail.detail_str(heap, w, "flag", "--having");
+        borrow name as &nr in {
+            w = fail.detail_text(heap, w, "column", buffer.bytes(nr));
+        }
+        buffer.drop(heap, name);
+        w = fail.detail_int(heap, w, "offset", offset);
+        w = json.put_key(heap, w, "available");
+        w = json.begin_array(heap, w);
+        var i = 0;
+        var begin = 0;
+        while i < vec.size(lends) {
+            let to = vec.get(lends, i);
+            w = text.put(heap, w, buffer.bytes(labels)[begin..to]);
+            begin = to;
+            i = i + 1;
+        }
         w = json.end_array(heap, w);
         e = fail.add(heap, e, w);
     } else if c.abort == 19 {

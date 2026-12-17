@@ -558,6 +558,8 @@
                               ">",
                               ">=",
                               "contains",
+                              "starts_with",
+                              "ends_with",
                               "in"
                             ]
                           },
@@ -813,6 +815,16 @@
                         }
                       ]
                     },
+                    "having": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/$defs/text_or_bytes"
+                        }
+                      ]
+                    },
                     "top": {
                       "oneOf": [
                         {
@@ -848,6 +860,7 @@
                     "aggregates",
                     "order_by",
                     "sort",
+                    "having",
                     "top",
                     "limit",
                     "from"

@@ -744,6 +744,13 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
     } else {
         o = buffer.append(heap, o, "null");
     }
+    // --having (having.cho), as given: its names are the answer's columns
+    o = buffer.append(heap, o, ",\"having\":");
+    if len(query.having_text(tree)) > 0 {
+        o = text.append_json(heap, o, query.having_text(tree));
+    } else {
+        o = buffer.append(heap, o, "null");
+    }
     o = buffer.append(heap, o, ",\"top\":");
     o = put_nullable(heap, o, top, 0);
     o = buffer.append(heap, o, ",\"limit\":");

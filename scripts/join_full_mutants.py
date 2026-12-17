@@ -46,7 +46,7 @@ MUTANTS = [
     ("a grouped full join's build-only record has one probe cell too few", "jn3pass.cho", "            while p < np {\n                if p > 0 {", "            while p + 1 < np {\n                if p > 0 {"),
     ("a grouped full join does not coalesce the shared key", "jn3pass.cho", "                    if shared >> j & 1 == 1 && keys[3 * j] == p {", "                    if shared >> j & 1 == 7 && keys[3 * j] == p {"),
     ("a grouped full join's padded probe cell is not said to be padding", "jn3pass.cho", "a[engine.k_err_col()] < np && !jnread.is_shared_key(keys, npairs, a[engine.k_err_col()]) {\n                a[engine.k_err_fn()] = a[engine.k_err_fn()] + 100;", "a[engine.k_err_col()] < 0 && !jnread.is_shared_key(keys, npairs, a[engine.k_err_col()]) {\n                a[engine.k_err_fn()] = a[engine.k_err_fn()] + 100;"),
-    ("a grouped full join is read by the pass that has no second phase", "jnrun.cho", "contents(gr), top, full);", "contents(gr), top, false);"),
+    ("a grouped full join is read by the pass that has no second phase", "jnrun.cho", "contents(gr), top, full, hlr, hle);", "contents(gr), top, false, hlr, hle);"),
     ("the pruned build of a full join drops the shared key column", "jnprune.cho", "        if full {\n            i = 0;", "        if full && pairs < 0 {\n            i = 0;"),
     ("the mask of shared pairs is not kept", "jnhead.cho", "contents(kw2)[3 * pairs] = contents(kw2)[3 * pairs] + (1 << j);", "contents(kw2)[3 * pairs] = 0;"),
     ("the mask of shared pairs holds only the last", "jnhead.cho", "contents(kw2)[3 * pairs] = contents(kw2)[3 * pairs] + (1 << j);", "contents(kw2)[3 * pairs] = 1 << j;"),

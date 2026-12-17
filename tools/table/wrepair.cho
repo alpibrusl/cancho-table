@@ -23,11 +23,14 @@ pub fn refuse[&h, &g, &w](heap: &!h Heap, errs: fail.Errors, given: &w [byte], a
     return refuse_for(heap, errs, given, at, args, where_at, whole, "--where");
 }
 
-// The same for the expression of `flag` (`--where` or `--join-where`), whose value is at argument `where_at`.
+// The same for the expression of `flag` (`--where`, `--join-where` or `--having`), whose value is at argument `where_at`.
 pub fn refuse_for[&h, &g, &w](heap: &!h Heap, errs: fail.Errors, given: &w [byte], at: int, args: &g Args, where_at: int, whole: bool, flag: &static [byte]) -> [heap, args] fail.Errors {
     var message = "--where uses and and or at one level: which of them goes first is not guessed";
     if bytes.equal(flag, "--join-where") {
         message = "--join-where uses and and or at one level: which of them goes first is not guessed";
+    }
+    if bytes.equal(flag, "--having") {
+        message = "--having uses and and or at one level: which of them goes first is not guessed";
     }
     var w = fail.open_in(heap, finish.extra(), "where.mixed-and-or", message, hint());
     let (r0, ok0, r1, ok1) = orparse.readings(heap, given);
@@ -50,7 +53,7 @@ pub fn refuse_for[&h, &g, &w](heap: &!h Heap, errs: fail.Errors, given: &w [byte
     buffer.drop(heap, r0);
     buffer.drop(heap, r1);
     w = fail.detail_open(heap, w);
-    if bytes.equal(flag, "--join-where") {
+    if bytes.equal(flag, "--join-where") || bytes.equal(flag, "--having") {
         w = fail.detail_str(heap, w, "flag", flag);
     }
     w = fail.detail_int(heap, w, "offset", at);
