@@ -1,0 +1,232 @@
+edition 9;
+
+// A Parquet file of small row groups, for tests/parquet_join.sh (docs/joins.md section 26): cancho-parquet's `csv2pq`
+// makes row groups of 64 MB, and the join's read by dictionary index is made new at each row group.
+//
+//     pqgroups N FILE > out.parquet
+//
+// FILE is text: its first line the columns, each `name:type:nullable` (a type of `parquet.values`, nullable 1 or 0), then
+// a row a line, the cells between tabs, `\N` a null. A row group is made after every N rows. Built with cancho-parquet's
+// sources: `cancho build --std -o pqgroups tests/pqgroups.cho <cancho-parquet>/src/*.cho`.
+
+import parquet.writer;
+import std.buffer;
+import std.bytes;
+
+fn number_of[&t](text: &t [byte]) -> [] int {
+    var n = 0;
+    var i = 0;
+    while i < len(text) {
+        let c = int_of(text[i]);
+        if c < 48 || c > 57 {
+            return 0 - 1;
+        }
+        n = 10 * n + c - 48;
+        i = i + 1;
+    }
+    return n;
+}
+
+// The whole file.
+fn whole[&h, &f](heap: &!h Heap, file: &!f File) -> [heap, file_read] (buffer.Buffer, bool) {
+    var all = buffer.empty(heap, 65536);
+    var part = buffer.empty(heap, 65536);
+    var place = 0;
+    var going = true;
+    var ok = true;
+    while going {
+        var n = 0;
+        borrow mut part as &!p in {
+            buffer.clear(p);
+            match file_pread(file, place, buffer.room(p)) {
+                Read::Got(got) => {
+                    buffer.filled(p, got);
+                    n = got;
+                }
+                Read::End => {
+                }
+                Read::Failed(e) => {
+                    ok = false;
+                }
+            }
+        }
+        if n == 0 {
+            going = false;
+        } else {
+            borrow part as &pr in {
+                all = buffer.append(heap, all, buffer.bytes(pr));
+            }
+            place = place + n;
+        }
+    }
+    buffer.drop(heap, part);
+    return (all, ok);
+}
+
+// The writer with the columns of the first line, or a fault.
+fn columns_of[&h, &l](heap: &!h Heap, given: writer.Writer, line: &l [byte]) -> [heap] (writer.Writer, int) {
+    var w = given;
+    var from = 0;
+    while from <= len(line) {
+        var to = from;
+        while to < len(line) && int_of(line[to]) != 9 {
+            to = to + 1;
+        }
+        let spec = line[from..to];
+        let c1 = index_of_byte(spec, byte_of(58));
+        if c1 < 0 {
+            return (w, 1);
+        }
+        let rest = spec[c1 + 1..len(spec)];
+        let c2 = index_of_byte(rest, byte_of(58));
+        if c2 < 0 {
+            return (w, 1);
+        }
+        let (w2, f) = writer.column(heap, w, spec[0..c1], rest[0..c2], bytes.equal(rest[c2 + 1..len(rest)], "1"));
+        w = w2;
+        if f != 0 {
+            return (w, f);
+        }
+        from = to + 1;
+    }
+    return (w, 0);
+}
+
+// One row's cells.
+fn row_of[&h, &l](heap: &!h Heap, given: writer.Writer, line: &l [byte]) -> [heap] (writer.Writer, int) {
+    var w = given;
+    var from = 0;
+    while from <= len(line) {
+        var to = from;
+        while to < len(line) && int_of(line[to]) != 9 {
+            to = to + 1;
+        }
+        let cell = line[from..to];
+        var f = 0;
+        if bytes.equal(cell, "\\N") {
+            let (w2, f2) = writer.null(heap, w);
+            w = w2;
+            f = f2;
+        } else {
+            let (w2, f2) = writer.put(heap, w, cell);
+            w = w2;
+            f = f2;
+        }
+        if f != 0 {
+            return (w, f);
+        }
+        from = to + 1;
+    }
+    return (w, 0);
+}
+
+fn run[&h, &i, &g, &f](heap: &!h Heap, io: &!i Io, args: &g Args, fs: &f Fs("")) -> [heap, io_write, err_write, args, fs_read(""), file_read] int {
+    if arg_count(args) != 3 || number_of(arg(args, 1)) < 1 {
+        write_err(io, "pqgroups N FILE: a Parquet file of FILE's rows, a row group every N rows\n");
+        return 2;
+    }
+    let every = number_of(arg(args, 1));
+    var status = 3;
+    match open_read(fs, arg(args, 2)) {
+        Opened::Failed(e) => {
+            write_err(io, "pqgroups: the file could not be read\n");
+        }
+        Opened::Ok(opened) => {
+            var file = opened;
+            var text = buffer.empty(heap, 1);
+            var read_ok = false;
+            borrow mut file as &!fh in {
+                buffer.drop(heap, text);
+                let (t, ok) = whole(heap, fh);
+                text = t;
+                read_ok = ok;
+            }
+            file_close(file);
+            var w = writer.open(heap, writer.codec_of("snappy"));
+            var fault = 0;
+            if !read_ok {
+                fault = 1;
+            }
+            borrow text as &tr in {
+                let all = buffer.bytes(tr);
+                var from = 0;
+                var rows = 0;
+                var first = true;
+                while fault == 0 && from < len(all) {
+                    var to = from;
+                    while to < len(all) && int_of(all[to]) != 10 {
+                        to = to + 1;
+                    }
+                    if first {
+                        let (w2, f) = columns_of(heap, w, all[from..to]);
+                        w = w2;
+                        fault = f;
+                        first = false;
+                    } else {
+                        let (w2, f) = row_of(heap, w, all[from..to]);
+                        w = w2;
+                        fault = f;
+                        rows = rows + 1;
+                        if fault == 0 && rows % every == 0 {
+                            let (w3, f3) = writer.close(heap, w);
+                            w = w3;
+                            fault = f3;
+                        }
+                    }
+                    from = to + 1;
+                }
+            }
+            buffer.drop(heap, text);
+            if fault == 0 {
+                let (w2, f) = writer.finish(heap, w);
+                w = w2;
+                fault = f;
+            }
+            if fault == 0 {
+                borrow w as &r in {
+                    write_bytes(io, writer.bytes(r));
+                }
+                status = 0;
+            } else {
+                write_err(io, "pqgroups: a cell or a column was refused\n");
+                status = 1;
+            }
+            writer.drop(heap, w);
+        }
+    }
+    match flush_out(io) {
+        Done::Ok(n) => {
+        }
+        Done::Failed(e) => {
+            status = 1;
+        }
+    }
+    return status;
+}
+
+fn main(world: World) -> [conc] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals, exec, tty } = split(world);
+    release(ffi);
+    release(net);
+    release(clock);
+    release(signals);
+    release(exec);
+    release(tty);
+    var o = io;
+    var h = heap;
+    var status = 3;
+    borrow mut o as &!i in {
+        borrow mut h as &!hh in {
+            borrow args as &g in {
+                borrow fs as &f in {
+                    status = run(hh, i, g, f);
+                }
+            }
+        }
+    }
+    release(o);
+    release(h);
+    release(args);
+    release(fs);
+    return status;
+}

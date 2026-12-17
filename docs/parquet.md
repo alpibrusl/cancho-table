@@ -69,7 +69,7 @@ JSON-lines operand is the one file it names, `*` and all.
 `detail.reason` says which, and `detail.column` where. Pages are read as they are needed, so with `--format csv` rows can have been written before a damaged page is met: the exit status says that they are not all.
 
 `args.conflict`: standard input (the footer is at the end of the file), `--compute`, `--fields`, `--discover`, `--max-json-nodes`, `--skip-lines`, `--skip-prefix`, `--na`, `--decimal` and `--thousands`. For a
-computed column, write the columns it needs with `--format csv --out FILE` and ask that. A join reads a Parquet file otherwise, as the csv text of its rows: `docs/joins.md` section 25.
+computed column, write the columns it needs with `--format csv --out FILE` and ask that. A join reads a Parquet file otherwise, as the csv text of the columns its plan names (`docs/joins.md` section 25), and a join grouped by one text column adds the later rows of a key's dictionary index without their text (section 26).
 
 ## 3. How it is built
 
