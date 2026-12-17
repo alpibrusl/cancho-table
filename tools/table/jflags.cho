@@ -124,7 +124,7 @@ pub fn check[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, j
     return e;
 }
 
-// What a Parquet file is not read with, whatever else the call has: standard input (its footer is at its end), a join and a --compute stage.
+// What a Parquet file is not read with, whatever else the call has: standard input (its footer is at its end) and a --compute stage. (A join reads it: jnfmt.cho, pqlines.cho.)
 pub fn parquet[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, stdin: bool, joining: bool, computing: bool, errs: fail.Errors) -> [heap, args] fail.Errors {
     var e = errs;
     if !pqread.is_it(args, parsed) {
@@ -132,9 +132,6 @@ pub fn parquet[&h, &g, &p](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed,
     }
     if stdin {
         e = flags.problem(heap, e, "args.conflict", "a Parquet file is read from its end, so it cannot be standard input", "write it to a file and name that", "--input-format FILE");
-    }
-    if joining {
-        e = flags.problem(heap, e, "args.conflict", "--join does not read a Parquet file", "write the columns it needs with --format csv --out FILE, and join that", "--input-format --join");
     }
     if computing {
         e = flags.problem(heap, e, "args.conflict", "--compute does not read a Parquet file", "write the columns it needs with --format csv --out FILE, and compute over that", "--input-format --compute");

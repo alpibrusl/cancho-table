@@ -40,6 +40,7 @@ import sorter;
 import spec;
 import toolbox.cli;
 import toolbox.fail;
+import pqlines;
 import toolbox.lines;
 import toolbox.place;
 
@@ -95,7 +96,8 @@ fn fits_as_build[&h, &f, &k, &w, &j, &q, &c, &l, &x, &z](heap: &!h Heap, r0: lin
         buffer.drop(heap, bk2);
         return (r2, bc);
     }
-    let (r3, jt3, bc3, consumed3, bk3) = jnread.build_pass(heap, r0, file, jtab.empty(heap), np, keys, pairs, simple, false, delim, cap, most, limit, mask);
+    let (r3, jt3, bc3, consumed3, bk3, src3) = jnread.build_pass(heap, r0, file, pqlines.off(heap), jtab.empty(heap), np, keys, pairs, simple, false, delim, cap, most, limit, mask);
+    pqlines.drop(heap, src3);
     jtab.drop(heap, jt3);
     buffer.drop(heap, bk3);
     return (r3, bc3);
@@ -127,6 +129,23 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
     }
     var bdecl = jnjson.no_decl(heap);
     var pdecl = jnjson.no_decl(heap);
+    // a Parquet side (pqlines.cho): its footer is read now, and its rows reach the reader as csv lines in the answer's delimiter
+    var nulls = false;
+    if fmt.p_parquet || fmt.b_parquet {
+        nulls = bytes.equal(cli.text(args, parsed, table, "absent"), "empty");
+    }
+    let (bsrc0, eb, bad_b) = jnhead.side_src(heap, args, parsed, e, fmt.b_parquet, bfile, shown_b, delim, nulls, "--join --join-input-format");
+    var bsrc = bsrc0;
+    e = eb;
+    var psrc = pqlines.off(heap);
+    var pq_bad = bad_b;
+    if !pq_bad {
+        let (psrc1, ep, bad_p) = jnhead.side_src(heap, args, parsed, e, fmt.p_parquet, pfile, shown, delim, nulls, "--input-format FILE");
+        pqlines.drop(heap, psrc);
+        psrc = psrc1;
+        e = ep;
+        pq_bad = bad_p;
+    }
     // `--skip-lines` and `--skip-prefix` (docs/reader-options.md) apply to both CSV files; the lines each dropped are counted in the answer
     let skip_n = query.skip_of(tree);
     let skip_prefix = preamble.prefix(args, query.skipp_of(tree));
@@ -135,7 +154,9 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
     var skipped_b = -1;
     var rb = lines.start(heap, cap);
     var hb = jnhead.no_head(heap);
-    if fmt.b_jsonl {
+    if pq_bad {
+        // refused above: nothing of either file is read
+    } else if fmt.b_jsonl {
         // JSON lines have no header: the declaration is the header, and nothing of the file is read for it
         let (d1, h1) = jnjson.decl_of(heap, fmt.b_fields, absent, nodes);
         jnjson.drop_decl(heap, bdecl);
@@ -143,19 +164,22 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
         jnhead.drop_head(heap, hb);
         hb = h1;
     } else {
-        let (rb1, hb1, sb1) = jnhead.head_of(heap, rb, bfile, io, false, cap, bdelim, skip_n, skip_prefix);
+        let (rb1, hb1, sb1, bs1) = jnhead.head_of(heap, rb, bfile, bsrc, io, false, cap, bdelim, skip_n, skip_prefix);
         rb = rb1;
+        bsrc = bs1;
         skipped_b = sb1;
         jnhead.drop_head(heap, hb);
         hb = hb1;
     }
     var rp = lines.start(heap, cap);
     var hp = jnhead.no_head(heap);
-    var refused = false;
-    borrow hb as &hbr in {
-        let (e2, bad) = jnhead.head_refusal(heap, args, parsed, tree, hbr, shown_b, budget, e);
-        e = e2;
-        refused = bad;
+    var refused = pq_bad;
+    if !refused {
+        borrow hb as &hbr in {
+            let (e2, bad) = jnhead.head_refusal(heap, args, parsed, tree, hbr, shown_b, budget, e);
+            e = e2;
+            refused = bad;
+        }
     }
     if !refused {
         if fmt.p_jsonl {
@@ -165,8 +189,9 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
             jnhead.drop_head(heap, hp);
             hp = h2;
         } else {
-            let (rp1, hp1, sp1) = jnhead.head_of(heap, rp, pfile, io, stdin, cap, delim, skip_n, skip_prefix);
+            let (rp1, hp1, sp1, ps1) = jnhead.head_of(heap, rp, pfile, psrc, io, stdin, cap, delim, skip_n, skip_prefix);
             rp = rp1;
+            psrc = ps1;
             skipped_p = sp1;
             jnhead.drop_head(heap, hp);
             hp = hp1;
@@ -542,7 +567,7 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
         var bkept = buffer.empty(heap, 1);
         // J8 (docs/joins.md section 24): a csv build read with the answer's delimiter is built by threads when `--threads` and `--parallel-min-bytes` say so; when anything makes that unsafe (jnpbuild.cho) it is declined and the build below runs
         var pdone = false;
-        if !foreign {
+        if !foreign && !fmt.b_parquet {
             var hstart = 0;
             borrow hb as &hbr in {
                 hstart = hbr.consumed;
@@ -609,7 +634,8 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                         borrow jwcols as &jcr in {
                             borrow jwtree as &jq in {
                                 borrow pmask as &pmr in {
-                                    let (rb2, jt2, bc, consumed2, bk2) = jn3pass.build_pass3(heap, rb, bfile, jt, nb, contents(kr1), pairs, simple, jtype >= 2, delim, cap, most, max_state, jq, contents(jcr), jw_on, tree, contents(clr), contents(bcr), push_b, contents(pmr));
+                                    let (rb2, jt2, bc, consumed2, bk2, bsrc2) = jn3pass.build_pass3(heap, rb, bfile, bsrc, jt, nb, contents(kr1), pairs, simple, jtype >= 2, delim, cap, most, max_state, jq, contents(jcr), jw_on, tree, contents(clr), contents(bcr), push_b, contents(pmr));
+                                    bsrc = bsrc2;
                                     rb = rb2;
                                     jt = jt2;
                                     buffer.drop(heap, bkept);
@@ -623,7 +649,8 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                 }
             } else {
                 borrow pmask as &pmr in {
-                    let (rb2, jt2, bc, consumed2, bk2) = jnread.build_pass(heap, rb, bfile, jt, nb, contents(kr1), pairs, simple, jtype >= 2, delim, cap, most, max_state, contents(pmr));
+                    let (rb2, jt2, bc, consumed2, bk2, bsrc2) = jnread.build_pass(heap, rb, bfile, bsrc, jt, nb, contents(kr1), pairs, simple, jtype >= 2, delim, cap, most, max_state, contents(pmr));
+                    bsrc = bsrc2;
                     rb = rb2;
                     jt = jt2;
                     buffer.drop(heap, bkept);
@@ -638,7 +665,17 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
         borrow rb as &rbr in {
             berrno = lines.failed(rbr);
         }
-        if bc.abort == 70 {
+        var bpq = 0;
+        borrow bsrc as &bsr in {
+            bpq = pqlines.abort(bsr);
+        }
+        if bpq != 0 {
+            // a Parquet build that the reader of a Parquet file refuses (pqlines.cho): its rule, ahead of the read that it ended
+            borrow bsrc as &bsr in {
+                e = jnhead.pq_refusal(heap, args, parsed, e, bsr, shown_b);
+            }
+            go = false;
+        } else if bc.abort == 70 {
             var held = 0;
             var rows_held = 0;
             borrow jt as &tr in {
@@ -678,7 +715,7 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                     }
                 }
             }
-            let facts = jnswap.Facts { jtype: jtype, stdin: stdin, psize: psize, bsize: size, queried: jxsrc.queried(jxs), prefixed: prefixed, join_where: jw_on, positions: jnswap.has_positions(tree), typed_using: typed_using, paged: jnswap.is_paged(parsed, mode), dup: dup, dchange: as_csv && !fmt.b_jsonl && bdelim != delim };
+            let facts = jnswap.Facts { jtype: jtype, stdin: stdin, psize: psize, bsize: size, queried: jxsrc.queried(jxs), prefixed: prefixed, join_where: jw_on, positions: jnswap.has_positions(tree), typed_using: typed_using, paged: jnswap.is_paged(parsed, mode), dup: dup, dchange: as_csv && !fmt.b_jsonl && bdelim != delim, parquet: fmt.p_parquet || fmt.b_parquet };
             let why = jnswap.code_of(facts);
             // the rest of the --join file is unread: as the probe of the exchanged call it would be cut at --max-rows rows where the original call is refused (reading 10), so its rows are counted unless the bytes
             // that remain cannot hold more than --max-rows of them (a row is at least as many bytes as the file has columns)
@@ -908,7 +945,8 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                                                         kept = kept2;
                                                     }
                                                 } else {
-                                                    let (rp2, pc, rows2, scratch2, kept2) = jn3pass.probe_pass3(heap, rp, pfile, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, row_grouping, mode, groups, contents(gr), top, full);
+                                                    let (rp2, pc, rows2, scratch2, kept2, psrc2) = jn3pass.probe_pass3(heap, rp, pfile, psrc, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join, contents(clr), push_p, row_grouping, mode, groups, contents(gr), top, full);
+                                                    psrc = psrc2;
                                                     rp = rp2;
                                                     c = pc;
                                                     out_rows = rows2;
@@ -920,7 +958,8 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
                                         }
                                     } else {
                                         agg.drop(heap, groups);
-                                        let (rp2, pc, rows2, scratch2, kept2) = jnread.probe_pass(heap, rp, pfile, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, full, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join);
+                                        let (rp2, pc, rows2, scratch2, kept2, psrc2) = jnread.probe_pass(heap, rp, pfile, psrc, io, stdin, tr, tree, contents(kr), contents(sr), contents(cw), contents(bw), contents(ky), contents(km), pairs, simple, jtype, full, nk, out_rows, spare, np, nb, delim, as_csv, from, limit, budget, picked, cap, most, max_join);
+                                        psrc = psrc2;
                                         rp = rp2;
                                         c = pc;
                                         out_rows = rows2;
@@ -957,7 +996,16 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
     borrow e as &er0 in {
         clean = fail.count(er0) == 0;
     }
-    if clean && !refused {
+    var ppq = 0;
+    borrow psrc as &psr in {
+        ppq = pqlines.abort(psr);
+    }
+    if clean && !refused && ppq != 0 {
+        // a Parquet probe that the reader of a Parquet file refuses (pqlines.cho)
+        borrow psrc as &psr in {
+            e = jnhead.pq_refusal(heap, args, parsed, e, psr, shown);
+        }
+    } else if clean && !refused {
         if c.abort == 71 {
             e = jnfail.too_many_rows(heap, e, shown, max_join, c.err_row, c.err_line, c.err_digits, c.err_cond);
         } else if c.abort == 72 {
@@ -1027,6 +1075,8 @@ fn run[&h, &g, &p, &f, &b, &s, &t, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, a
     buffer.drop(heap, kept);
     jnhead.drop_head(heap, hb);
     jnhead.drop_head(heap, hp);
+    pqlines.drop(heap, bsrc);
+    pqlines.drop(heap, psrc);
     jnjson.drop_decl(heap, bdecl);
     jnjson.drop_decl(heap, pdecl);
     if skip_on {

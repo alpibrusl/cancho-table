@@ -165,7 +165,7 @@ otherwise said to be inferred.
    `--max-state-bytes`, the defined output order, the threads question, the gates and the slices J0 to J9, a measured baseline against
    DuckDB and csvtk on the Mac; its open questions are in section 13).
 10. ~~**Parquet, a read-only subset**~~ **Built** (`docs/parquet.md`): plain, dictionary and run-length encodings, Snappy, gzip, Zstandard and none, each other one a tagged refusal. The decoder is a package of its own
-    (cancho-parquet) and the engine is the row engine: the gain is that only the plan's columns are decoded. Not built: lists, joins and `--compute` over it.
+    (cancho-parquet) and the engine is the row engine: the gain is that only the plan's columns are decoded. Not built: lists and `--compute` over it; a join reads it as the csv text of its rows (`docs/joins.md` section 25).
 11. **Cheap paging**: `--from N` re-reads the file from the start, so paging a huge file is quadratic. An index file
     or a seekable cursor would fix it and is out of scope until someone pages a large file.
 12. **Externally comparable named benchmarks** (the H2O/DuckDB-Labs `db-benchmark` groupby and join, the 1 Billion Row Challenge, ClickBench, taxi-style queries,

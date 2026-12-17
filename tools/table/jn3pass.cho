@@ -28,6 +28,7 @@ import query;
 import reader;
 import scan;
 import sorter;
+import pqlines;
 import toolbox.lines;
 
 fn s_probe() -> [] int {
@@ -70,8 +71,9 @@ pub fn sorted_held[&s](g: &s agg.Groups) -> [] int {
 // The build phase of a join with the filters of J3 (a copy of `jnread.build_pass`, which is not changed): every data record of the build file whole, then `--join-where` and the build-side conditions of the leading
 // run of `--where`, then held. Answers the reader, the table, what was counted (abort 70: the first row that did not fit; 4, 7, 1 and 2 as a file's) and the
 // bytes of the file consumed when it stopped. A ragged row is counted and not held; `most` rows read and another there is `capped`.
-pub fn build_pass3[&h, &f, &k, &w, &j, &q, &c, &l, &m](heap: &!h Heap, r0: lines.Lines, file: &!f File, jt0: jtab.JTab, nb: int, keys: &k [int], pairs: int, simple: bool, keys_only: bool, delim: int, cap: int, most: int, limit: int, jwt: &w query.Query, jwcols: &j [int], jw_on: bool, tree: &q query.Query, cls: &c [int], bcols: &l [int], push_b: bool, mask: &m [int]) -> [heap, file_read] (lines.Lines, jtab.JTab, finish.Counts, int, buffer.Buffer) {
+pub fn build_pass3[&h, &f, &k, &w, &j, &q, &c, &l, &m](heap: &!h Heap, r0: lines.Lines, file: &!f File, src0: pqlines.Src, jt0: jtab.JTab, nb: int, keys: &k [int], pairs: int, simple: bool, keys_only: bool, delim: int, cap: int, most: int, limit: int, jwt: &w query.Query, jwcols: &j [int], jw_on: bool, tree: &q query.Query, cls: &c [int], bcols: &l [int], push_b: bool, mask: &m [int]) -> [heap, file_read] (lines.Lines, jtab.JTab, finish.Counts, int, buffer.Buffer, pqlines.Src) {
     var r = r0;
+    var src = src0;
     var jt = jt0;
     var rec = buffer.empty(heap, 256);
     var kscr = buffer.empty(heap, 64);
@@ -117,7 +119,9 @@ pub fn build_pass3[&h, &f, &k, &w, &j, &q, &c, &l, &m](heap: &!h Heap, r0: lines
                     status = answer;
                 }
                 if status == lines.need() {
-                    r = lines.fill_file(r, file);
+                    let (rf, sf) = pqlines.fill(heap, r, file, src);
+                    r = rf;
+                    src = sf;
                 } else if status == lines.done() {
                     going = false;
                 } else if status == lines.long() {
@@ -312,7 +316,7 @@ pub fn build_pass3[&h, &f, &k, &w, &j, &q, &c, &l, &m](heap: &!h Heap, r0: lines
     buffer.drop(heap, kbuf);
     buffer.drop(heap, escr);
     buffer.drop(heap, dl);
-    return (r, jt, c, consumed, kept);
+    return (r, jt, c, consumed, kept, src);
 }
 
 // What the filters of the build say about one record whose cells are in `cells`: 1 hold it, 0 skip it, -1 `--join-where` refused a cell of it (the tally says which, `screen` has set it). The expression of
@@ -642,8 +646,9 @@ pub fn build_only_g[&h, &t, &q, &c, &w, &x, &a, &z, &k, &m](heap: &!h Heap, jt: 
 // The probe phase of a join with the filters and the groups of J3 (a copy of `jnread.probe_pass`, which is not changed): the leading run of `--where` is applied to the probe row before its key is read, and the joined
 // rows go to the groups or the sorter when the plan has them. `g` is: 0 max groups (or sort rows), 1 max distinct, 2 the bytes left for the groups, 3 filtering, 4 fast_ok, 5 sort field, 6 sort slot, 7 sort descending.
 // Answers the reader, what was counted, and the buffers: the csv or json rows pending, the scratch of the writers, the escape scratch and the first bytes of a refused cell.
-pub fn probe_pass3[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z](heap: &!h Heap, r0: lines.Lines, file: &!f File, io: &!i Io, stdin: bool, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], bcells: &!x [int], keys: &k [int], kmap: &m [int], pairs: int, simple: bool, jtype: int, nk: int, rows0: buffer.Buffer, scratch0: buffer.Buffer, np: int, nb: int, delim: int, as_csv: bool, from: int, limit: int, budget: int, picked: int, cap: int, most: int, max_join: int, cls: &l [int], push_p: bool, grouping: bool, mode: int, groups0: agg.Groups, g: &z [int], top: int, full: bool) -> [heap, file_read, io_read, io_write] (lines.Lines, finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer) {
+pub fn probe_pass3[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z](heap: &!h Heap, r0: lines.Lines, file: &!f File, src0: pqlines.Src, io: &!i Io, stdin: bool, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], bcells: &!x [int], keys: &k [int], kmap: &m [int], pairs: int, simple: bool, jtype: int, nk: int, rows0: buffer.Buffer, scratch0: buffer.Buffer, np: int, nb: int, delim: int, as_csv: bool, from: int, limit: int, budget: int, picked: int, cap: int, most: int, max_join: int, cls: &l [int], push_p: bool, grouping: bool, mode: int, groups0: agg.Groups, g: &z [int], top: int, full: bool) -> [heap, file_read, io_read, io_write] (lines.Lines, finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, pqlines.Src) {
     var r = r0;
+    var src = src0;
     var rows = rows0;
     var scratch = scratch0;
     var escr = buffer.empty(heap, 16);
@@ -712,7 +717,9 @@ pub fn probe_pass3[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z](heap: &!h
                             r = bulk.fill_stdin(r, io);
                         }
                     } else {
-                        r = lines.fill_file(r, file);
+                        let (rf, sf) = pqlines.fill(heap, r, file, src);
+                        r = rf;
+                        src = sf;
                     }
                 } else if status == lines.done() {
                     going = false;
@@ -959,5 +966,5 @@ pub fn probe_pass3[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m, &l, &z](heap: &!h
     buffer.drop(heap, kbuf);
     buffer.drop(heap, rec);
     buffer.drop(heap, escr);
-    return (r, c, rows, scratch, kept);
+    return (r, c, rows, scratch, kept, src);
 }

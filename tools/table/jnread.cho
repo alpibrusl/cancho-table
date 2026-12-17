@@ -41,6 +41,7 @@ import scan;
 import spec;
 import toolbox.cli;
 import toolbox.fail;
+import pqlines;
 import toolbox.lines;
 import toolbox.place;
 
@@ -194,8 +195,9 @@ pub fn note_typed[&h, &d, &c, &k, &a](heap: &!h Heap, kept: buffer.Buffer, recor
 
 // The build phase: every data record of the build file, held. Answers the reader, the table, what was counted (abort 70: the first row that did not fit; 4, 7, 1 and 2 as a file's) and the
 // bytes of the file consumed when it stopped. A ragged row is counted and not held; `most` rows read and another there is `capped`.
-pub fn build_pass[&h, &f, &k, &m](heap: &!h Heap, r0: lines.Lines, file: &!f File, jt0: jtab.JTab, nb: int, keys: &k [int], pairs: int, simple: bool, keys_only: bool, delim: int, cap: int, most: int, limit: int, mask: &m [int]) -> [heap, file_read] (lines.Lines, jtab.JTab, finish.Counts, int, buffer.Buffer) {
+pub fn build_pass[&h, &f, &k, &m](heap: &!h Heap, r0: lines.Lines, file: &!f File, src0: pqlines.Src, jt0: jtab.JTab, nb: int, keys: &k [int], pairs: int, simple: bool, keys_only: bool, delim: int, cap: int, most: int, limit: int, mask: &m [int]) -> [heap, file_read] (lines.Lines, jtab.JTab, finish.Counts, int, buffer.Buffer, pqlines.Src) {
     var r = r0;
+    var src = src0;
     var jt = jt0;
     var rec = buffer.empty(heap, 256);
     var kscr = buffer.empty(heap, 64);
@@ -238,7 +240,9 @@ pub fn build_pass[&h, &f, &k, &m](heap: &!h Heap, r0: lines.Lines, file: &!f Fil
                     status = answer;
                 }
                 if status == lines.need() {
-                    r = lines.fill_file(r, file);
+                    let (rf, sf) = pqlines.fill(heap, r, file, src);
+                    r = rf;
+                    src = sf;
                 } else if status == lines.done() {
                     going = false;
                 } else if status == lines.long() {
@@ -414,7 +418,7 @@ pub fn build_pass[&h, &f, &k, &m](heap: &!h Heap, r0: lines.Lines, file: &!f Fil
     buffer.drop(heap, kscr);
     buffer.drop(heap, kbuf);
     buffer.drop(heap, dl);
-    return (r, jt, c, consumed, kept);
+    return (r, jt, c, consumed, kept, src);
 }
 
 // One joined row (or a semi or anti join's probe row) to the engine: counted against `--max-join-rows` (past it the abort is 71, with the facts of the refusal in the tally: `matches` is how many
@@ -774,8 +778,9 @@ pub fn probe_one[&h, &i, &t, &q, &c, &s, &w, &x, &d, &a, &z, &k, &m](heap: &!h H
 }
 
 // The probe phase. Answers the reader, what was counted, and the buffers: the csv or json rows pending, the scratch of the writers, the escape scratch and the first bytes of a refused cell.
-pub fn probe_pass[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m](heap: &!h Heap, r0: lines.Lines, file: &!f File, io: &!i Io, stdin: bool, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], bcells: &!x [int], keys: &k [int], kmap: &m [int], pairs: int, simple: bool, jtype: int, full: bool, nk: int, rows0: buffer.Buffer, scratch0: buffer.Buffer, np: int, nb: int, delim: int, as_csv: bool, from: int, limit: int, budget: int, picked: int, cap: int, most: int, max_join: int) -> [heap, file_read, io_read, io_write] (lines.Lines, finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer) {
+pub fn probe_pass[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m](heap: &!h Heap, r0: lines.Lines, file: &!f File, src0: pqlines.Src, io: &!i Io, stdin: bool, jt: &t jtab.JTab, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], bcells: &!x [int], keys: &k [int], kmap: &m [int], pairs: int, simple: bool, jtype: int, full: bool, nk: int, rows0: buffer.Buffer, scratch0: buffer.Buffer, np: int, nb: int, delim: int, as_csv: bool, from: int, limit: int, budget: int, picked: int, cap: int, most: int, max_join: int) -> [heap, file_read, io_read, io_write] (lines.Lines, finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, pqlines.Src) {
     var r = r0;
+    var src = src0;
     var rows = rows0;
     var scratch = scratch0;
     var escr = buffer.empty(heap, 16);
@@ -837,7 +842,9 @@ pub fn probe_pass[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m](heap: &!h Heap, r0
                             r = bulk.fill_stdin(r, io);
                         }
                     } else {
-                        r = lines.fill_file(r, file);
+                        let (rf, sf) = pqlines.fill(heap, r, file, src);
+                        r = rf;
+                        src = sf;
                     }
                 } else if status == lines.done() {
                     going = false;
@@ -1003,5 +1010,5 @@ pub fn probe_pass[&h, &f, &i, &t, &q, &c, &s, &w, &x, &k, &m](heap: &!h Heap, r0
     buffer.drop(heap, kbuf);
     buffer.drop(heap, rec);
     buffer.drop(heap, escr);
-    return (r, c, rows, scratch, kept);
+    return (r, c, rows, scratch, kept, src);
 }

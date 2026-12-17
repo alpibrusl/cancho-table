@@ -34,7 +34,7 @@ MUTANTS = [
     ("--fields is ignored", "jflags.cho", "if has_fields || has_nodes || has_discover || has_lines || has_paths {\n            e = flags.problem(heap, e, \"args.conflict\", \"a Parquet", "if has_nodes || has_discover || has_lines || has_paths {\n            e = flags.problem(heap, e, \"args.conflict\", \"a Parquet"),
     ("--explain does not say it is read on one core", "explain.cho", "        } else if as_json && pqread.is_it(args, parsed) && mode != 2 {\n            why =", "        } else if false {\n            why ="),
     # a column named with no type takes the file's (docs/parquet.md section 1)
-    ("the file's types are not read", "table.cho", "    if inp.jsonl && pqread.is_it(args, parsed) {\n        // a Parquet file says", "    if false {\n        // a Parquet file says"),
+    ("the file's types are not read", "table.cho", "    if inp.jsonl && pqread.is_it(args, parsed) && !inp.has_join {\n        // a Parquet file says", "    if false {\n        // a Parquet file says"),
     ("--where takes no type from the file", "expr.cho", "    if written == 0 && kind != 1 {", "    if false {"),
     ("contains takes the file's type", "expr.cho", "    if written == 0 && kind != 1 {", "    if written == 0 {"),
     ("the right column of a comparison takes no type from the file", "expr.cho", "            if written2 == 0 {", "            if false {"),

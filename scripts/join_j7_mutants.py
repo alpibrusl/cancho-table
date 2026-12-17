@@ -142,7 +142,7 @@ MUTANTS = [
     ("with --explain does not offer the exchange", "jnexplain.cho", "    if swap_code == 0 {\n        swap_json = buffer.append(heap, swap_json, \"true\");", "    if swap_code == 99 {\n        swap_json = buffer.append(heap, swap_json, \"true\");"),
     ("the refusal does not know the join is a --query", JNRUN, "queried: jxsrc.queried(jxs), prefixed: prefixed, join_where: jw_on, positions: jnswap.has_positions(tree)", "queried: false, prefixed: prefixed, join_where: jw_on, positions: jnswap.has_positions(tree)"),
     ("the refusal reads the size of the wrong file", JNRUN, "                psize = jnswap.size_of(pfile);", "                psize = size;"),
-    ("the refusal does not look at the delimiter of a csv answer", JNRUN, "dchange: as_csv && !fmt.b_jsonl && bdelim != delim };", "dchange: false };"),
+    ("the refusal does not look at the delimiter of a csv answer", JNRUN, "dchange: as_csv && !fmt.b_jsonl && bdelim != delim, parquet:", "dchange: false, parquet:"),
     ("the refusal takes a --join-prefix of the empty text for a prefix", JNRUN, "                    prefixed = buffer.size(pxr) > 0;", "                    prefixed = true;"),
     # the rows of the --join file that remain (reading 10)
     ("the rest of the --join file is never counted against --max-rows", JNRUN, "                if bcounts.records + more_most > most {", "                if false {"),

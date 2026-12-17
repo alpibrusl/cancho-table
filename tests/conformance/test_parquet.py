@@ -724,7 +724,7 @@ class Parquet(unittest.TestCase):
     def test_what_it_does_not_go_with(self):
         self.write("f.parquet", pa.table({"a": [1]}))
         self.s.write("b.csv", "a,c\n1,2\n")
-        for extra in (["--fields", "a", "--select", "a"], ["--discover"], ["--max-json-nodes", "9", "--select", "a"], ["--join", "b.csv", "--on", "a"], ["--compute", "x=a:int*2", "--format", "csv"], ["--skip-lines", "1", "--select", "a"],
+        for extra in (["--fields", "a", "--select", "a"], ["--discover"], ["--max-json-nodes", "9", "--select", "a"], ["--compute", "x=a:int*2", "--format", "csv"], ["--skip-lines", "1", "--select", "a"],
                       ["--na", "x", "--select", "a"], ["--decimal", ",", "--select", "a"]):
             with self.subTest(extra):
                 r = self.go(*extra, "f.parquet")

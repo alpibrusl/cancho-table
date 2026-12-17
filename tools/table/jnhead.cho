@@ -12,6 +12,8 @@ import std.vec;
 import bulk;
 import explain;
 import finish;
+import flags;
+import pqfiles;
 import jnfail;
 import jnflags;
 import jxsrc;
@@ -21,15 +23,56 @@ import reader;
 import spec;
 import toolbox.cli;
 import toolbox.fail;
+import pqlines;
 import toolbox.lines;
+
+// The refusal of a Parquet side (pqlines.cho): the rule the reader of one Parquet file gives (`finish.parquet_refusal`), with the file's column and row.
+pub fn pq_refusal[&h, &g, &p, &s, &x](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, e: fail.Errors, src: &s pqlines.Src, shown: &x [byte]) -> [heap, args] fail.Errors {
+    let (names, ends) = pqlines.header(heap, src);
+    let c = finish.Counts { columns: 0, records: 0, ragged: 0, first_row: 0, first_line: 0, first_found: 0, capped: false, abort: pqlines.abort(src), abort_line: 0, long_length: 0, emitted: 0, more: false, next: 0, bad_name: 0, err_col: pqlines.err_col(src), err_fn: pqlines.err_fn(src), err_row: pqlines.err_row(src), err_line: 0, err_cond: 0, err_digits: 0, groups: 0, skipped: -1, skipped_join: -1 };
+    var out = e;
+    borrow names as &nr in {
+        borrow ends as &er in {
+            out = finish.parquet_refusal(heap, out, args, parsed, nr, er, c, shown);
+        }
+    }
+    buffer.drop(heap, names);
+    vec.drop(heap, ends);
+    return out;
+}
+
+// The source of one side: off for a file that is not Parquet; else its footer read, and a refusal when it cannot be read or names a pattern (one file a side: a pattern is not joined).
+pub fn side_src[&h, &g, &p, &f, &x](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, e: fail.Errors, parquet: bool, file: &!f File, shown: &x [byte], delim: int, nulls: bool, flag: &static [byte]) -> [heap, args, file_read] (pqlines.Src, fail.Errors, bool) {
+    if !parquet {
+        return (pqlines.off(heap), e, false);
+    }
+    if pqfiles.is_pattern(shown) {
+        return (pqlines.off(heap), flags.problem(heap, e, "args.conflict", "a join reads one Parquet file on each side, and this one names a pattern", "join one file of the pattern, or read the pattern's files into one file first", flag), true);
+    }
+    let (s1, why, col) = pqlines.open(heap, file, delim, nulls);
+    var out = e;
+    if why != 0 {
+        borrow s1 as &sr in {
+            out = pq_refusal(heap, args, parsed, out, sr, shown);
+        }
+    }
+    return (s1, out, why != 0);
+}
+
+// The header of a Parquet side, from its footer (for `--explain`, which reads no row): the names of its columns.
+pub fn pq_head[&h, &s](heap: &!h Heap, src: &s pqlines.Src) -> [heap] explain.Head {
+    let (names, ends) = pqlines.header(heap, src);
+    return explain.Head { names: names, ends: ends, got: true, abort: 0, abort_line: 0, long_length: 0, errno: 0, consumed: 0, bytes_read: 0 };
+}
 
 // The header of an open input, read as `explain.read_head` reads it, from the reader `r0` that goes on to the rows afterwards (standard input has one pass and one reader, so the header
 // and the rows must come from the same one). `stdin` fills the reader from standard input and not from `file`. `abort` is the run's code for what went wrong with the header.
-pub fn head_of[&h, &f, &i, &x](heap: &!h Heap, r0: lines.Lines, file: &!f File, io: &!i Io, stdin: bool, cap: int, delim: int, skip_n: int, skip_prefix: &x [byte]) -> [heap, file_read, io_read] (lines.Lines, explain.Head, int) {
+pub fn head_of[&h, &f, &i, &x](heap: &!h Heap, r0: lines.Lines, file: &!f File, src0: pqlines.Src, io: &!i Io, stdin: bool, cap: int, delim: int, skip_n: int, skip_prefix: &x [byte]) -> [heap, file_read, io_read] (lines.Lines, explain.Head, int, pqlines.Src) {
     var names = buffer.empty(heap, 1);
     var ends = vec.empty(heap, 1, 0);
     var rec = buffer.empty(heap, 256);
     var r = r0;
+    var src = src0;
     var got = false;
     var quoted = false;
     var seps = 0;
@@ -55,7 +98,9 @@ pub fn head_of[&h, &f, &i, &x](heap: &!h Heap, r0: lines.Lines, file: &!f File, 
                     r = bulk.fill_stdin(r, io);
                 }
             } else {
-                r = lines.fill_file(r, file);
+                let (rf, sf) = pqlines.fill(heap, r, file, src);
+                r = rf;
+                src = sf;
             }
         } else if status == lines.done() {
             going = false;
@@ -138,7 +183,7 @@ pub fn head_of[&h, &f, &i, &x](heap: &!h Heap, r0: lines.Lines, file: &!f File, 
         errno = lines.failed(rr);
     }
     buffer.drop(heap, rec);
-    return (r, explain.Head { names: names, ends: ends, got: got, abort: abort, abort_line: abort_line, long_length: long_length, errno: errno, consumed: consumed, bytes_read: bytes_read }, skipped);
+    return (r, explain.Head { names: names, ends: ends, got: got, abort: abort, abort_line: abort_line, long_length: long_length, errno: errno, consumed: consumed, bytes_read: bytes_read }, skipped, src);
 }
 
 pub fn no_head[&h](heap: &!h Heap) -> [heap] explain.Head {

@@ -920,6 +920,15 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
     if class == 2 || class == 3 || class == 1 || class == 5 {
         o = rule(heap, o, "limit.state-too-large");
     }
+    if class == 5 && !(as_json && pqread.is_it(args, parsed)) && cli.has(parsed, table, "join-input-format") && bytes.equal(cli.text(args, parsed, table, "join-input-format"), "parquet") {
+        // a Parquet --join file of a csv or JSON-lines FILE (pqlines.cho): every column of it is read
+        o = rule(heap, o, "parse.parquet-damaged");
+        o = rule(heap, o, "parse.parquet-unsupported");
+        o = rule(heap, o, "limit.parquet-too-large");
+        if !bytes.equal(cli.text(args, parsed, table, "absent"), "empty") {
+            o = rule(heap, o, "parse.parquet-null");
+        }
+    }
     if class == 5 {
         o = rule(heap, o, "limit.too-many-join-rows");
         o = rule(heap, o, "join.column-collision");

@@ -1,0 +1,349 @@
+edition 5;
+
+module pqlines;
+
+// A Parquet side of a join as csv lines (docs/joins.md, "A Parquet file of a join"): the header, then each row, made from
+// the file one batch of rows at a time and handed to the same line reader the csv sides use (`toolbox.lines`), so every
+// pass of a join reads it as it reads a csv file. The text is the text `pq2csv` writes, in the side's delimiter: an empty
+// string is "", a cell holding the delimiter, a quote, a CR or an LF is quoted, and a null is refused (parse.parquet-null)
+// or, with `--absent empty`, the empty cell. Every column of the file is read: the joined row has them all.
+//
+// A fault of the file (or a refused null) ends the side's text, so each pass ends there; the run then names the Parquet
+// rule (`abort`, `err_row`, `err_col`, `err_fn`) ahead of any other refusal of that side.
+//
+// A `Src` goes along with the reader, by value as the reader does: `fill` takes both and answers both. A side that is not
+// Parquet has a `Src` that is off, and `fill` is then `lines.fill_file`. The memory is one batch's text, at most
+// `reader.most()` rows or `reader.most_text()` bytes, beside the reader's own.
+
+import std.buffer;
+import std.option;
+import std.vec;
+import parquet.fault;
+import parquet.meta;
+import parquet.reader;
+import toolbox.lines;
+
+pub res struct Src {
+    on: bool,
+    m: meta.Meta,
+    // none for a side that is not Parquet, or whose footer or a column was refused
+    rows: option.Option[reader.Rows],
+    text: buffer.Buffer,
+    delim: int,
+    // a null is the empty cell (`--absent empty`), else refused
+    nulls: bool,
+    // the header was given; the rows are all given (or a fault stopped them)
+    headed: bool,
+    done: bool,
+    // 0, or the fault that stopped the rows (parquet.fault, or -1 for a refused null), the column it was in and the row (1-based)
+    why: int,
+    column: int,
+    row: int,
+    // the rows given so far
+    given: int,
+}
+
+// Rows of the first `n` columns (always some: an option, so that a caller can hold it before it has it).
+fn rows_of[&h, &m](heap: &!h Heap, m: &m meta.Meta, n: int) -> [heap] option.Option[reader.Rows] {
+    var all = box_slice(heap, n + 1, 0);
+    var rows: option.Option[reader.Rows] = option.Option::None;
+    borrow mut all as &!aw in {
+        let t = contents(aw);
+        var i = 0;
+        while i < n {
+            t[i] = i;
+            i = i + 1;
+        }
+        match rows {
+            option.Option::None => {
+            }
+            option.Option::Some(x) => {
+                reader.drop(heap, x);
+            }
+        }
+        rows = option.Option::Some(reader.open(heap, m, t[0..n]));
+    }
+    unbox_slice(heap, all);
+    return rows;
+}
+
+// The source of a side that is not Parquet.
+pub fn off[&h](heap: &!h Heap) -> [heap] Src {
+    return Src { on: false, m: meta.empty(heap), rows: option.Option::None, text: buffer.empty(heap, 1), delim: 44, nulls: true, headed: false, done: false, why: 0, column: 0 - 1, row: 0, given: 0 };
+}
+
+// The source of an open Parquet file, read in the delimiter `delim`, a null the empty cell when `nulls`: the footer is read here, and every column must be
+// readable. The second int is 0, or the fault (a damaged footer, or what `reader.readable` says of a column that cannot be
+// read) and the third the column, or -1.
+pub fn open[&h, &f](heap: &!h Heap, file: &!f File, delim: int, nulls: bool) -> [heap, file_read] (Src, int, int) {
+    let (m, why) = reader.footer(heap, file);
+    var bad = why;
+    var col = 0 - 1;
+    var rows: option.Option[reader.Rows] = option.Option::None;
+    borrow m as &mr in {
+        var c = 0;
+        while bad == 0 && c < meta.count(mr) {
+            let r = reader.readable(mr, c);
+            if r != 0 {
+                bad = r;
+                col = c;
+            }
+            c = c + 1;
+        }
+        var wanted = 0;
+        if bad == 0 {
+            wanted = meta.count(mr);
+        }
+        match rows {
+            option.Option::None => {
+            }
+            option.Option::Some(x) => {
+                reader.drop(heap, x);
+            }
+        }
+        rows = rows_of(heap, mr, wanted);
+    }
+    return (Src { on: bad == 0, m: m, rows: rows, text: buffer.empty(heap, 4096), delim: delim, nulls: nulls, headed: false, done: bad != 0, why: bad, column: col, row: 0, given: 0 }, bad, col);
+}
+
+pub fn drop[&h](heap: &!h Heap, s: Src) -> [heap] int {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given } = s;
+    match rows {
+        option.Option::None => {
+        }
+        option.Option::Some(r) => {
+            reader.drop(heap, r);
+        }
+    }
+    meta.drop(heap, m);
+    buffer.drop(heap, text);
+    return given;
+}
+
+pub fn is_on[&s](s: &s Src) -> [] bool {
+    return s.on;
+}
+
+// 0, or the fault that stopped the rows, and the column it was in.
+pub fn fault[&s](s: &s Src) -> [] int {
+    return s.why;
+}
+
+// The names of the columns and where each ends, as a csv header is read (`pqread.header`): for the refusal that names a column.
+pub fn header[&h, &s](heap: &!h Heap, s: &s Src) -> [heap] (buffer.Buffer, vec.Vec[int]) {
+    var names = buffer.empty(heap, 64);
+    var ends = vec.empty(heap, 8, 0);
+    var size = 0;
+    var c = 0;
+    while c < meta.count(s.m) {
+        let name = meta.name(s.m, c);
+        names = buffer.append(heap, names, name);
+        size = size + len(name);
+        ends = vec.push(heap, ends, size);
+        c = c + 1;
+    }
+    return (names, ends);
+}
+
+// The run's abort code of the fault, as `pqread.abort_of` gives it (70 damaged, 71 not read, 72 too large), 73 a null, or 0.
+pub fn abort[&s](s: &s Src) -> [] int {
+    if s.why == 0 {
+        return 0;
+    }
+    if s.why < 0 {
+        return 73;
+    }
+    let why = s.why;
+    if why == fault.too_large() {
+        return 72;
+    }
+    if why == fault.encrypted() || why == fault.elsewhere() || why == fault.repeated() || why == fault.kind() || why == fault.codec() || why == fault.encoding() {
+        return 71;
+    }
+    return 70;
+}
+
+pub fn err_col[&s](s: &s Src) -> [] int {
+    return s.column;
+}
+
+pub fn err_row[&s](s: &s Src) -> [] int {
+    return s.row;
+}
+
+pub fn err_fn[&s](s: &s Src) -> [] int {
+    if s.why < 0 {
+        return 0;
+    }
+    return s.why;
+}
+
+fn put_cell[&h, &c](heap: &!h Heap, out: buffer.Buffer, cell: &c [byte], delim: int) -> [heap] buffer.Buffer {
+    var quoted = len(cell) == 0;
+    var i = 0;
+    while i < len(cell) && !quoted {
+        let c = int_of(cell[i]);
+        quoted = c == delim || c == 34 || c == 10 || c == 13;
+        i = i + 1;
+    }
+    var b = out;
+    if !quoted {
+        return buffer.append(heap, b, cell);
+    }
+    b = buffer.push(heap, b, byte_of(34));
+    i = 0;
+    while i < len(cell) {
+        if int_of(cell[i]) == 34 {
+            b = buffer.push(heap, b, byte_of(34));
+        }
+        b = buffer.push(heap, b, cell[i]);
+        i = i + 1;
+    }
+    return buffer.push(heap, b, byte_of(34));
+}
+
+fn header_text[&h, &m](heap: &!h Heap, t0: buffer.Buffer, m: &m meta.Meta, delim: int) -> [heap] buffer.Buffer {
+    var t = t0;
+    var c = 0;
+    while c < meta.count(m) {
+        if c > 0 {
+            t = buffer.push(heap, t, byte_of(delim));
+        }
+        t = put_cell(heap, t, meta.name(m, c), delim);
+        c = c + 1;
+    }
+    return buffer.push(heap, t, byte_of(10));
+}
+
+// The rows of a batch as lines, up to the first null when nulls are refused: the text, and the row (0-based in the batch)
+// and column of that null, or -1, -1.
+fn rows_text[&h, &r](heap: &!h Heap, t0: buffer.Buffer, rr: &r reader.Rows, n: int, ncol: int, delim: int, nulls: bool) -> [heap] (buffer.Buffer, int, int) {
+    var t = t0;
+    var row = 0;
+    var at_row = 0 - 1;
+    var at_col = 0 - 1;
+    while row < n && at_row < 0 {
+        var i = 0;
+        while i < ncol && !nulls && at_row < 0 {
+            if reader.is_null(rr, row, i) {
+                at_row = row;
+                at_col = i;
+            }
+            i = i + 1;
+        }
+        if at_row < 0 {
+            i = 0;
+            while i < ncol {
+                if i > 0 {
+                    t = buffer.push(heap, t, byte_of(delim));
+                }
+                if !reader.is_null(rr, row, i) {
+                    t = put_cell(heap, t, reader.cell(rr, row, i), delim);
+                }
+                i = i + 1;
+            }
+            t = buffer.push(heap, t, byte_of(10));
+            row = row + 1;
+        }
+    }
+    return (t, at_row, at_col);
+}
+
+// The next text of the side: the header, then a batch of rows, then nothing.
+fn more[&h, &f](heap: &!h Heap, file: &!f File, s: Src) -> [heap, file_read] Src {
+    let Src { on, m, rows, text, delim, nulls, headed, done, why, column, row, given } = s;
+    var t = text;
+    borrow mut t as &!tw in {
+        buffer.clear(tw);
+    }
+    var r = rows;
+    var h = headed;
+    var d = done;
+    var w = why;
+    var col = column;
+    var at = row;
+    var g = given;
+    borrow m as &mr in {
+        if !h {
+            t = header_text(heap, t, mr, delim);
+            h = true;
+        } else if !d {
+            match r {
+                option.Option::None => {
+                    d = true;
+                    r = option.Option::None;
+                }
+                option.Option::Some(given) => {
+                    let (r2, n, f) = reader.next(heap, file, mr, given);
+                    if f != 0 {
+                        w = f;
+                        at = g + 1;
+                        borrow r2 as &rr in {
+                            col = reader.fault_column(rr);
+                        }
+                        d = true;
+                    } else if n == 0 {
+                        d = true;
+                    } else {
+                        borrow r2 as &rr in {
+                            let (t2, null_row, null_col) = rows_text(heap, t, rr, n, meta.count(mr), delim, nulls);
+                            t = t2;
+                            if null_row >= 0 {
+                                w = 0 - 1;
+                                col = null_col;
+                                at = g + null_row + 1;
+                                d = true;
+                            }
+                        }
+                        g = g + n;
+                    }
+                    r = option.Option::Some(r2);
+                }
+            }
+        }
+    }
+    return Src { on: on, m: m, rows: r, text: t, delim: delim, nulls: nulls, headed: h, done: d, why: w, column: col, row: at, given: g };
+}
+
+fn any_nul[&d](data: &d [byte]) -> [] bool {
+    return index_of_byte(data, byte_of(0)) >= 0;
+}
+
+// `lines.fill_file` for bytes in memory: a copy of it with the read replaced, as `bulk.fill_stdin` and `scan.fill_at` are.
+// An empty `data` is the end of the input.
+fn fill_bytes[&h, &d](heap: &!h Heap, r: lines.Lines, data: &d [byte]) -> [heap] lines.Lines {
+    let lines.Lines { chunk, pos, held, cap, seen, begin, count, over, ended, newline, ready, read, nul, failed, viewing, view_from, view_to } = r;
+    var c = chunk;
+    var e = ended;
+    var z = nul;
+    borrow mut c as &!cw in {
+        buffer.clear(cw);
+    }
+    if len(data) == 0 {
+        e = true;
+    } else {
+        c = buffer.append(heap, c, data);
+        if any_nul(data) {
+            z = true;
+        }
+    }
+    return lines.Lines { chunk: c, pos: 0, held: held, cap: cap, seen: seen, begin: begin, count: count, over: over, ended: e, newline: newline, ready: ready, read: read + len(data), nul: z, failed: failed, viewing: false, view_from: 0, view_to: 0 };
+}
+
+// Refill the reader of a side: from the file when the side is not Parquet, else with its next text. Call only after
+// `lines.next` answered `need`.
+pub fn fill[&h, &f](heap: &!h Heap, r: lines.Lines, file: &!f File, s: Src) -> [heap, file_read] (lines.Lines, Src) {
+    var on = false;
+    borrow s as &sr in {
+        on = sr.on;
+    }
+    if !on {
+        return (lines.fill_file(r, file), s);
+    }
+    let s2 = more(heap, file, s);
+    var r2 = r;
+    borrow s2 as &sr in {
+        r2 = fill_bytes(heap, r2, buffer.bytes(sr.text));
+    }
+    return (r2, s2);
+}
