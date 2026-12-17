@@ -5,8 +5,11 @@
 #
 #     sh tests/parquet_files.sh build/table <csv2pq of cancho-parquet>
 set -u
-table="$1"
-csv2pq="$2"
+# (the plans run inside a directory of their own, so both are made absolute first)
+abs() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
+table="$(abs "$1")"
+csv2pq="$(abs "$2")"
+[ -x "$table" ] && [ -x "$csv2pq" ] || { echo "FAILS $1 and $2 must be programs"; exit 1; }
 d="$(mktemp -d)"
 trap 'rm -rf "$d"' EXIT
 failed=0
