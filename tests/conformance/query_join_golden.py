@@ -113,6 +113,13 @@ def q21_left_out():
     return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] == "is-null"}
 
 
+def q22_left_out():
+    """The refusals the golden holds that docs/query.md section 22 changed: the hint of `union` now names union all, which is read; held by
+    tests/query_union.sh."""
+    rows = query_cases.REFUSALS + query_cases.NOT_PINNED + query_cases.B_PINNED
+    return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] == "union"}
+
+
 def digest(binary, p):
     """The md5 of (status, standard output, standard error; the answer read as the tool at the earlier pin wrote it, toolbox_pin.before), the path of the binary (a repair offers the invocation back, argv[0] first) written {BIN}."""
     b = binary.encode()

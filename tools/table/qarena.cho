@@ -250,6 +250,15 @@ pub fn s_citem_count() -> [] int {
     return 54;
 }
 
+// `union all` (docs/query.md section 22): how many branches (0 for a statement with none) and the first record of theirs, one record a branch, holding the token of its path
+pub fn s_union() -> [] int {
+    return 55;
+}
+
+pub fn s_unions() -> [] int {
+    return 56;
+}
+
 pub fn tokens_at() -> [] int {
     return 64;
 }

@@ -295,9 +295,9 @@ def q17_changed(text):
 
 def j3b_hint_moved(text):
     """Whether the query is refused today as `query.unsupported` for the feature `join` or `subquery`: slice J3b (docs/joins.md section 20) changed the hint of those two, which said there were no joins,
-    and nothing else of the answer; or for a `syntax` refusal that expects a type (slice T3, docs/datetime.md section 20, added `date`, `datetime` and `timestamp` to the list its text gives), or for `cast-in-group`, whose hint slice T2 (docs/datetime.md section 19) extended with the flag of a period (`--group ts:timestamp@day`), and nothing else; or for `expression`, whose hint docs/query.md section 20 rewrote (it said there were no expressions), or `is-null` (`is` before anything but null and not null), whose hint docs/query.md section 21 rewrote. The goldens of the
+    and nothing else of the answer; or for a `syntax` refusal that expects a type (slice T3, docs/datetime.md section 20, added `date`, `datetime` and `timestamp` to the list its text gives), or for `cast-in-group`, whose hint slice T2 (docs/datetime.md section 19) extended with the flag of a period (`--group ts:timestamp@day`), and nothing else; or for `expression`, whose hint docs/query.md section 20 rewrote (it said there were no expressions), or `is-null` (`is` before anything but null and not null), whose hint docs/query.md section 21 rewrote, or `union`, whose hint docs/query.md section 22 rewrote (it said one statement; it names union all). The goldens of the
     earlier slices hold every other case to main's bytes; for these they hold the status and the rule, and test_join_j3b.py (the first two) and test_datetime_t2.py (the third) hold the rest."""
     import query_ref
     lat = text.encode("utf-8").decode("latin-1")
     r = reading_of(lat, query_ref)
-    return len(r) == 3 and (r[0] == "unsupported" and r[2] in ("join", "subquery", "cast-in-group", "expression", "is-null") or r[0] == "syntax" and r[2] == OLD_TYPES)
+    return len(r) == 3 and (r[0] == "unsupported" and r[2] in ("join", "subquery", "cast-in-group", "expression", "is-null", "union") or r[0] == "syntax" and r[2] == OLD_TYPES)

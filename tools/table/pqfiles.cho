@@ -13,8 +13,40 @@ import std.dirs;
 import std.vec;
 import toolbox.place;
 
-// Whether the last part of `rel` holds a `*`.
+// Whether `rel` is several paths, each ended by a zero byte (an argument holds none): the files of a query's `union all` (docs/query.md section 22).
+pub fn is_list[&p](rel: &p [byte]) -> [] bool {
+    var i = 0;
+    while i < len(rel) {
+        if int_of(rel[i]) == 0 {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// `rel` as an answer names it: a list's paths one after another, each but the last followed by a comma and a space.
+pub fn named[&h, &p](heap: &!h Heap, rel: &p [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, len(rel) + 8);
+    var i = 0;
+    while i < len(rel) {
+        if int_of(rel[i]) == 0 {
+            if i + 1 < len(rel) {
+                out = buffer.append(heap, out, ", ");
+            }
+        } else {
+            out = buffer.push(heap, out, rel[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Whether the last part of `rel` holds a `*`, or `rel` is a list of paths.
 pub fn is_pattern[&p](rel: &p [byte]) -> [] bool {
+    if is_list(rel) {
+        return true;
+    }
     let leaf = place.leaf(rel);
     var i = 0;
     while i < len(leaf) {
@@ -73,7 +105,68 @@ pub fn most() -> [] int {
     return 100000;
 }
 
+// The files of a list of paths (`is_list`), `rel` and `full` the same paths beneath the root and as opened, in the list's order: a path whose last part holds
+// a `*` is the files it matches, any other the file it names (opened, and refused when it is not one, as the files are read). Otherwise the files of a pattern.
 pub fn list[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte]) -> [heap, fs_read(""), dir_read] Files {
+    if !is_list(rel) {
+        return listed(heap, fs, root, rel, full);
+    }
+    var rels = buffer.empty(heap, len(rel) + 1);
+    var rends = vec.empty(heap, 16, 0);
+    var fulls = buffer.empty(heap, len(full) + 1);
+    var fends = vec.empty(heap, 16, 0);
+    var failed = 0;
+    var a = 0;
+    var b = 0;
+    while a < len(rel) && b < len(full) {
+        var a2 = a;
+        while a2 < len(rel) && int_of(rel[a2]) != 0 {
+            a2 = a2 + 1;
+        }
+        var b2 = b;
+        while b2 < len(full) && int_of(full[b2]) != 0 {
+            b2 = b2 + 1;
+        }
+        let one = rel[a..a2];
+        let one_full = full[b..b2];
+        if is_pattern(one) {
+            let found = listed(heap, fs, root, one, one_full);
+            borrow found as &fr in {
+                if fr.failed != 0 && failed == 0 {
+                    failed = fr.failed;
+                }
+                var k = 0;
+                while k < count(fr) {
+                    rels = buffer.append(heap, rels, rel_at(fr, k));
+                    borrow rels as &rr in {
+                        rends = vec.push(heap, rends, buffer.size(rr));
+                    }
+                    fulls = buffer.append(heap, fulls, full_at(fr, k));
+                    borrow fulls as &ff in {
+                        fends = vec.push(heap, fends, buffer.size(ff));
+                    }
+                    k = k + 1;
+                }
+            }
+            drop(heap, found);
+        } else {
+            rels = buffer.append(heap, rels, one);
+            borrow rels as &rr in {
+                rends = vec.push(heap, rends, buffer.size(rr));
+            }
+            fulls = buffer.append(heap, fulls, one_full);
+            borrow fulls as &ff in {
+                fends = vec.push(heap, fends, buffer.size(ff));
+            }
+        }
+        a = a2 + 1;
+        b = b2 + 1;
+    }
+    return Files { rels: rels, rends: rends, fulls: fulls, fends: fends, failed: failed };
+}
+
+// The files of a pattern.
+fn listed[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte]) -> [heap, fs_read(""), dir_read] Files {
     var rels = buffer.empty(heap, 256);
     var rends = vec.empty(heap, 16, 0);
     var fulls = buffer.empty(heap, 256);
@@ -127,7 +220,7 @@ pub fn list[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], 
 // Open an operand: its first file when it is a pattern of a Parquet read (`parquet`), the file it names otherwise. A pattern that matches no
 // file is ENOENT, as a file that is not there is.
 pub fn open[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte], parquet: bool) -> [heap, fs_read(""), dir_read] Opened {
-    if !parquet || !is_pattern(rel) {
+    if !parquet && !is_list(rel) || !is_pattern(rel) {
         return place.open_operand(fs, root, rel, full);
     }
     let found = list(heap, fs, root, rel, full);

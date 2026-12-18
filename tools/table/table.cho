@@ -2978,6 +2978,9 @@ fn read_any[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
 // A CSV operand or `from` that names a pattern (docs/readers.md section 14): refused with what reads one file at a time (JSON lines, a join, an expression,
 // a reader option), and otherwise its files' headers checked (`many.check`) before a row is read. Parquet reads its own patterns (pqread).
 fn pattern_refusals[&h, &g, &p, &f, &r, &s, &u, &q](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, fs: &f Fs(""), root: &r [byte], shown: &s [byte], full: &u [byte], tree: &q query.Query, jsonl: bool, joining: bool, querying: bool, e: fail.Errors) -> [heap, args, fs_read(""), dir_read, file_read] fail.Errors {
+    if pqfiles.is_list(shown) && pqread.is_it(args, parsed) {
+        return flags.problem(heap, e, "args.conflict", "a union all reads CSV files, one after another as one; a pattern of Parquet files is read by its own reader", "name the Parquet files with a pattern, from 'dir/*.parquet', or read each branch on its own", "--input-format");
+    }
     if !many.is_it(shown) || pqread.is_it(args, parsed) {
         return e;
     }
@@ -3624,6 +3627,95 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s
                         answered = n2;
                     }
                 }
+            }
+        } else if inp.src_file && inp.unions > 1 {
+            // A query's `union all` (docs/query.md section 22): each branch's path checked as a from's is, and their files read one after another as one, a list
+            // of their paths each ended by a zero byte (pqfiles.is_list), as the files of a pattern are (many.cho)
+            borrow root as &rr in {
+                var rels = buffer.empty(heap, len(source_t) + 1);
+                var fulls = buffer.empty(heap, len(source_t) + 64);
+                var first = buffer.empty(heap, 16);
+                var ok = true;
+                var at = 0;
+                var u = 0;
+                while at < len(source_t) {
+                    // the path: its bytes up to a byte 1 alone, a byte 1 of its own written as 1 2
+                    var one = buffer.empty(heap, 64);
+                    var going = true;
+                    while going && at < len(source_t) {
+                        if int_of(source_t[at]) == 1 && at + 1 < len(source_t) && int_of(source_t[at + 1]) == 2 {
+                            one = buffer.push(heap, one, source_t[at]);
+                            at = at + 2;
+                        } else if int_of(source_t[at]) == 1 {
+                            at = at + 1;
+                            going = false;
+                        } else {
+                            one = buffer.push(heap, one, source_t[at]);
+                            at = at + 1;
+                        }
+                    }
+                    borrow one as &or in {
+                        let (full, shown_at, checked) = qpath.resolve(heap, buffer.bytes(rr), buffer.bytes(or), e);
+                        e = checked;
+                        borrow full as &fr in {
+                            if shown_at < 0 {
+                                ok = false;
+                            } else {
+                                let whole = buffer.bytes(fr);
+                                rels = buffer.append(heap, rels, whole[shown_at..len(whole)]);
+                                rels = buffer.push(heap, rels, byte_of(0));
+                                fulls = buffer.append(heap, fulls, whole);
+                                fulls = buffer.push(heap, fulls, byte_of(0));
+                                if u == 0 {
+                                    first = buffer.append(heap, first, whole[shown_at..len(whole)]);
+                                }
+                            }
+                        }
+                        buffer.drop(heap, full);
+                    }
+                    buffer.drop(heap, one);
+                    u = u + 1;
+                }
+                if ok {
+                    borrow rels as &rl in {
+                        borrow fulls as &fl in {
+                            let shown = buffer.bytes(rl);
+                            let whole = buffer.bytes(fl);
+                            var n0 = 0;
+                            borrow e as &er0 in {
+                                n0 = fail.count(er0);
+                            }
+                            borrow tree as &tq in {
+                                e = pattern_refusals(heap, args, parsed, fs, buffer.bytes(rr), shown, whole, tq, inp.jsonl, inp.has_join, inp.has_query, e);
+                            }
+                            var n1 = 0;
+                            borrow e as &er1 in {
+                                n1 = fail.count(er1);
+                            }
+                            if n1 == n0 {
+                                match pqfiles.open(heap, fs, buffer.bytes(rr), shown, whole, true) {
+                                    Opened::Failed(reason) => {
+                                        borrow first as &fp in {
+                                            e = fail.io_error(heap, e, reason, false, buffer.bytes(fp));
+                                        }
+                                    }
+                                    Opened::Ok(opened) => {
+                                        let (t2, e2, d2, l2, s2, n2) = settle(heap, args, parsed, jx_t, inp.has_explain, opened, false, inp.jsonl, inp.has_join, shown, buffer.bytes(rr), whole, io, fs, delim, mode, as_csv, from, limit, budget, top, tree, names_at, e, payload, plain);
+                                        tree = t2;
+                                        e = e2;
+                                        payload = d2;
+                                        plain = l2;
+                                        streamed = s2;
+                                        answered = n2;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                buffer.drop(heap, rels);
+                buffer.drop(heap, fulls);
+                buffer.drop(heap, first);
             }
         } else if inp.src_file {
             // A query's `from 'path'`: the path is checked as an operand is (qpath.cho), and opened beneath the root the same way.

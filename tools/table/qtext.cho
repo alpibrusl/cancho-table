@@ -246,6 +246,18 @@ pub fn feature(code: int) -> [] &static [byte] {
     if code == 79 {
         return "order-by-two-keys";
     }
+    if code == 122 {
+        return "grouping in a union all branch";
+    }
+    if code == 123 {
+        return "union all branches that differ";
+    }
+    if code == 124 {
+        return "order by before union all";
+    }
+    if code == 125 {
+        return "a union all branch with stdin, a join or an expression";
+    }
     if code == 80 {
         return "order-by-position";
     }
@@ -354,7 +366,19 @@ pub fn hint(code: int) -> [] &static [byte] {
         return "is takes null and not null: c is null is the empty cell (c = ''); there is no boolean type and no is distinct from";
     }
     if code == 78 {
-        return "one statement";
+        return "union all, its branches the first one with only the file of from changed, reads their files as one table; there is no union of distinct rows, intersect or except";
+    }
+    if code == 122 {
+        return "a branch selects rows: group the files' rows together with a pattern, from 'dir/*.csv' group by ..., or group the union all's --format csv in a second call";
+    }
+    if code == 123 {
+        return "every branch is the first one with only its from 'file' changed: a different select list or where is a second call";
+    }
+    if code == 124 {
+        return "write order by, limit and offset after the last branch: they order and cut the whole answer";
+    }
+    if code == 125 {
+        return "each branch reads a 'file' in quotes, with no join and no expression: from 'a.csv' union all select ... from 'b.csv'";
     }
     if code == 79 {
         return "a grouping is ordered by one output column";

@@ -388,7 +388,9 @@ pub fn named[&h, &s, &p](heap: &!h Heap, m: &s Many, c: finish.Counts, errno: in
     if k >= 0 && k < pqfiles.count(m.files) {
         out = buffer.append(heap, out, pqfiles.rel_at(m.files, k));
     } else {
-        out = buffer.append(heap, out, shown);
+        // (the files of a union all one after another)
+        buffer.drop(heap, out);
+        out = pqfiles.named(heap, shown);
     }
     return out;
 }

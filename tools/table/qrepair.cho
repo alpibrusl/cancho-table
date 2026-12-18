@@ -464,7 +464,7 @@ pub fn repair[&h, &q, &t, &g](heap: &!h Heap, w: json.Writer, q: &q [byte], t: &
                     query.drop(heap, p5);
                     literals_fit = w5 == 0;
                 }
-                if qtrans.status(tr) == 0 && literals_fit && !(qtrans.info_at(tr, qtrans.i_source()) == 1 && operands > 0) && query_at > 0 {
+                if qtrans.status(tr) == 0 && literals_fit && !(qtrans.info_at(tr, qtrans.i_source()) == 1 && operands > 0) && qtrans.info_at(tr, qtrans.i_union()) == 0 && query_at > 0 {
                     var flag_at = query_at;
                     if whole {
                         flag_at = query_at - 1;

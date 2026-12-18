@@ -180,6 +180,10 @@ jobs:
       - name: a pattern of CSV files is read as one table
         working-directory: table
         run: sh tests/csv_files.sh build/table
+      # union all in --query (docs/query.md section 22): each union all against the same statement over one file of the branches' records, the refusals at their offsets, each file's refusal naming it, and duckdb's union all
+      - name: a query's union all reads the branches' files as one table
+        working-directory: table
+        run: sh tests/query_union.sh build/table
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs

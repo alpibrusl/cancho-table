@@ -23,6 +23,7 @@ import finish;
 import frame;
 import jfields;
 import jnpwords;
+import pqfiles;
 import pqread;
 import query;
 import reader;
@@ -556,7 +557,12 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
         o = buffer.append(heap, o, "\"stdin\",\"path\":\"-\",\"reader\":\"blocks\"");
     } else {
         o = buffer.append(heap, o, "\"file\",\"path\":");
-        o = text.append_json(heap, o, shown);
+        // (the files of a union all one after another)
+        let named = pqfiles.named(heap, shown);
+        borrow named as &nm in {
+            o = text.append_json(heap, o, buffer.bytes(nm));
+        }
+        buffer.drop(heap, named);
         o = buffer.append(heap, o, ",\"reader\":\"file\"");
     }
     if as_json && pqread.is_it(args, parsed) {

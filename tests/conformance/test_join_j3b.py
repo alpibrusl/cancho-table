@@ -502,6 +502,7 @@ class Compat(unittest.TestCase):
         left_out = left_out | K.q19_left_out()
         left_out = left_out | K.q20_left_out()
         left_out = left_out | K.q21_left_out()
+        left_out = left_out | K.q22_left_out()
         bad = sorted(k for k in want if k not in left_out and want[k] != got.get(k))
         self.assertEqual(bad, [], "answers that are not main's (query_join_main_golden.json)")
         self.assertGreater(len(want), 350)
