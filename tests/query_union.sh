@@ -78,7 +78,7 @@ held "a where in one branch only is refused" $?
 a=$("$table" --format csv --threads 4 --query "select id from 'u-1.csv' where city = 'c3' union all select id from 'u-2.csv' where city = 'c3' union all select id from 'u-3.csv' where city = 'c3'")
 b=$(cd one && "$table" --format csv --query "select id from 'all.csv' where city = 'c3'")
 [ "$a" = "$b" ] && [ -n "$a" ]
-held "--threads 4 reads the files on one thread, the same rows" $?
+held "--threads 4 reads the files on threads, the same rows" $?
 a=$("$table" --format csv --query "select note from 'u-1.csv' where id = '1' union all select note from 'it''s.csv' where id = '1'")
 [ "$a" = "$(printf 'note\nquoted name')" ]
 held "a path with a doubled quote" $?

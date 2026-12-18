@@ -1083,7 +1083,8 @@ pub fn document[&h, &g, &p, &q, &s, &c, &n, &e, &k, &j, &sg, &xr](heap: &!h Heap
 }
 
 // `--explain` for an input that is open: the header is read (a file) and resolved, a refusal of the run is the refusal, and otherwise the document. `opened` is closed here.
-pub fn settle[&h, &g, &p, &s](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, opened: File, stdin: bool, as_json: bool, shown: &s [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree0: query.Query, names_at: int, errs: fail.Errors, payload0: buffer.Buffer) -> [heap, args] (query.Query, fail.Errors, buffer.Buffer) {
+// `later` is what the later files of a pattern or a list hold after their header line, which the threads read as the first file's rest.
+pub fn settle[&h, &g, &p, &s](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, opened: File, stdin: bool, as_json: bool, shown: &s [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree0: query.Query, names_at: int, errs: fail.Errors, payload0: buffer.Buffer, later: int) -> [heap, args] (query.Query, fail.Errors, buffer.Buffer) {
     let table = spec.flag_table();
     var e = errs;
     var file = opened;
@@ -1140,7 +1141,7 @@ pub fn settle[&h, &g, &p, &s](heap: &!h Heap, args: &g Args, parsed: &p cli.Pars
             }
             match file_size(handle) {
                 Done::Ok(n) => {
-                    size = n;
+                    size = n + later;
                 }
                 Done::Failed(reason) => {
                     size = -1;

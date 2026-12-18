@@ -1,6 +1,7 @@
 #!/bin/sh
 # `read_files` is `read_file` made mechanically (scripts/files.cho, docs/readers.md section 14): the committed region is what the file loop makes, an edit of either
-# loop alone is noticed, the region has the refill of several files and no partitioned read, and a copy without the region is given it back, byte for byte.
+# loop alone is noticed, the region has the refill of several files and the partitioned read of them as one stream, and a copy without the region is given it back,
+# byte for byte.
 #
 #     sh tests/files_gen.sh build/files tools/table/table.cho
 files=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -19,8 +20,8 @@ end=$(grep -n '^// END read_files$' "$src" | cut -d: -f1)
 [ -n "$begin" ] && [ -n "$end" ]
 held "the region is marked" $?
 sed -n "${begin},${end}p" "$src" > "$d/region"
-! grep -q 'par\.run' "$d/region" && ! grep -q 'file_size' "$d/region" && grep -q 'many\.fill(' "$d/region" && grep -q '^fn read_files\[' "$d/region"
-held "the region refills from the files and has no partitioned read" $?
+! grep -q 'par\.run(' "$d/region" && grep -q 'par\.run_stream(' "$d/region" && grep -q 'many\.reached(' "$d/region" && grep -q 'many\.fill(' "$d/region" && grep -q '^fn read_files\[' "$d/region"
+held "the region refills from the files and reads them on threads as one stream" $?
 head -n "$((begin - 1))" "$src" | grep -q 'many\.fill('
 [ $? != 0 ]
 held "read_file and the loops before the region do not refill from the files" $?

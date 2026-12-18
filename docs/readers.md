@@ -800,17 +800,18 @@ is matched only by a pattern that does, a directory or a link is never matched, 
 
 * **`read_files` is `read_file` made mechanically**, as `read_stream` is (section 11 and the header of `scripts/stream.py`): the loop is the hot path of every file read
   and its register allocation is not stable under edits, so `read_file` is not touched. The edits are written in `scripts/files.cho`, a cancho program (not a third Python
-  generator): the name; the row without `conc`; `many.open` when the loop starts; `many.fill` where the loop refills its chunk, given whether the loop holds an open record
-  and how many records it has read; the partitioned read cut out, as for standard input; and, before `finish.explain`, the file and the numbers of the answer
+  generator): the name; `many.open` when the loop starts; `many.fill` where the loop refills its chunk, given whether the loop holds an open record
+  and how many records it has read; the partitioned read over all the files as one stream (`par.stream`, `par.run_stream`, `docs/parallel.md` section 7), the
+  reader then told where each later file it reached began (`many.reached`); and, before `finish.explain`, the file and the numbers of the answer
   (`many.named`, `many.local`). Each edit's text must occur exactly once in `read_file`, or nothing is written. CI builds it and runs `build/files --check`;
   `tests/files_gen.sh` shows that an edit of either loop alone is noticed and that a copy without the region is given it back byte for byte. `read_any` sends an
   operand that names a pattern there, before the reader options and standard input (a reader option was refused by `main`).
 * **`many.fill`** reads the first file through the handle `main` opened, and each file after it through a handle `many` holds while it is read, at an offset (`file_pread`
   at the reader's count plus a base that skips the header). When a file has no more bytes it gives the reader a line feed if the last byte was not one, then, unless the
   loop holds an open record, opens the next file and notes, for the numbering, the line and the record the next file's first record will be.
-* **Cost.** The files are read on one core, whatever `--threads` says. Measured on the Mac (Apple silicon, other sessions running): 8 files of 38 MB (307 MB, 12.8 million
-  records), `--group city --agg count,sum:qty:int`: 0.49 to 0.50 s as a pattern, 0.48 to 0.50 s for the same records in one file with `--threads 1`, and 0.49 s for the one
-  file with the default threads (this plan did not gain from threads at that size). The check before the read opens each file once and reads its header's length.
+* **Cost.** `--threads` reads the files as it reads one file of their records (`docs/parallel.md` section 7). Measured on the Mac (16 cores): three files of 106 MB
+  (2.7 million records each), a condition as csv: 0.40 to 0.41 s on one thread and 0.050 to 0.054 s on 16, as the one file of their records takes; grouped by city,
+  0.51 to 0.54 s and 0.072 to 0.074 s. The check before the read opens each file once and reads its header's length.
 
 ### 14.3 Gates
 
@@ -819,6 +820,7 @@ is matched only by a pattern that does, a directory or a link is never matched, 
   a sort, pages across the ends of files, `--threads 4`, distinct counts, the shape, a query's `from`, a pattern of one file, the names a pattern does not match, a byte
   order mark every file has, standard input; each refusal above with its file, line and record, and no row written before a refusal of the headers, by the flags or by a query; and, with DuckDB at hand,
   DuckDB's read of the same pattern (its strict mode off: it refuses a header ended by `LF` over records ended by `CR LF`).
+* `tests/files_threads.sh` (shell, run by CI): the same answers on 2, 4 and 7 threads and three range sizes (`docs/parallel.md` section 7).
 * `tests/files_gen.sh` (shell, run by CI, 10 checks): the generator, as above, and that an edit whose text occurs twice, or a partitioned read that moved, writes
   nothing.
 * `test_rules`: `parse.csv-columns-differ` is reached and documented. `tests/parquet_files.sh`'s check that a CSV operand is never a pattern is now that a pattern of

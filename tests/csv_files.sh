@@ -56,7 +56,7 @@ same "groups" --group city --agg count,sum:qty:int,min:qty:int,max:qty:int
 same "a sort" --select id,qty --order-by qty:int --limit 40
 same "a page across the first file's end" --select id,note --from 12490 --limit 25
 same "a page across the end of the third file, the fourth (no record) and into the fifth" --select id,note --from 47990 --limit 25
-same "--threads 4 reads the files on one thread, the same rows" --select id --where "city = c3" --threads 4
+same "--threads 4 reads the files on threads, the same rows" --select id --where "city = c3" --threads 4
 same "distinct" --group city --agg distinct:note
 a=$("$table" 'f-*.csv'; echo "status $?")
 b=$(cd one && "$table" all.csv; echo "status $?")

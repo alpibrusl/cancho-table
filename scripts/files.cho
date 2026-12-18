@@ -12,10 +12,11 @@ edition 9;
 // Why a copy, and not a refill that can move to the next file in `read_file`: the loop is the hot path of every file read, and an edit of it costs every
 // one-thread read instructions a row (the header of scripts/stream.py). So `read_file` stays what it was, and the loop for several files is made from it:
 //
-//   1. the name, and the row: no `conc` (the files are read on one thread);
+//   1. the name;
 //   2. the files of the pattern are listed when the loop starts (`many.open`);
 //   3. where the loop refills its chunk it refills it with `many.fill`, which moves to the next file at the end of one and skips its header;
-//   4. the partitioned read (several threads over byte ranges of one file) is cut out, as it is for standard input;
+//   4. the partitioned read (several threads over byte ranges) reads the files one after another as one stream (`par.stream`, `par.run_stream`),
+//      when what is left of all of them is worth it, and tells the reader where each later file it reached began (`many.reached`);
 //   5. an answer names the file of the line it refuses and numbers the line and the record in that file (`many.named`, `many.local`).
 //
 // Each edit's text must occur exactly once in `read_file`, or nothing is written: a change of the loop is made in `read_file`, and here when it moves a
@@ -38,7 +39,7 @@ fn after_mark() -> [] &static [byte] {
 }
 
 fn note() -> [] &static [byte] {
-    return "// The read loop for the files of a pattern: `read_file` (above) refilled by `many.fill`, which reads the files one after another as one, with the\n// partitioned read cut out. Called for an operand or a `from` that names a pattern (`read_any`); `file` is the first file.\n";
+    return "// The read loop for the files of a pattern: `read_file` (above) refilled by `many.fill`, which reads the files one after another as one, and\n// partitioned over all of them. Called for an operand or a `from` that names a pattern (`read_any`); `file` is the first file.\n";
 }
 
 // Where `needle` occurs in `hay` from `from` on, or -1.
@@ -72,20 +73,6 @@ fn edit[&h, &t, &o, &n](heap: &!h Heap, text: &t [byte], old: &o [byte], new: &n
     out = buffer.append(heap, out, text[0..at]);
     out = buffer.append(heap, out, new);
     out = buffer.append(heap, out, text[at + len(old)..len(text)]);
-    return (out, true);
-}
-
-// `text` with the stretch from the start of `from` to the start of `to` cut out; `ok` false unless each occurs once and `from` comes first.
-fn cut[&h, &t, &a, &b](heap: &!h Heap, text: &t [byte], from: &a [byte], to: &b [byte]) -> [heap] (buffer.Buffer, bool) {
-    var out = buffer.empty(heap, len(text));
-    let a = bytes.find(text, from);
-    let b = bytes.find(text, to);
-    if count(text, from) != 1 || count(text, to) != 1 || b < a {
-        out = buffer.append(heap, out, text);
-        return (out, false);
-    }
-    out = buffer.append(heap, out, text[0..a]);
-    out = buffer.append(heap, out, text[b..len(text)]);
     return (out, true);
 }
 
@@ -128,30 +115,26 @@ fn make[&h, &s, &i](heap: &!h Heap, con: &!i Io, source: &s [byte]) -> [heap, er
     body = buffer.append(heap, body, source[i + 1..j + 3]);
     var bad = 0;
     let (b1, n1) = step(heap, con, body, "fn read_file[", "fn read_files[", bad);
-    let (b2, n2) = step(heap, con, b1, "-> [heap, args, file_read, io_write, conc, fs_read(\"\"), dir_read] (finish.Counts,", "-> [heap, args, file_read, io_write, fs_read(\"\"), dir_read] (finish.Counts,", n1);
-    let (b3, n3) = step(heap, con, b2, "    var r = lines.start(heap, cap);\n", "    var r = lines.start(heap, cap);\n    var mf = many.open(heap, fs, root, rel, full, cap);\n", n2);
+    let (b3, n3) = step(heap, con, b1, "    var r = lines.start(heap, cap);\n", "    var r = lines.start(heap, cap);\n    var mf = many.open(heap, fs, root, rel, full, cap);\n", n1);
     let (b4, n4) = step(heap, con, b3, "                r = lines.fill_file(r, file);\n", "                let (r2, m2) = many.fill(heap, r, file, fs, root, mf, quoted, a[engine.k_records()]);\n                r = r2;\n                mf = m2;\n", n3);
     let (b5, n5) = step(heap, con, b4, "    lines.drop(heap, r);\n", "    lines.drop(heap, r);\n    var named = buffer.empty(heap, 1);\n    borrow mf as &mr in {\n        buffer.drop(heap, named);\n        named = many.named(heap, mr, c, errno, shown);\n        c = many.local(mr, c);\n    }\n", n4);
     let (b6, n6) = step(heap, con, b5, "                        e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, shown, names_at, errno, as_csv, budget, e);\n", "                        borrow named as &nb in {\n                            e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, buffer.bytes(nb), names_at, errno, as_csv, budget, e);\n                        }\n", n5);
     let (b7, n7) = step(heap, con, b6, "    return (c, head, out_rows, names, hends, e);\n}\n", "    buffer.drop(heap, named);\n    many.drop(heap, mf);\n    return (c, head, out_rows, names, hends, e);\n}\n", n6);
-    bad = n7;
+    // the partitioned read: over the stream of the files, and the reader told where the later files it reached began
+    let (b8, n8) = step(heap, con, b7, "                                // The rest of the file, by several threads, when that is asked for and\n                                // worth it (par.cho): it leaves the tally, the output and the groups as\n                                // this loop would have.\n", "                                // The rest of the files, by several threads, when that is asked for and\n                                // worth it (par.cho): the files one after another, each after its header\n                                // line, as one stream; it leaves the tally, the output and the groups as\n                                // this loop would have.\n", n7);
+    let (b9, n9) = step(heap, con, b8, "                                    if size - at >= min_bytes && size - at > 0 {\n", "                                    var head_len = 0;\n                                    borrow mf as &mr in {\n                                        head_len = many.head(mr);\n                                    }\n                                    let src = par.stream(heap, fs, root, rel, full, at, size, head_len);\n                                    var total = 0;\n                                    var src_ok = false;\n                                    borrow src as &srr in {\n                                        total = par.stream_end(srr);\n                                        src_ok = par.stream_ok(srr);\n                                    }\n                                    if src_ok && total - at >= min_bytes && total - at > 0 {\n", n8);
+    let (b10, n10) = step(heap, con, b9, "                                                        let (r2, s2, e2, k2, g2) = par.run(heap, io, file, fs, root, rel, full, tree, contents(kr), contents(sr), contents(cw), a, u, rows, scratch, escr, kept, groups, at, lines_so_far, size, threads, chunk, chunk_given);\n                                                        rows = r2;\n                                                        scratch = s2;\n                                                        escr = e2;\n                                                        kept = k2;\n                                                        groups = g2;\n", "                                                        borrow src as &srr in {\n                                                            let (r2, s2, e2, k2, g2, marks) = par.run_stream(heap, io, file, fs, root, srr, tree, contents(kr), contents(sr), contents(cw), a, u, rows, scratch, escr, kept, groups, at, lines_so_far, threads, chunk, chunk_given);\n                                                            rows = r2;\n                                                            scratch = s2;\n                                                            escr = e2;\n                                                            kept = k2;\n                                                            groups = g2;\n                                                            mf = many.reached(heap, mf, marks);\n                                                        }\n", n9);
+    let (b11, n11) = step(heap, con, b10, "                                        unbox_slice(heap, pp);\n                                        going = false;\n                                    }\n", "                                        unbox_slice(heap, pp);\n                                        going = false;\n                                    }\n                                    par.stream_drop(heap, src);\n", n10);
+    bad = n11;
     var out = buffer.empty(heap, 64);
-    borrow b7 as &br in {
-        let (cutted, ok) = cut(heap, buffer.bytes(br), "                                // The rest of the file, by several threads, when that is asked for and\n", "                            } else {\n                                // A data record that spanned lines, whole in `rec`.\n");
-        if !ok {
-            io.error_all(con, "files: the partitioned read is not where read_file had it\n");
-            bad = bad + 1;
-        }
-        out = buffer.append(heap, out, begin_mark());
-        out = buffer.append(heap, out, note());
-        borrow cutted as &cr in {
-            out = buffer.append(heap, out, buffer.bytes(cr));
-        }
-        buffer.drop(heap, cutted);
-        out = buffer.append(heap, out, "\n");
-        out = buffer.append(heap, out, end_mark());
+    out = buffer.append(heap, out, begin_mark());
+    out = buffer.append(heap, out, note());
+    borrow b11 as &br in {
+        out = buffer.append(heap, out, buffer.bytes(br));
     }
-    buffer.drop(heap, b7);
+    buffer.drop(heap, b11);
+    out = buffer.append(heap, out, "\n");
+    out = buffer.append(heap, out, end_mark());
     return (out, bad);
 }
 

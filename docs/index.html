@@ -882,7 +882,7 @@ day,region,total
   </div>
   <div>
     <h3 class="task">Use several cores</h3>
-    <p><code>--threads N</code> reads the file with N cores (1 to 64). The answer is the same bytes as with one core, refusals included. Files under 1 MiB are read on one core whatever you ask, so this tiny example only shows the same answer.</p>
+    <p><code>--threads N</code> reads the file, or the files of a pattern or a union all, with N cores (1 to 64). The answer is the same bytes as with one core, refusals included. Data under 1 MiB is read on one core whatever you ask, so this tiny example only shows the same answer.</p>
 <!-- gen:t-cores -->
 <pre class="code" tabindex="0"><span class="c">$</span> table --threads 4 --group status --agg count --format csv orders.csv
 status,count
