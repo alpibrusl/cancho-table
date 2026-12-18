@@ -72,6 +72,15 @@ jobs:
         working-directory: table
         run: python3 scripts/readopt.py --check
 
+      # The loop for the files of a pattern is the file loop's copy with edits (scripts/files.cho, a cancho program, docs/readers.md section 14): the committed region is
+      # what read_file makes, and the generator notices an edit of either loop alone.
+      - name: The read loop for several files is the file loop's copy
+        working-directory: table
+        run: |
+          cancho build --std -o build/files scripts/files.cho
+          build/files --check
+          sh tests/files_gen.sh build/files tools/table/table.cho
+
       - name: Schemas are generated, not edited
         working-directory: table
         run: python3 scripts/schemas.py --check
@@ -166,6 +175,11 @@ jobs:
       - name: a query's is null is the empty cell
         working-directory: table
         run: sh tests/query_null.sh build/table
+
+      # several CSV files as one (docs/readers.md section 14): a pattern against one file of the same records, each refusal naming its file and line, and duckdb's read of the pattern
+      - name: a pattern of CSV files is read as one table
+        working-directory: table
+        run: sh tests/csv_files.sh build/table
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs

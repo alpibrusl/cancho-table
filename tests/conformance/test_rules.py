@@ -23,6 +23,7 @@ LOCAL = {
     "parse.csv-ragged-row": (8, "never", "different number of fields"),
     "parse.csv-bad-quote": (8, "never", "closing quote"),
     "parse.csv-unterminated-quote": (8, "never", "still open"),
+    "parse.csv-columns-differ": (8, "never", "first file's header"),
     "limit.record-too-large": (8, "never", "record"),
     "limit.output-too-large": (8, "never", "first row"),
     "limit.too-many-rows": (8, "never", "--max-rows"),
@@ -173,6 +174,9 @@ class Rules(unittest.TestCase):
         s.write("dt_nooffset.csv", "a\n2026-01-02T01:00:00\n")
         s.write("dt_zone.csv", "a\n2026-01-02T01:00:00 Europe/Madrid\n")
         s.write("ragged.csv", "a,b\n1,2\n3\n")
+        (s.dir / "pat").mkdir()
+        s.write("pat/a.csv", "a,b\n1,2\n")
+        s.write("pat/b.csv", "a,c\n1,2\n")
         s.write("quote.csv", 'a,b\n"x"y,1\n')
         s.write("open.csv", 'a,b\n1,"x\n')
         s.write("wide.csv", "a,b\n" + "1," + "x" * 5000 + "\n")
@@ -212,6 +216,7 @@ class Rules(unittest.TestCase):
             ("parse.csv-ragged-row", root + ["ragged.csv"], None),
             ("parse.csv-bad-quote", root + ["quote.csv"], None),
             ("parse.csv-unterminated-quote", root + ["open.csv"], None),
+            ("parse.csv-columns-differ", root + ["pat/*.csv"], None),
             ("limit.record-too-large", root + ["--select", "a", "--max-line-bytes", "100", "rec.csv"], None),
             ("limit.output-too-large", root + ["--select", "b", "--max-bytes", "10", "wide.csv"], None),
             ("limit.too-many-rows", root + ["--select", "a", "--format", "csv", "--max-rows", "1", "ragged.csv"], None),

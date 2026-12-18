@@ -53,8 +53,8 @@ of JSON lines (docs/readers.md section 5.3), and the repair runs.
 bytes and every other byte itself, read one after another in bytewise order of their names as one table: the same answer as one file of their rows in that order. A name that begins with `.` is
 matched only by a pattern that does too, a directory or a link is never matched, and a pattern that matches nothing is `io.not-found`. Every file must have the first one's columns, the same names
 in the same order with the same types; a file that does not is refused (`parse.parquet-unsupported`, `detail.reason` `columns-differ`, naming the file and the column). Row numbers, `--from`
-and `--max-rows` count the rows of every file; a refusal of a file's own bytes or rows names that file (`detail.path`) and its row in it, and a bound of the whole read names the pattern. A CSV or
-JSON-lines operand is the one file it names, `*` and all.
+and `--max-rows` count the rows of every file; a refusal of a file's own bytes or rows names that file (`detail.path`) and its row in it, and a bound of the whole read names the pattern. A pattern of
+CSV files is read the same way, each file beginning with the first one's header line ([readers.md](readers.md) section 14); a JSON-lines operand is the one file it names, `*` and all.
 
 ## 2. Refusals
 

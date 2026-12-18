@@ -1,0 +1,394 @@
+edition 6;
+
+module many;
+
+// Several CSV files read as one table (docs/readers.md section 14): the files a pattern names (`pqfiles`), one after another in the order of their names, as one
+// file of the first one's header and every file's records would be read. The read loop is `read_file` made into `read_files` (scripts/files.cho), which
+// refills its reader here: from the first file through the handle it was given, and from each file after it through a handle held here, from just after
+// its header. Every file's header is the first one's, byte for byte (`check`, before a byte is read), so the header after the first is skipped by its length,
+// unread. A file that does not end in a line feed is given one, as the last record of a file is whole. A record that is still open (a quoted field across
+// lines) at the end of a file is not carried into the next: the read stops there and the loop refuses it as the end of the input in a quote.
+//
+// The loop counts lines and records across the files; `local` gives each line and record of an answer the number it has in its own file, and `named` the
+// file it is in, which is what a refusal names.
+
+import std.buffer;
+import std.bytes;
+import std.vec;
+import toolbox.fail;
+import toolbox.lines;
+import toolbox.place;
+import finish;
+import pqfiles;
+
+pub res struct Many {
+    files: pqfiles.Files,
+    // the file the reader is in, and the handle of it when it is not the first
+    at: int,
+    cur: Opened,
+    // the offset in the file `at` of the reader's byte `read` is `base + read`
+    base: int,
+    // the last byte given to the reader, a line feed before the first
+    last: int,
+    // the length of the first file's header line, its line feed included
+    head: int,
+    // for each file after the first: the number (across the files) of the first line after its header, and the records before it
+    lstart: vec.Vec[int],
+    rstart: vec.Vec[int],
+}
+
+// Whether the operand names several files: a pattern (the CSV reads that are not standard input, JSON lines or Parquet).
+pub fn is_it[&p](rel: &p [byte]) -> [] bool {
+    return pqfiles.is_pattern(rel);
+}
+
+// The first `n` bytes of the file at `rel`, fewer when it is shorter, and the errno of opening or reading it.
+fn first_bytes[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte], n: int) -> [heap, fs_read(""), dir_read, file_read] (buffer.Buffer, int) {
+    var out = buffer.empty(heap, n + 1);
+    var errno = 0;
+    match place.open_operand(fs, root, rel, full) {
+        Opened::Failed(reason) => {
+            errno = reason;
+        }
+        Opened::Ok(opened) => {
+            var file = opened;
+            var more = true;
+            borrow mut file as &!fw in {
+                while more {
+                    var have = 0;
+                    borrow out as &or in {
+                        have = buffer.size(or);
+                    }
+                    if have >= n {
+                        more = false;
+                    } else {
+                        let scratch = box_slice(heap, n - have, byte_of(0));
+                        borrow mut scratch as &!sw in {
+                            match file_read(fw, contents(sw)) {
+                                Read::Got(got) => {
+                                    out = buffer.append(heap, out, contents(sw)[0..got]);
+                                }
+                                Read::End => {
+                                    more = false;
+                                }
+                                Read::Failed(reason) => {
+                                    errno = reason;
+                                    if errno == 0 {
+                                        errno = 5;
+                                    }
+                                    more = false;
+                                }
+                            }
+                        }
+                        unbox_slice(heap, scratch);
+                    }
+                }
+            }
+            file_close(file);
+        }
+    }
+    return (out, errno);
+}
+
+// The length of the header line at the start of `data`, its line feed included; 0 - 1 when `data` holds no line feed, or the line holds an odd number of
+// double quotes (a quoted name goes on to the next line, and a header is one line here).
+fn head_of[&d](data: &d [byte]) -> [] int {
+    let at = index_of_byte(data, byte_of(10));
+    if at < 0 {
+        return 0 - 1;
+    }
+    if bytes.count_byte(data[0..at], 34) % 2 != 0 {
+        return 0 - 1;
+    }
+    return at + 1;
+}
+
+// The refusal of the `k`th file, whose header is not the first one's.
+fn differ[&h, &s](heap: &!h Heap, e: fail.Errors, shown: &s [byte]) -> [heap] fail.Errors {
+    return finish.at_line(heap, e, "parse.csv-columns-differ", "a file of a pattern of CSV files does not begin with the first file's header line, byte for byte", "read the files whose header differs on their own, or write them with the first file's header", "the columns of the files are not matched by name", shown, 1);
+}
+
+// Before a row is read: every file of the pattern begins with the first one's header line, ended by a line feed, the same bytes. Answers the refusals: a
+// file that cannot be opened (`io.*`, naming it) or whose header differs (`parse.csv-columns-differ`, naming it, line 1). The first file's own header is left
+// to the read (too large, or not there): when it has no line feed within `cap` + 1 bytes, only a first file that is shorter than that is refused, at the
+// second file, as one whose header cannot be the first one's. A pattern that lists no file, or one, needs nothing here.
+pub fn check[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte], cap: int, e: fail.Errors) -> [heap, fs_read(""), dir_read, file_read] fail.Errors {
+    var out = e;
+    let files = pqfiles.list(heap, fs, root, rel, full);
+    borrow files as &fl in {
+        let n = pqfiles.count(fl);
+        if pqfiles.failed(fl) == 0 && n > 1 {
+            let (first, errno) = first_bytes(heap, fs, root, pqfiles.rel_at(fl, 0), pqfiles.full_at(fl, 0), cap + 2);
+            borrow first as &fr in {
+                let data = buffer.bytes(fr);
+                let head = head_of(data);
+                if errno != 0 {
+                    out = fail.io_error(heap, out, errno, false, pqfiles.rel_at(fl, 0));
+                } else if head < 0 && len(data) > cap + 1 {
+                    // the read refuses the header as too large
+                } else if head < 0 {
+                    out = differ(heap, out, pqfiles.rel_at(fl, 1));
+                } else {
+                    var k = 1;
+                    var going = true;
+                    while k < n && going {
+                        let (other, errno_k) = first_bytes(heap, fs, root, pqfiles.rel_at(fl, k), pqfiles.full_at(fl, k), head);
+                        borrow other as &orr in {
+                            if errno_k != 0 {
+                                out = fail.io_error(heap, out, errno_k, false, pqfiles.rel_at(fl, k));
+                                going = false;
+                            } else if !bytes.equal(buffer.bytes(orr), data[0..head]) {
+                                out = differ(heap, out, pqfiles.rel_at(fl, k));
+                                going = false;
+                            }
+                        }
+                        buffer.drop(heap, other);
+                        k = k + 1;
+                    }
+                }
+            }
+            buffer.drop(heap, first);
+        }
+    }
+    pqfiles.drop(heap, files);
+    return out;
+}
+
+// The files of the pattern `rel`, the reader at the first. `check` has passed, so the first file's header is the line the others begin with.
+pub fn open[&h, &f, &r, &p, &q](heap: &!h Heap, fs: &f Fs(""), root: &r [byte], rel: &p [byte], full: &q [byte], cap: int) -> [heap, fs_read(""), dir_read, file_read] Many {
+    let files = pqfiles.list(heap, fs, root, rel, full);
+    var head = 0 - 1;
+    borrow files as &fl in {
+        if pqfiles.count(fl) > 1 {
+            let (first, errno) = first_bytes(heap, fs, root, pqfiles.rel_at(fl, 0), pqfiles.full_at(fl, 0), cap + 2);
+            borrow first as &fr in {
+                if errno == 0 {
+                    head = head_of(buffer.bytes(fr));
+                }
+            }
+            buffer.drop(heap, first);
+        }
+    }
+    return Many { files: files, at: 0, cur: Opened::Failed(9), base: 0, last: 10, head: head, lstart: vec.empty(heap, 16, 0), rstart: vec.empty(heap, 16, 0) };
+}
+
+pub fn drop[&h](heap: &!h Heap, m: Many) -> [heap] int {
+    let Many { files, at, cur, base, last, head, lstart, rstart } = m;
+    match cur {
+        Opened::Ok(f) => {
+            file_close(f);
+        }
+        Opened::Failed(unused) => {
+        }
+    }
+    pqfiles.drop(heap, files);
+    vec.drop(heap, lstart);
+    return vec.drop(heap, rstart);
+}
+
+// The reader with its chunk the bytes at `base + read` of `file` (`scan.fill_at`; `lines.saw_nul`, which nothing of table reads, is not kept).
+fn fill_at[&f](r: lines.Lines, file: &!f File, base: int) -> [file_read] lines.Lines {
+    let lines.Lines { chunk, pos, held, cap, seen, begin, count, over, ended, newline, ready, read, nul, failed, viewing, view_from, view_to } = r;
+    var c = chunk;
+    var e = ended;
+    var got = 0;
+    var bad = failed;
+    borrow mut c as &!cw in {
+        buffer.clear(cw);
+        match file_pread(file, base + read, buffer.room(cw)) {
+            Read::Got(n) => {
+                buffer.filled(cw, n);
+                got = n;
+            }
+            Read::End => {
+                e = true;
+            }
+            Read::Failed(reason) => {
+                e = true;
+                bad = reason;
+                if bad == 0 {
+                    bad = 5;
+                }
+            }
+        }
+    }
+    return lines.Lines { chunk: c, pos: 0, held: held, cap: cap, seen: seen, begin: begin, count: count, over: over, ended: e, newline: newline, ready: ready, read: read + got, nul: nul, failed: bad, viewing: false, view_from: 0, view_to: 0 };
+}
+
+// The reader given one line feed, the end of a file that had none.
+fn line_feed(r: lines.Lines) -> [] lines.Lines {
+    let lines.Lines { chunk, pos, held, cap, seen, begin, count, over, ended, newline, ready, read, nul, failed, viewing, view_from, view_to } = r;
+    var c = chunk;
+    borrow mut c as &!cw in {
+        buffer.clear(cw);
+        let room = buffer.room(cw);
+        room[0] = byte_of(10);
+        buffer.filled(cw, 1);
+    }
+    return lines.Lines { chunk: c, pos: 0, held: held, cap: cap, seen: seen, begin: begin, count: count, over: over, ended: false, newline: newline, ready: ready, read: read + 1, nul: nul, failed: failed, viewing: false, view_from: 0, view_to: 0 };
+}
+
+// The reader no longer at its end: the next file follows.
+fn go_on(r: lines.Lines) -> [] lines.Lines {
+    let lines.Lines { chunk, pos, held, cap, seen, begin, count, over, ended, newline, ready, read, nul, failed, viewing, view_from, view_to } = r;
+    return lines.Lines { chunk: chunk, pos: pos, held: held, cap: cap, seen: seen, begin: begin, count: count, over: over, ended: false, newline: newline, ready: ready, read: read, nul: nul, failed: failed, viewing: viewing, view_from: view_from, view_to: view_to };
+}
+
+// The reader at an error of opening the next file: ended, failed with `errno`.
+fn broken(r: lines.Lines, errno: int) -> [] lines.Lines {
+    let lines.Lines { chunk, pos, held, cap, seen, begin, count, over, ended, newline, ready, read, nul, failed, viewing, view_from, view_to } = r;
+    return lines.Lines { chunk: chunk, pos: pos, held: held, cap: cap, seen: seen, begin: begin, count: count, over: over, ended: true, newline: newline, ready: ready, read: read, nul: nul, failed: errno, viewing: viewing, view_from: view_from, view_to: view_to };
+}
+
+// Refill the reader (`lines.fill_file` of the loop, after `lines.next` answered `need`): from the file it is in, and at the end of that file from the next,
+// after its header. `quoted` is whether the loop holds an open record, which is not carried into the next file; `records` how many it has read.
+pub fn fill[&h, &f, &s, &r](heap: &!h Heap, r: lines.Lines, file: &!f File, fs: &s Fs(""), root: &r [byte], m: Many, quoted: bool, records: int) -> [heap, file_read, fs_read(""), dir_read] (lines.Lines, Many) {
+    let Many { files, at, cur, base, last, head, lstart, rstart } = m;
+    var out = r;
+    var k = at;
+    var held = cur;
+    var b = base;
+    var lb = last;
+    var ls = lstart;
+    var rs = rstart;
+    var going = true;
+    while going {
+        var before = 0;
+        borrow out as &orr in {
+            before = orr.read;
+        }
+        if k == 0 {
+            out = lines.fill_file(out, file);
+        } else {
+            match held {
+                Opened::Ok(f) => {
+                    var fk = f;
+                    borrow mut fk as &!fw in {
+                        out = fill_at(out, fw, b);
+                    }
+                    held = Opened::Ok(fk);
+                }
+                Opened::Failed(why) => {
+                    held = Opened::Failed(why);
+                    out = broken(out, why);
+                }
+            }
+        }
+        var got = 0;
+        var ended = false;
+        var failed = 0;
+        var count = 0;
+        var read = 0;
+        borrow out as &orr in {
+            got = orr.read - before;
+            ended = orr.ended;
+            failed = orr.failed;
+            count = orr.count;
+            read = orr.read;
+            if got > 0 {
+                let data = buffer.bytes(orr.chunk);
+                lb = int_of(data[len(data) - 1]);
+            }
+        }
+        var n = 0;
+        borrow files as &fl in {
+            n = pqfiles.count(fl);
+        }
+        if got > 0 || failed != 0 || !ended || k + 1 >= n || head < 0 {
+            going = false;
+        } else if lb != 10 {
+            // the file's last line is given its line feed first: it may be the one that closes a quoted field
+            out = line_feed(out);
+            lb = 10;
+            going = false;
+        } else if quoted {
+            going = false;
+        } else {
+            match held {
+                Opened::Ok(f) => {
+                    file_close(f);
+                }
+                Opened::Failed(unused) => {
+                }
+            }
+            k = k + 1;
+            borrow files as &fl in {
+                held = place.open_operand(fs, root, pqfiles.rel_at(fl, k), pqfiles.full_at(fl, k));
+            }
+            ls = vec.push(heap, ls, count + 1);
+            rs = vec.push(heap, rs, records);
+            b = head - read;
+            out = go_on(out);
+        }
+    }
+    return (out, Many { files: files, at: k, cur: held, base: b, last: lb, head: head, lstart: ls, rstart: rs });
+}
+
+// The file of line `line` (across the files), and its number in that file: the first file's lines are its own, and a later file's are counted from its
+// header, line 1. 0 is no line.
+fn line_in[&s](m: &s Many, line: int) -> [] (int, int) {
+    var k = 0;
+    var local = line;
+    var j = 0;
+    while j < vec.size(m.lstart) && line > 0 {
+        if vec.get(m.lstart, j) <= line {
+            k = j + 1;
+            local = line - vec.get(m.lstart, j) + 2;
+        }
+        j = j + 1;
+    }
+    return (k, local);
+}
+
+// The file of record `row` (1 the first, across the files), and its number in that file. 0 is no record.
+fn row_in[&s](m: &s Many, row: int) -> [] (int, int) {
+    var k = 0;
+    var local = row;
+    var j = 0;
+    while j < vec.size(m.rstart) && row > 0 {
+        if vec.get(m.rstart, j) < row {
+            k = j + 1;
+            local = row - vec.get(m.rstart, j);
+        }
+        j = j + 1;
+    }
+    return (k, local);
+}
+
+// The counts with each line and record numbered in its own file.
+pub fn local[&s](m: &s Many, c: finish.Counts) -> [] finish.Counts {
+    let (k1, first_row) = row_in(m, c.first_row);
+    let (k2, first_line) = line_in(m, c.first_line);
+    let (k3, abort_line) = line_in(m, c.abort_line);
+    let (k4, err_row) = row_in(m, c.err_row);
+    let (k5, err_line) = line_in(m, c.err_line);
+    return finish.Counts { columns: c.columns, records: c.records, ragged: c.ragged, first_row: first_row, first_line: first_line, first_found: c.first_found, capped: c.capped, abort: c.abort, abort_line: abort_line, long_length: c.long_length, emitted: c.emitted, more: c.more, next: c.next, bad_name: c.bad_name, err_col: c.err_col, err_fn: c.err_fn, err_row: err_row, err_line: err_line, err_cond: c.err_cond, err_digits: c.err_digits, groups: c.groups, skipped: c.skipped, skipped_join: c.skipped_join };
+}
+
+// The path an answer names: the file of what it refuses (a read that failed, a line the read stopped at, a cell, the first ragged record, in that order),
+// and the pattern when it refuses no line of a file. Called with the counts as the loop left them, before `local`.
+pub fn named[&h, &s, &p](heap: &!h Heap, m: &s Many, c: finish.Counts, errno: int, shown: &p [byte]) -> [heap] buffer.Buffer {
+    var k = 0 - 1;
+    if errno != 0 {
+        k = m.at;
+    } else if c.abort != 0 && c.abort_line > 0 {
+        let (f, unused) = line_in(m, c.abort_line);
+        k = f;
+    } else if c.err_line > 0 {
+        let (f, unused) = line_in(m, c.err_line);
+        k = f;
+    } else if c.err_row > 0 {
+        let (f, unused) = row_in(m, c.err_row);
+        k = f;
+    } else if c.ragged > 0 && c.first_line > 0 {
+        let (f, unused) = line_in(m, c.first_line);
+        k = f;
+    }
+    var out = buffer.empty(heap, 64);
+    if k >= 0 && k < pqfiles.count(m.files) {
+        out = buffer.append(heap, out, pqfiles.rel_at(m.files, k));
+    } else {
+        out = buffer.append(heap, out, shown);
+    }
+    return out;
+}

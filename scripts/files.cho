@@ -1,0 +1,346 @@
+edition 9;
+
+// `read_files`, the read loop for the files of a pattern (docs/readers.md section 14), is `read_file` with edits, and this program writes it into
+// tools/table/table.cho, between its BEGIN and END marks, after the loops of scripts/stream.py and scripts/readopt.py:
+//
+//     cancho build --std -o build/files scripts/files.cho
+//     build/files                  rewrite the region
+//     build/files --check          exit 1 if the region is not what read_file makes (CI runs it)
+//     build/files --check FILE     the same for another copy of table.cho (a test's)
+//     build/files FILE             rewrite the region of another copy (tests/files_gen.sh)
+//
+// Why a copy, and not a refill that can move to the next file in `read_file`: the loop is the hot path of every file read, and an edit of it costs every
+// one-thread read instructions a row (the header of scripts/stream.py). So `read_file` stays what it was, and the loop for several files is made from it:
+//
+//   1. the name, and the row: no `conc` (the files are read on one thread);
+//   2. the files of the pattern are listed when the loop starts (`many.open`);
+//   3. where the loop refills its chunk it refills it with `many.fill`, which moves to the next file at the end of one and skips its header;
+//   4. the partitioned read (several threads over byte ranges of one file) is cut out, as it is for standard input;
+//   5. an answer names the file of the line it refuses and numbers the line and the record in that file (`many.named`, `many.local`).
+//
+// Each edit's text must occur exactly once in `read_file`, or nothing is written: a change of the loop is made in `read_file`, and here when it moves a
+// text an edit matches.
+
+import std.buffer;
+import std.bytes;
+import std.io;
+
+fn begin_mark() -> [] &static [byte] {
+    return "// BEGIN read_files: made from read_file by scripts/files.cho, do not edit (build/files --check)\n";
+}
+
+fn end_mark() -> [] &static [byte] {
+    return "// END read_files\n";
+}
+
+fn after_mark() -> [] &static [byte] {
+    return "// END read_stream_opt\n";
+}
+
+fn note() -> [] &static [byte] {
+    return "// The read loop for the files of a pattern: `read_file` (above) refilled by `many.fill`, which reads the files one after another as one, with the\n// partitioned read cut out. Called for an operand or a `from` that names a pattern (`read_any`); `file` is the first file.\n";
+}
+
+// Where `needle` occurs in `hay` from `from` on, or -1.
+fn find_from[&a, &b](hay: &a [byte], needle: &b [byte], from: int) -> [] int {
+    let at = bytes.find(hay[from..len(hay)], needle);
+    if at < 0 {
+        return 0 - 1;
+    }
+    return from + at;
+}
+
+// How many times `needle` occurs in `hay`, without overlap.
+fn count[&a, &b](hay: &a [byte], needle: &b [byte]) -> [] int {
+    var n = 0;
+    var at = find_from(hay, needle, 0);
+    while at >= 0 {
+        n = n + 1;
+        at = find_from(hay, needle, at + len(needle));
+    }
+    return n;
+}
+
+// `text` with its one `old` replaced by `new`; `ok` false when `old` does not occur exactly once.
+fn edit[&h, &t, &o, &n](heap: &!h Heap, text: &t [byte], old: &o [byte], new: &n [byte]) -> [heap] (buffer.Buffer, bool) {
+    var out = buffer.empty(heap, len(text) + len(new));
+    if count(text, old) != 1 {
+        out = buffer.append(heap, out, text);
+        return (out, false);
+    }
+    let at = bytes.find(text, old);
+    out = buffer.append(heap, out, text[0..at]);
+    out = buffer.append(heap, out, new);
+    out = buffer.append(heap, out, text[at + len(old)..len(text)]);
+    return (out, true);
+}
+
+// `text` with the stretch from the start of `from` to the start of `to` cut out; `ok` false unless each occurs once and `from` comes first.
+fn cut[&h, &t, &a, &b](heap: &!h Heap, text: &t [byte], from: &a [byte], to: &b [byte]) -> [heap] (buffer.Buffer, bool) {
+    var out = buffer.empty(heap, len(text));
+    let a = bytes.find(text, from);
+    let b = bytes.find(text, to);
+    if count(text, from) != 1 || count(text, to) != 1 || b < a {
+        out = buffer.append(heap, out, text);
+        return (out, false);
+    }
+    out = buffer.append(heap, out, text[0..a]);
+    out = buffer.append(heap, out, text[b..len(text)]);
+    return (out, true);
+}
+
+// One edit of the body: the body after it, and the number of edits that failed so far.
+fn step[&h, &o, &n, &i](heap: &!h Heap, con: &!i Io, body: buffer.Buffer, old: &o [byte], new: &n [byte], bad: int) -> [heap, err_write] (buffer.Buffer, int) {
+    var out = body;
+    var failed = bad;
+    var next = buffer.empty(heap, 1);
+    borrow out as &br in {
+        let (edited, ok) = edit(heap, buffer.bytes(br), old, new);
+        buffer.drop(heap, next);
+        next = edited;
+        if !ok {
+            io.error_all(con, "files: an edit's text does not occur exactly once in read_file: ");
+            io.error_all(con, old[0..min_of(len(old), 80)]);
+            io.error_all(con, "\n");
+            failed = failed + 1;
+        }
+    }
+    buffer.drop(heap, out);
+    return (next, failed);
+}
+
+fn min_of(a: int, b: int) -> [] int {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+// The region `read_files` as read_file in `source` makes it, and the number of edits that could not be made.
+fn make[&h, &s, &i](heap: &!h Heap, con: &!i Io, source: &s [byte]) -> [heap, err_write] (buffer.Buffer, int) {
+    var body = buffer.empty(heap, 64);
+    let i = bytes.find(source, "\nfn read_file[");
+    if i < 0 {
+        io.error_all(con, "files: there is no read_file\n");
+        return (body, 1);
+    }
+    let j = find_from(source, "\n}\n", i + 1);
+    body = buffer.append(heap, body, source[i + 1..j + 3]);
+    var bad = 0;
+    let (b1, n1) = step(heap, con, body, "fn read_file[", "fn read_files[", bad);
+    let (b2, n2) = step(heap, con, b1, "-> [heap, args, file_read, io_write, conc, fs_read(\"\"), dir_read] (finish.Counts,", "-> [heap, args, file_read, io_write, fs_read(\"\"), dir_read] (finish.Counts,", n1);
+    let (b3, n3) = step(heap, con, b2, "    var r = lines.start(heap, cap);\n", "    var r = lines.start(heap, cap);\n    var mf = many.open(heap, fs, root, rel, full, cap);\n", n2);
+    let (b4, n4) = step(heap, con, b3, "                r = lines.fill_file(r, file);\n", "                let (r2, m2) = many.fill(heap, r, file, fs, root, mf, quoted, a[engine.k_records()]);\n                r = r2;\n                mf = m2;\n", n3);
+    let (b5, n5) = step(heap, con, b4, "    lines.drop(heap, r);\n", "    lines.drop(heap, r);\n    var named = buffer.empty(heap, 1);\n    borrow mf as &mr in {\n        buffer.drop(heap, named);\n        named = many.named(heap, mr, c, errno, shown);\n        c = many.local(mr, c);\n    }\n", n4);
+    let (b6, n6) = step(heap, con, b5, "                        e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, shown, names_at, errno, as_csv, budget, e);\n", "                        borrow named as &nb in {\n                            e = finish.explain(heap, args, parsed, tree, nr, er3, lr, le, kr, c, buffer.bytes(nb), names_at, errno, as_csv, budget, e);\n                        }\n", n5);
+    let (b7, n7) = step(heap, con, b6, "    return (c, head, out_rows, names, hends, e);\n}\n", "    buffer.drop(heap, named);\n    many.drop(heap, mf);\n    return (c, head, out_rows, names, hends, e);\n}\n", n6);
+    bad = n7;
+    var out = buffer.empty(heap, 64);
+    borrow b7 as &br in {
+        let (cutted, ok) = cut(heap, buffer.bytes(br), "                                // The rest of the file, by several threads, when that is asked for and\n", "                            } else {\n                                // A data record that spanned lines, whole in `rec`.\n");
+        if !ok {
+            io.error_all(con, "files: the partitioned read is not where read_file had it\n");
+            bad = bad + 1;
+        }
+        out = buffer.append(heap, out, begin_mark());
+        out = buffer.append(heap, out, note());
+        borrow cutted as &cr in {
+            out = buffer.append(heap, out, buffer.bytes(cr));
+        }
+        buffer.drop(heap, cutted);
+        out = buffer.append(heap, out, "\n");
+        out = buffer.append(heap, out, end_mark());
+    }
+    buffer.drop(heap, b7);
+    return (out, bad);
+}
+
+// The bytes of the file at `path`, and the errno of reading it.
+fn slurp[&h, &f, &p](heap: &!h Heap, fs: &f Fs(""), path: &p [byte]) -> [heap, fs_read(""), file_read] (buffer.Buffer, int) {
+    var out = buffer.empty(heap, 1 << 20);
+    var errno = 0;
+    match open_read(fs, path) {
+        Opened::Failed(e) => {
+            errno = e;
+        }
+        Opened::Ok(opened) => {
+            var file = opened;
+            var more = true;
+            let scratch = box_slice(heap, 65536, byte_of(0));
+            borrow mut scratch as &!sw in {
+                borrow mut file as &!fw in {
+                    while more {
+                        match file_read(fw, contents(sw)) {
+                            Read::Got(n) => {
+                                out = buffer.append(heap, out, contents(sw)[0..n]);
+                            }
+                            Read::End => {
+                                more = false;
+                            }
+                            Read::Failed(e) => {
+                                errno = e;
+                                if errno == 0 {
+                                    errno = 5;
+                                }
+                                more = false;
+                            }
+                        }
+                    }
+                }
+            }
+            unbox_slice(heap, scratch);
+            file_close(file);
+        }
+    }
+    return (out, errno);
+}
+
+// Write `data` as the whole of the file at `path`: 0 or an errno.
+fn put[&f, &p, &d](fs: &f Fs(""), path: &p [byte], data: &d [byte]) -> [fs_write(""), file_write] int {
+    match open_write(fs, path) {
+        Opened::Failed(e) => {
+            return e;
+        }
+        Opened::Ok(opened) => {
+            var file = opened;
+            var rc = 0;
+            var at = 0;
+            borrow mut file as &!x in {
+                while at < len(data) && rc == 0 {
+                    match file_write(x, data[at..len(data)]) {
+                        Done::Ok(n) => {
+                            if n <= 0 {
+                                rc = 5;
+                            }
+                            at = at + n;
+                        }
+                        Done::Failed(e) => {
+                            rc = e;
+                            if rc == 0 {
+                                rc = 5;
+                            }
+                        }
+                    }
+                }
+            }
+            file_close(file);
+            return rc;
+        }
+    }
+}
+
+fn run[&h, &f, &i, &p](heap: &!h Heap, fs: &f Fs(""), con: &!i Io, path: &p [byte], checking: bool) -> [heap, fs_read(""), fs_write(""), file_read, file_write, io_write, err_write] int {
+    let (source, errno) = slurp(heap, fs, path);
+    var status = 0;
+    borrow source as &sr in {
+        let text = buffer.bytes(sr);
+        if errno != 0 {
+            io.error_all(con, "files: the source could not be read\n");
+            status = 2;
+        } else {
+            let b = bytes.find(text, begin_mark());
+            var upto = len(text);
+            if b >= 0 {
+                upto = b;
+            }
+            let (made, bad) = make(heap, con, text[0..upto]);
+            borrow made as &mr in {
+                let fresh = buffer.bytes(mr);
+                var rewritten = buffer.empty(heap, len(text) + len(fresh));
+                var current = 0 - 1;
+                if bad > 0 {
+                    status = 1;
+                } else if b >= 0 {
+                    let e = find_from(text, end_mark(), b);
+                    if e < 0 {
+                        io.error_all(con, "files: the region has a BEGIN mark and no END mark\n");
+                        status = 1;
+                    } else {
+                        let stop = e + len(end_mark());
+                        if bytes.equal(text[b..stop], fresh) {
+                            current = 1;
+                        } else {
+                            current = 0;
+                        }
+                        rewritten = buffer.append(heap, rewritten, text[0..b]);
+                        rewritten = buffer.append(heap, rewritten, fresh);
+                        rewritten = buffer.append(heap, rewritten, text[stop..len(text)]);
+                    }
+                } else {
+                    let a = bytes.find(text, after_mark());
+                    if a < 0 {
+                        io.error_all(con, "files: there is no END mark of read_stream_opt to write the region after\n");
+                        status = 1;
+                    } else {
+                        let at = a + len(after_mark());
+                        current = 0;
+                        rewritten = buffer.append(heap, rewritten, text[0..at]);
+                        rewritten = buffer.append(heap, rewritten, "\n");
+                        rewritten = buffer.append(heap, rewritten, fresh);
+                        rewritten = buffer.append(heap, rewritten, text[at..len(text)]);
+                    }
+                }
+                if status == 0 && checking {
+                    if current == 1 {
+                        io.write_all(con, "files: read_files is what read_file makes\n");
+                    } else {
+                        io.write_all(con, "files: the region of read_files in tools/table/table.cho is not what read_file makes; run build/files\n");
+                        status = 1;
+                    }
+                } else if status == 0 {
+                    borrow rewritten as &wr in {
+                        let rc = put(fs, path, buffer.bytes(wr));
+                        if rc != 0 {
+                            io.error_all(con, "files: the source could not be written\n");
+                            status = 2;
+                        } else {
+                            io.write_all(con, "files: wrote read_files\n");
+                        }
+                    }
+                }
+                buffer.drop(heap, rewritten);
+            }
+            buffer.drop(heap, made);
+        }
+    }
+    buffer.drop(heap, source);
+    return status;
+}
+
+fn main(world: World) -> [] int {
+    let Split { io, ffi, fs, heap, args, net, clock, signals, exec, tty } = split(world);
+    release(ffi);
+    release(net);
+    release(clock);
+    release(signals);
+    release(exec);
+    release(tty);
+    var console = io;
+    var memory = heap;
+    var status = 2;
+    borrow fs as &f in {
+        borrow mut console as &!i in {
+            borrow mut memory as &!h in {
+                borrow args as &g in {
+                    let n = arg_count(g);
+                    if n == 1 {
+                        status = run(h, f, i, "tools/table/table.cho", false);
+                    } else if n == 2 && bytes.equal(arg(g, 1), "--check") {
+                        status = run(h, f, i, "tools/table/table.cho", true);
+                    } else if n == 2 {
+                        status = run(h, f, i, arg(g, 1), false);
+                    } else if n == 3 && bytes.equal(arg(g, 1), "--check") {
+                        status = run(h, f, i, arg(g, 2), true);
+                    } else {
+                        io.error_all(i, "usage: files [FILE] | files --check [FILE]\n");
+                    }
+                }
+            }
+        }
+    }
+    release(fs);
+    release(console);
+    release(memory);
+    release(args);
+    return status;
+}

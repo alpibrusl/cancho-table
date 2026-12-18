@@ -155,6 +155,7 @@
     "blob_lo",
     "bool_int",
     "boolean",
+    "broken",
     "build_delim",
     "built",
     "bump",
@@ -415,6 +416,7 @@
     "get_i64",
     "gkind_at",
     "gkind_raw_at",
+    "go_on",
     "grisu",
     "group_base",
     "group_count",
@@ -441,6 +443,7 @@
     "hdr",
     "hdr2",
     "head_before",
+    "head_of",
     "header_bytes",
     "header_dup",
     "header_name",
@@ -528,6 +531,7 @@
     "is_gzip",
     "is_hex",
     "is_identifier",
+    "is_it",
     "is_leap",
     "is_letter",
     "is_loop",
@@ -660,6 +664,8 @@
     "limbs_of",
     "line",
     "line_ceiling",
+    "line_feed",
+    "line_in",
     "linked",
     "listed",
     "listed",
@@ -667,6 +673,7 @@
     "lit_bytes",
     "lit_count",
     "literal",
+    "local",
     "log10_pow2",
     "log10_pow5",
     "long",
@@ -924,6 +931,7 @@
     "row_bytes",
     "row_ceiling",
     "row_end",
+    "row_in",
     "row_room",
     "rows",
     "rows_of",
@@ -1232,5 +1240,5 @@
     "y_slash",
     "y_star"
   ],
-  "functions": 2117
+  "functions": 2135
 }

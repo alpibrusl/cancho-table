@@ -1,6 +1,6 @@
 # Readers, standard input, JSON lines and more outputs: a design
 
-> **Status: a design; stage R1 (standard input, section 11), R2 (JSON lines read, section 12) and R3 (JSON lines out, section 13) are built.** Sections 0 to 10 were written before the code, as `docs/numbers.md`
+> **Status: a design; stage R1 (standard input, section 11), R2 (JSON lines read, section 12), R3 (JSON lines out, section 13) and R4 (several CSV files as one, section 14) are built.** Sections 0 to 10 were written before the code, as `docs/numbers.md`
 > was: the decisions, the numbers that decided them, the gates that must be able to fail, and the questions for the
 > maintainer. [`docs/query.md`](query.md) is its twin (the `--query` front end, `--explain`, the surface). The throwaway spikes behind the
 > numbers are in `scripts/spikes/` (`jsonl_scan.cho`, `jsonl_scan_x.cho` + `make_jsonx.py`, `stdin_read.cho`, `jsonl_gen.py`, `jsonl_time.py`, `jsonl_check.py`,
@@ -768,3 +768,68 @@ Answers first: every line `table` writes is parsed by Python's `json` and compar
 * Not measured: peak resident set of the output, standard input through a pipe at this size, `--order-by` and groupings at 1,000,000 rows as JSON lines, a quiet Mac.
 
 **N32, typed group keys as numbers (2026-10-14; Mac only, gram was down).** `scripts/bench_jsonl_keys.py`, 1,000,000 rows (`id` unique, `grp` 1,000 values, `price` 5,000 two-decimal values, `ratio` 20,000 17-digit floats, `status`), `main` fb4098d against this branch, one build each, output to /dev/null, 9 runs in rotation, minimum (median in the script's output). **Mac (arm64), load average 12.0 to 12.8 from other sessions during the run:** `--format jsonl` new / old, minimum: `id:int` (1,000,000 groups) 0.995, `price:dec(2)` 0.991, `ratio:float` 1.004, `grp:int` 0.978, text key `id` (1,000,000 groups) 1.001, text key `status` 1.007; the same plans as csv: 0.989 to 1.017. Medians: 0.998 to 1.019 for jsonl. The spread between runs is larger than any of these differences: **no throughput effect was seen; none can be claimed either way**. Instructions retired (`/usr/bin/time -l`, 3 runs, minimum): jsonl `grp:int` 2,752.4 M / 2,752.3 M, `status` 1,690.0 M / 1,689.7 M, `price:dec(2)` 2,918.1 M / 2,932.2 M (the three runs of each side were 2,932, 2,932, 2,918 and 2,932, 2,932, 2,932), `id:int` 11,327.5 M / 11,300.1 M (single runs of this cell wander by 0.3 to 4 percent); read as no measured change. **The Mac counter gate** (`gate_regress.py --counter`, 42 cells, 3 builds a side, bound 1.01, against `main` fb4098d): **0.999 to 1.000, PASS** (csv paths; this change is on the jsonl output path only). Corpus (`scripts/corpus.py`, 166 plans, Mac): md5 `fccb01b66dd7518d74611219a6c5aa29`, main's, identical line by line. **Not run, gram down:** the mutant run there, callgrind per-row deltas, the clock form, and the throughput on x86-64. A consumer reading the lines with a double reads a key past 2^53 as the nearest double; the bytes are exact.
+
+## 14. R4: several CSV files as one (2026-12-18)
+
+An operand, or a query's `from`, whose last part holds a `*` names the CSV files of its directory that it matches, and they are read **one after another as one table**: the answer is
+the answer of one file holding the first file's header line and then every file's records, in the order of the files. The pattern is the one Parquet reads (`pqfiles.cho`,
+[parquet.md](parquet.md) section 1): `*` matches any run of bytes and every other byte itself, the files come in bytewise order of their names, a name that begins with `.`
+is matched only by a pattern that does, a directory or a link is never matched, at most 100,000 names are listed, and a pattern that matches nothing is `io.not-found`.
+
+### 14.1 What is read
+
+* **Every file begins with the first file's header line, byte for byte**, its line feed included, and this is checked before a row is read (`many.check`): a file whose
+  first bytes differ is `parse.csv-columns-differ` with `detail.path` the file and `detail.line` 1, and nothing is written. So a header with other names, another order,
+  `CR LF` where the first has `LF`, or a byte order mark the first does not have, is refused; columns are never matched by name. A header line with an odd number of
+  double quotes (a quoted name that goes on to the next line) and a first file with no line feed after its header are refused the same way, at the second file. A file
+  that cannot be opened is refused by its `io.*` rule, naming it.
+* **The header of each file after the first is skipped by its length** and never parsed. A file whose last byte is not a line feed is given one, so its last record is
+  whole (the line feed comes before anything else, since it may be what closes a quoted field). A record that is still open at the end of a file (a quoted field with no
+  closing quote) is not carried into the next file: the read stops there, and the refusal is `parse.csv-unterminated-quote` at that file and line.
+* **Lines and records are numbered in their own file.** The loop counts them across the files, and the answer's numbers are mapped back (`many.local`): `detail.line`,
+  `detail.row`, `first_line` and `first_row` are the ones a reader of that file alone would see, and `detail.path` is the file of what is refused, taken in this order:
+  a read that failed, the line the read stopped at, the cell that is not of its type, the first ragged record (`many.named`). A refusal of the whole read (`--max-rows`, a
+  bound of groups or rows) names the pattern. `--from`, `data.next`, `row_count` and `--max-rows` count the records of every file, as they count one file's.
+* **A pattern of one file is that file**, read as below. **Standard input is one input**, and two operands are still `args.too-many-operands`: a pattern is one operand.
+* **With a pattern of CSV files, what reads one file at a time is refused** (`args.conflict`, `detail.flags` naming it): `--input-format jsonl` (JSON lines patterns are
+  not read), `--join`, `--compute`, the reader options (`--skip-lines`, `--skip-prefix`, `--na`, `--decimal` and `--thousands`, named as `--decimal`), and in a query a
+  join or an expression (named as `--query`). A Parquet pattern is read by the Parquet reader as before.
+* `--explain` describes the plan and the first file, as it does for a pattern of Parquet files.
+
+### 14.2 How it is built
+
+* **`read_files` is `read_file` made mechanically**, as `read_stream` is (section 11 and the header of `scripts/stream.py`): the loop is the hot path of every file read
+  and its register allocation is not stable under edits, so `read_file` is not touched. The edits are written in `scripts/files.cho`, a cancho program (not a third Python
+  generator): the name; the row without `conc`; `many.open` when the loop starts; `many.fill` where the loop refills its chunk, given whether the loop holds an open record
+  and how many records it has read; the partitioned read cut out, as for standard input; and, before `finish.explain`, the file and the numbers of the answer
+  (`many.named`, `many.local`). Each edit's text must occur exactly once in `read_file`, or nothing is written. CI builds it and runs `build/files --check`;
+  `tests/files_gen.sh` shows that an edit of either loop alone is noticed and that a copy without the region is given it back byte for byte. `read_any` sends an
+  operand that names a pattern there, before the reader options and standard input (a reader option was refused by `main`).
+* **`many.fill`** reads the first file through the handle `main` opened, and each file after it through a handle `many` holds while it is read, at an offset (`file_pread`
+  at the reader's count plus a base that skips the header). When a file has no more bytes it gives the reader a line feed if the last byte was not one, then, unless the
+  loop holds an open record, opens the next file and notes, for the numbering, the line and the record the next file's first record will be.
+* **Cost.** The files are read on one core, whatever `--threads` says. Measured on the Mac (Apple silicon, other sessions running): 8 files of 38 MB (307 MB, 12.8 million
+  records), `--group city --agg count,sum:qty:int`: 0.49 to 0.50 s as a pattern, 0.48 to 0.50 s for the same records in one file with `--threads 1`, and 0.49 s for the one
+  file with the default threads (this plan did not gain from threads at that size). The check before the read opens each file once and reads its header's length.
+
+### 14.3 Gates
+
+* `tests/csv_files.sh` (shell, run by CI, 43 checks): five files of 74,500 records with quoted fields across lines, `CR LF` records, a file that is the header alone and files whose
+  last record ends in a quoted field with no line feed after it, against one file of the same records, byte for byte in csv and json: every record, a condition, groups,
+  a sort, pages across the ends of files, `--threads 4`, distinct counts, the shape, a query's `from`, a pattern of one file, the names a pattern does not match, a byte
+  order mark every file has, standard input; each refusal above with its file, line and record, and no row written before a refusal of the headers, by the flags or by a query; and, with DuckDB at hand,
+  DuckDB's read of the same pattern (its strict mode off: it refuses a header ended by `LF` over records ended by `CR LF`).
+* `tests/files_gen.sh` (shell, run by CI, 10 checks): the generator, as above, and that an edit whose text occurs twice, or a partitioned read that moved, writes
+  nothing.
+* `test_rules`: `parse.csv-columns-differ` is reached and documented. `tests/parquet_files.sh`'s check that a CSV operand is never a pattern is now that a pattern of
+  CSV files is read by the CSV reader, as the one file of their records.
+* **Planted bugs: 31, all caught**: 28 in `many.cho` and `read_any`/`main` against `tests/csv_files.sh` (the header read as a record, no line feed given, an open record
+  carried into the next file or looked at before its line feed, each numbering off by one or across the files, each path the wrong file, a header not compared or
+  read across lines, a first file with no line feed read, the wrong file named for an open that failed, a pattern read as its first file, each refusal of a flag
+  missing, a query's `from` read after a refusal), and 3 in `scripts/files.cho` against `tests/files_gen.sh`. Two survived the first run (a carried record that the next
+  file's first line closes, and the rows of a query's `from` after a refusal) and the checks that kill them were added.
+
+**The Python that changed** (the owner's rule of 2026-12-17: patched minimally, not ported): `scripts/mutlib.py`, whose regions now include `read_files`, so that the
+mutants written against `read_file` still find their text once; and `tests/conformance/test_rules.py`, the new rule's entry and the fixture that reaches it.
+
+**Not here:** several operands, `union all` in `--query`, threads across the files, and patterns of JSON lines.
