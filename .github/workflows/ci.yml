@@ -162,6 +162,10 @@ jobs:
       - name: a query's expressions are the --compute they stand for
         working-directory: table
         run: sh tests/query_compute.sh build/table
+      # is null in --query (docs/query.md section 21): each query against the flags it stands for, a left join's b.k is null against anti, the refusals at their offsets, and duckdb's rows
+      - name: a query's is null is the empty cell
+        working-directory: table
+        run: sh tests/query_null.sh build/table
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs

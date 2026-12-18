@@ -6,7 +6,7 @@
   rest of the query translates;
 * the ceilings: 64 conditions, 1,024 values, 8 levels of parentheses, 4,096 bytes;
 * the same plan as flags and as a query gives the same bytes (the equivalence gate of test_query.py draws its plans with `or` and parentheses; here the explain documents too);
-* what stays unsupported (`like`, `between`, `is null`; `not` since slice A2) and what a position outside the where clause says of an `or`.
+* what stays unsupported (`like`, `between`, `is null`; `not` since slice A2, `like`, `between` and `is null` since docs/query.md sections 17 and 21) and what a position outside the where clause says of an `or`.
 """
 
 import json
@@ -247,7 +247,7 @@ class Same(Base):
         self.assertEqual([r[0] for r in a["data"]["rows"]], ["1", "2", "3"])
 
     def test_what_stays_unsupported(self):
-        for q, feature in (("a like 'x_'", "like"), ("a is null", "is-null"), ("a = null", "null"), ("a = b", "column-comparison")):
+        for q, feature in (("a like 'x_'", "like"), ("a is true", "is-null"), ("a = null", "null"), ("a = b", "column-comparison")):
             d = doc_of(self.query("select id from 'q.csv' where " + q))
             self.assertEqual((d["error"]["rule"], d["error"]["detail"]["feature"]), ("query.unsupported", feature), q)
         # slice A2: `not` is in the subset (test_not_a2_query.py holds the grammar); what A1 refused as the feature `not` and as a syntax error now answers

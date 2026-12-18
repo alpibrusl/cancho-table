@@ -50,6 +50,8 @@ LIKE_BETWEEN = True       # whether `like` and `between` are read (docs/query.md
 LIKE_AFFIX = True         # whether `like 'x%'` and `like '%x'` are read, as starts_with and ends_with (section 18); before_q18 reads as section 17 did
 HAVING = True             # whether `having` is read (section 19); before_q17 and before_q18 read as their grammars did, which refused it
 EXPRESSIONS = True        # whether `+ - /` are tokens and `select *, EXPR as NAME` is read (section 20); before_q17 and before_q18 read as their grammars did
+IS_NULL = True            # whether `c is [not] null` is read, as c = '' and c != '' (section 21); before_q17 and before_q18 read as their grammars did
+H_IS_NULL = "is takes null and not null: c is null is the empty cell (c = ''); there is no boolean type and no is distinct from"
 
 # the expressions of the select list (docs/query.md section 20)
 W_AS_NAME = "as NAME after an expression: the name of its column"
@@ -67,12 +69,12 @@ class before_q17:
     """`with before_q17():` reads as the grammar did before docs/query.md section 17: `like` and `between` are refused as unsupported, with the hints they had."""
 
     def __enter__(self):
-        global LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS
-        self.was, LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS = (LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS), False, False, False, False
+        global LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL
+        self.was, LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL = (LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL), False, False, False, False, False
 
     def __exit__(self, *exc):
-        global LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS
-        LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS = self.was
+        global LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL
+        LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL = self.was
 
 
 def where_words():
@@ -84,12 +86,12 @@ class before_q18:
     """`with before_q18():` reads as the grammar did after section 17 and before section 18: `like 'x%'` and `like '%x'` are refused, with the hint they had."""
 
     def __enter__(self):
-        global LIKE_AFFIX, HAVING, EXPRESSIONS
-        self.was, LIKE_AFFIX, HAVING, EXPRESSIONS = (LIKE_AFFIX, HAVING, EXPRESSIONS), False, False, False
+        global LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL
+        self.was, LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL = (LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL), False, False, False, False
 
     def __exit__(self, *exc):
-        global LIKE_AFFIX, HAVING, EXPRESSIONS
-        LIKE_AFFIX, HAVING, EXPRESSIONS = self.was
+        global LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL
+        LIKE_AFFIX, HAVING, EXPRESSIONS, IS_NULL = self.was
 MAX_PAIRS = 8
 
 # the join (docs/joins.md sections 2.3 and 20): what is expected, and the features the language leaves out
@@ -708,6 +710,17 @@ class P:
         elif w == "between":
             self.k += 1
             return self.between(e, at, t[2], False, depth)
+        elif w == "is" and IS_NULL:
+            # `c is null` is c = '' and `c is not null` c != '' (section 21): the type is dropped (an empty cell is the empty text), an aggregate keeps its own
+            self.k += 1
+            negated = self.word() == "not"
+            if negated:
+                self.k += 1
+            if self.word() != "null":
+                raise QueryError("unsupported", t[2], feature="is-null", hint=H_IS_NULL)
+            self.k += 1
+            col, ty = e
+            self.conds.append({"col": (col, ty if col[0] == "agg" else None), "op": "!=" if negated else "=", "vals": [("str", "", None)], "at": at})
         elif w in ("ilike", "is"):
             feat = {"ilike": "like", "is": "is-null"}[w]
             hints = {"like": "like takes 'text' (the same as =) or '%text%' (the same as contains), with no other % and no _; there is no ilike",

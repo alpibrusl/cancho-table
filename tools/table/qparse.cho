@@ -1118,7 +1118,30 @@ fn condition[&q, &m](q: &q [byte], m: &!m [int], depth: int) -> [] int {
         step(m);
         return between_values(q, m, r, c, t, here, false, depth, function, scale);
     } else if is_word(q, m, 0, "is") {
-        return qarena.fail(m, 2, 75, qarena.tok_start(m, here));
+        // `c is null` is `c = ''` and `c is not null` `c != ''` (docs/query.md section 21): there is no null, an empty cell is the empty text, so the type is dropped (`c::int is not null` is
+        // the guard `c != ''`). The value is the word null, written `''` (mode 4): a having maps it as a literal, and its column's printed type refuses it when it cannot be empty.
+        step(m);
+        var negated = false;
+        if is_word(q, m, 0, "not") {
+            step(m);
+            negated = true;
+        }
+        if !is_word(q, m, 0, "null") {
+            return qarena.fail(m, 2, 75, qarena.tok_start(m, here));
+        }
+        let v = tk(m, 0);
+        step(m);
+        if function == 0 {
+            m[r + 1] = 0;
+        }
+        m[r + 2] = 0;
+        if negated {
+            m[r + 2] = 1;
+        }
+        m[r + 3] = 1;
+        m[r + 5] = 4;
+        m[m[qarena.s_rec_base()]] = v;
+        m[qarena.s_rec_base()] = m[qarena.s_rec_base()] + 1;
     } else if is_word(q, m, 0, "not") {
         // `not in (...)` and `not contains V`; anything else after `not` is refused at the word after it (docs/or-and-columns.md section 3.4)
         step(m);

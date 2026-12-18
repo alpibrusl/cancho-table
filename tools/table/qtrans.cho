@@ -648,6 +648,9 @@ fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.V
                     text = buffer.push(heap, text, byte_of(39));
                     text = buffer.append(heap, text, q[from..to]);
                     text = buffer.push(heap, text, byte_of(39));
+                } else if m[at + 5] == 4 {
+                    // `is null`: the empty text (docs/query.md section 21)
+                    text = buffer.append(heap, text, "''");
                 } else {
                     text = buffer.append(heap, text, q[qarena.tok_start(m, tok)..qarena.tok_end(m, tok)]);
                 }

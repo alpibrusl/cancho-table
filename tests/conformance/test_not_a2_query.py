@@ -191,8 +191,8 @@ class Reference(Base):
         self.assertEqual(rule("a not like 'x_'"), ("query.unsupported", 6, "like"))
         self.assertEqual(rule("a not ilike 'x'"), ("query.unsupported", 6, "like"))
         self.assertEqual(rule("a not between 1 and 2"), "ok")
-        self.assertEqual(rule("a is null"), ("query.unsupported", 2, "is-null"))
-        self.assertEqual(rule("a is not null"), ("query.unsupported", 2, "is-null"))
+        self.assertEqual(rule("a is true"), ("query.unsupported", 2, "is-null"))        # `a is null` is read since docs/query.md section 21
+        self.assertEqual(rule("a is not true"), ("query.unsupported", 2, "is-null"))
         self.assertEqual(rule("a not = 'x'"), ("query.syntax", 6, "in or contains after not"))
         self.assertEqual(rule("a not"), ("query.syntax", 5, "in or contains after not"))
         self.assertEqual(rule("a::int not contains 'x'"), ("query.syntax", 11, "a typed column is compared with = != < <= > >= or in, not contains"))
