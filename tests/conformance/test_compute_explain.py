@@ -86,7 +86,10 @@ class StageExplain(unittest.TestCase):
             self.assertEqual(x["stage"]["max_definitions"], 8)
 
     def test_the_stage_has_no_sql_form(self):
+        # its arithmetic has one, select *, EXPR as NAME (docs/query.md section 20); a function other than round has none
         x = self.explain("t=price:dec(2)*qty:int").data()["explain"]
+        self.assertEqual(x["sql"], "select *, price::dec(2) * qty::int as t from 'f.csv'")
+        x = self.explain("t=abs(qty:int)").data()["explain"]
         self.assertIsNone(x["sql"])
         self.assertTrue(any(n.startswith("sql.compute:") for n in x["notes"]), x["notes"])
 

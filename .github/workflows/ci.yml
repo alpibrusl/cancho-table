@@ -158,6 +158,10 @@ jobs:
       - name: a query's having is the --having it stands for
         working-directory: table
         run: sh tests/query_having.sh build/table
+      # expressions in --query (docs/query.md section 20): select *, EXPR as NAME against the --compute it stands for, the refusals at their offsets, --explain's statement run back, and duckdb's values
+      - name: a query's expressions are the --compute they stand for
+        working-directory: table
+        run: sh tests/query_compute.sh build/table
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs

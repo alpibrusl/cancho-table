@@ -12,7 +12,7 @@ Item 14 gave three reasons for putting transforms in another tool. Each is answe
 
 | reason of 2026-11-09 | answer |
 |---|---|
-| `--query` has no expressions or functions | it still has none. A function is a flag of the stage; a `--query` that wants one is `query.unsupported`, naming the flag form (as `--compute` is refused beside `--query` today, `docs/computed-columns.md` section 4) |
+| `--query` has no expressions or functions | it has the arithmetic of the stage and `round` since 2026-12-18 (`select *, EXPR as NAME`, [`docs/query.md`](query.md) section 20). Any other function is a flag of the stage; a `--query` that wants one is `query.unsupported`, naming the flag form (as `--compute` is refused beside `--query` today, `docs/computed-columns.md` section 4) |
 | `--explain` and the equivalence gates assume one plan from flags or query | the stage has **one plan form**, and it gets an `--explain` (K5a below) and an oracle gate (G-FN-ORACLE). **Measured gap:** `table --compute 't=a:int*b:int' --explain f.csv` is today `compute.unsupported-combination` (one run, `table` built from this repository's `main` at `a553449` with the pinned compiler, 15 Nov 2026; the refusal's `detail.flags` lists `--compute --select --where --group --agg --order-by --report --rows --join --query --sort --top --rename`), so the stage has no explain yet; closing it comes first |
 | a transform changes the data the plan is about | a derivation does not: the input columns are written as they were read, byte for byte, then the new ones |
 

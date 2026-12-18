@@ -49,18 +49,30 @@ MAX_DEPTH = 8
 LIKE_BETWEEN = True       # whether `like` and `between` are read (docs/query.md section 17); before_q17 reads as the grammar did before them, which the compat tests of the earlier slices use
 LIKE_AFFIX = True         # whether `like 'x%'` and `like '%x'` are read, as starts_with and ends_with (section 18); before_q18 reads as section 17 did
 HAVING = True             # whether `having` is read (section 19); before_q17 and before_q18 read as their grammars did, which refused it
+EXPRESSIONS = True        # whether `+ - /` are tokens and `select *, EXPR as NAME` is read (section 20); before_q17 and before_q18 read as their grammars did
+
+# the expressions of the select list (docs/query.md section 20)
+W_AS_NAME = "as NAME after an expression: the name of its column"
+W_DIVISION = "round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else"
+W_NUMBER = "a number of an expression: digits, a point and digits, no exponent"
+W_TYPED = "::int or ::dec(S) after the column: an expression reads it as an exact number"
+W_OPERAND = "a typed column (c::int, c::dec(S)), a number, -, ( or round("
+W_EXPRESSIONS = "at most 8 expressions after *"
+W_ROUND_N = "a comma, then the fractional digits round keeps: 0 to 18"
+W_LEVELS = "at most 4 levels of parentheses in an expression (a round is one)"
+H_EXPRESSION = "an expression is a column of select *, EXPR as NAME, which --compute writes (+ - * of typed columns and numbers, round(a / b, N)), beside no where, group by, having, order by or join: give its csv to a second call for those"
 
 
 class before_q17:
     """`with before_q17():` reads as the grammar did before docs/query.md section 17: `like` and `between` are refused as unsupported, with the hints they had."""
 
     def __enter__(self):
-        global LIKE_BETWEEN, LIKE_AFFIX, HAVING
-        self.was, LIKE_BETWEEN, LIKE_AFFIX, HAVING = (LIKE_BETWEEN, LIKE_AFFIX, HAVING), False, False, False
+        global LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS
+        self.was, LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS = (LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS), False, False, False, False
 
     def __exit__(self, *exc):
-        global LIKE_BETWEEN, LIKE_AFFIX, HAVING
-        LIKE_BETWEEN, LIKE_AFFIX, HAVING = self.was
+        global LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS
+        LIKE_BETWEEN, LIKE_AFFIX, HAVING, EXPRESSIONS = self.was
 
 
 def where_words():
@@ -72,12 +84,12 @@ class before_q18:
     """`with before_q18():` reads as the grammar did after section 17 and before section 18: `like 'x%'` and `like '%x'` are refused, with the hint they had."""
 
     def __enter__(self):
-        global LIKE_AFFIX, HAVING
-        self.was, LIKE_AFFIX, HAVING = (LIKE_AFFIX, HAVING), False, False
+        global LIKE_AFFIX, HAVING, EXPRESSIONS
+        self.was, LIKE_AFFIX, HAVING, EXPRESSIONS = (LIKE_AFFIX, HAVING, EXPRESSIONS), False, False, False
 
     def __exit__(self, *exc):
-        global LIKE_AFFIX, HAVING
-        LIKE_AFFIX, HAVING = self.was
+        global LIKE_AFFIX, HAVING, EXPRESSIONS
+        LIKE_AFFIX, HAVING, EXPRESSIONS = self.was
 MAX_PAIRS = 8
 
 # the join (docs/joins.md sections 2.3 and 20): what is expected, and the features the language leaves out
@@ -210,8 +222,11 @@ def lex(q):
         elif c in ",()*=<>;":
             toks.append(("SYM", c, i))
             i += 1
+        elif c in "+-/" and EXPRESSIONS:
+            toks.append(("SYM", c, i))
+            i += 1
         elif c in "|+/%-":
-            raise QueryError("unsupported", i, feature="expression", hint="no arithmetic or concatenation: a column is a column")
+            raise QueryError("unsupported", i, feature="expression", hint=H_EXPRESSION if EXPRESSIONS else "no arithmetic or concatenation: a column is a column")
         elif c == "." and mentions_join(q):
             toks.append(("SYM", ".", i))
             i += 1
@@ -243,6 +258,9 @@ class P:
         self.jconds, self.jwh = [], []
         self.bare_names = ()      # the `as` names of the select list, which an order by may use bare
         self.in_having = False    # a condition of a having may begin with an aggregate (docs/query.md section 19)
+        self.in_expr = False      # an expression of the select list is being read: a syntax error there is its own, not an operator out of place (section 20)
+        self.computed = []        # the expressions after `select *,`: (first token, token after, name token, start)
+        self.marks = {}           # a round of a division: its word 1 (in parentheses) or 3 (bare), its comma "@", its closing parenthesis "bare"; any other round's word 2
         self.scan_head()
 
     def tok(self, i):
@@ -282,6 +300,109 @@ class P:
             if s2[0] == "STR" and a2[0] == "ID" and a2[1].lower() == "as" and alias_ok(b2):
                 b = b2[1]
         self.join = {"a": al[1], "a_at": al[2], "b": b, "type": jt}
+
+    def operator(self, e):
+        """A syntax error at a `+ - /` where no expression is read is refused as the lexer refused the byte before expressions were read (docs/query.md section 20)."""
+        if e.kind == "syntax" and not self.in_expr and any(t[0] == "SYM" and t[1] in "+-/" and t[2] == e.offset for t in self.t):
+            return QueryError("unsupported", e.offset, feature="expression", hint=H_EXPRESSION)
+        return e
+
+    # ---- the expressions of the select list (docs/query.md section 20)
+
+    def signed_number(self):
+        t = self.peek()
+        return t[0] == "NUM" and t[1][0] in "+-"
+
+    def cfactor(self, depth, first):
+        if self.eat_sym("-"):
+            return self.cfactor(depth, False)
+        t = self.peek()
+        at = t[2]
+        if t[0] == "NUM":
+            if "e" in t[1].lower() or t[1].endswith("."):
+                raise QueryError("syntax", at, expected=W_NUMBER)
+            self.k += 1
+            return
+        if t[:2] == ("SYM", "("):
+            if depth >= 4:
+                raise QueryError("syntax", at, expected=W_LEVELS)
+            self.k += 1
+            self.cexpr(depth + 1, False)
+            self.expect_sym(")", ")")
+            return
+        if self.word() == "round" and self.peek(1)[:2] == ("SYM", "("):
+            if depth >= 4:
+                raise QueryError("syntax", at, expected=W_LEVELS)
+            word = self.k
+            self.k += 2
+            slash = self.cexpr(depth + 1, True)
+            comma = self.k
+            if not self.eat_sym(","):
+                raise QueryError("syntax", self.peek()[2], expected=W_ROUND_N)
+            self.number(W_ROUND_N, 18)
+            close = self.k
+            self.expect_sym(")", ")")
+            if slash is not None:
+                self.marks[word], self.marks[comma] = 1, "@"
+                if first:
+                    self.marks[word], self.marks[close] = 3, "bare"
+            else:
+                self.marks[word] = 2
+            return
+        cast = self.word() == "cast" and self.peek(1)[:2] == ("SYM", "(")
+        if not cast and t[0] in ("ID", "QID", "POS"):
+            if self.peek(1)[:2] == ("SYM", "("):
+                raise QueryError("syntax", at, expected=W_OPERAND)
+        elif not cast:
+            raise QueryError("syntax", at, expected=W_OPERAND)
+        c, ty = self.expr(W_OPERAND)
+        if ty is None or ty[0] not in ("int", "dec"):
+            raise QueryError("syntax", at, expected=W_TYPED)
+
+    def cterm(self, depth, div):
+        """factors joined by *, and, as the argument of a round only and as its last operation, one /: answers where the / is."""
+        self.cfactor(depth, True)
+        slash = None
+        while self.peek()[:2] in (("SYM", "*"), ("SYM", "/")):
+            here = self.peek()[2]
+            if slash is not None:
+                raise QueryError("syntax", slash, expected=W_DIVISION)
+            if self.peek()[1] == "/":
+                if not div:
+                    raise QueryError("syntax", here, expected=W_DIVISION)
+                slash = here
+            self.k += 1
+            self.cfactor(depth, False)
+        return slash
+
+    def cexpr(self, depth, div):
+        slash = self.cterm(depth, div)
+        while self.peek()[:2] in (("SYM", "+"), ("SYM", "-")) or self.signed_number():
+            if slash is not None:
+                raise QueryError("syntax", slash, expected=W_DIVISION)
+            if not self.signed_number():
+                self.k += 1
+            self.cterm(depth, False)
+        return slash
+
+    def computed_items(self):
+        while True:
+            if len(self.computed) == 8:
+                raise QueryError("syntax", self.peek()[2], expected=W_EXPRESSIONS)
+            start, at = self.k, self.peek()[2]
+            self.in_expr = True
+            self.cexpr(0, False)
+            self.in_expr = False
+            end = self.k
+            if not self.eat_word("as"):
+                raise QueryError("syntax", self.peek()[2], expected=W_AS_NAME)
+            t = self.peek()
+            if t[0] == "ID" and (t[1].lower() in RESERVED or t[1].lower() in FUTURE) or t[0] not in ("ID", "QID"):
+                raise QueryError("syntax", t[2], expected=WHAT_ALIAS)
+            self.k += 1
+            self.computed.append((start, end, t, at))
+            if not self.eat_sym(","):
+                return
 
     def note(self, err):
         if self.pending is None and not self.dry:
@@ -447,6 +568,8 @@ class P:
 
     def items(self):
         if self.eat_sym("*"):
+            if EXPRESSIONS and self.eat_sym(","):
+                self.computed_items()
             return [("star",)]
         out = []
         while True:
@@ -455,6 +578,8 @@ class P:
             else:
                 at = self.peek()[2]
                 e = self.expr(WHAT_ITEM)
+                if e[1] is not None and EXPRESSIONS and (self.peek()[:2] in (("SYM", "+"), ("SYM", "-"), ("SYM", "*"), ("SYM", "/")) or self.signed_number()):
+                    raise QueryError("unsupported", self.peek()[2], feature="expression", hint=H_EXPRESSION)
                 if e[1] is not None:
                     raise QueryError("unsupported", at, feature="cast-in-select",
                                      hint="a type is part of how a column is read in a condition, a sort or an aggregate; selecting a column returns its text")
@@ -652,7 +777,7 @@ class P:
         except QueryError as e:
             if self.mix is not None:
                 raise QueryError("mixed", self.mix)
-            raise self.pick(e)
+            raise self.pick(self.operator(e))
         if self.mix is not None:
             raise QueryError("mixed", self.mix)
         if self.pending is not None:
@@ -795,10 +920,15 @@ class P:
                 raise QueryError("unsupported", t[2], feature="subquery" if t[1].lower() == "select" else "join", hint=H_SUBQUERY if t[1].lower() == "select" else H_JOIN)
             else:
                 raise QueryError("syntax", t[2], expected="a 'file name' in quotes, or stdin")
+            if self.computed and self.join:
+                raise QueryError("unsupported", self.peek()[2], feature="expression", hint=H_EXPRESSION)
             if self.join:
                 self.join_head()
             elif self.word() in ("join", "left", "inner", "cross", "full"):
                 raise QueryError("unsupported", self.peek()[2], feature="join", hint=H_JOIN)
+        if self.computed and self.word() in ("where", "group", "having", "order"):
+            raise QueryError("unsupported", self.peek()[2], feature="expression", hint=H_EXPRESSION)
+        q["computed"], q["tokens"], q["marks"] = self.computed, self.t, self.marks
         if self.eat_word("where"):
             q["conds"] = self.cond()
         if self.eat_word("group"):
@@ -976,7 +1106,7 @@ def translate_ignoring_mix(q):
     try:
         ast = p.statement()
     except QueryError as e:
-        raise p.pick(e)
+        raise p.pick(p.operator(e))
     if p.pending is not None:
         raise p.pending
     if p.mix_on:
@@ -1062,7 +1192,55 @@ def join_flags(j):
     return out
 
 
+def compute_name(name):
+    return "'" + name.replace("'", "''") + "'"
+
+
+def compute_text(ast):
+    """the expressions as --compute's definitions, NAME=EXPR;... (docs/query.md section 20)."""
+    t, marks, out = ast["tokens"], ast["marks"], []
+    for n, (s, e, name, at) in enumerate(ast["computed"]):
+        if n:
+            out.append(";")
+        out.append(compute_name(name[1]) + "=")
+        operand, i = False, s
+        while i < e:
+            k = t[i]
+            if k[0] == "NUM":
+                out.append(k[1][1:] if not operand and k[1].startswith("+") else k[1])
+                operand, i = True, i + 1
+            elif k[0] == "SYM":
+                m = marks.get(i)
+                if m == "@":
+                    out.append("@")
+                elif m != "bare":
+                    out.append(k[1])
+                operand, i = k[1] == ")", i + 1
+            elif k[0] == "ID" and marks.get(i) in (1, 2, 3):
+                out.append({1: "(", 2: "round(", 3: ""}[marks[i]])
+                operand, i = False, i + 2
+            else:
+                cast = k[0] == "ID" and k[1].lower() == "cast" and t[i + 1][:2] == ("SYM", "(")
+                c, ty = (i + 2, i + 4) if cast else (i, i + 2)
+                out.append("#" + t[c][1] if t[c][0] == "POS" else compute_name(t[c][1]))
+                if t[ty][1].lower() == "int":
+                    out.append(":int")
+                    after = ty + 1
+                else:
+                    out.append(":dec(%d)" % int(t[ty + 2][1]))
+                    after = ty + 4
+                operand, i = True, after + 1 if cast else after
+    return "".join(out)
+
+
 def _translate(ast):
+    if ast.get("computed"):
+        argv = ["--compute", compute_text(ast)]
+        if ast["limit"] is not None:
+            argv += ["--limit", str(ast["limit"])]
+        if ast["offset"] is not None:
+            argv += ["--from", str(ast["offset"])]
+        return argv, ast["source"]
     items, argv = ast["items"], []
     aggs = [i[1] for i in items if i[0] == "agg"]
     cols = [i for i in items if i[0] == "col"]

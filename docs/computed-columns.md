@@ -86,7 +86,7 @@ There is no `null`, no propagation: one bad cell stops the run with the first ro
 | `--explain` | the plan said and not run (K5a, [`docs/functions.md`](functions.md) section 3.1): the definitions compiled against the header, their scales, the refusals the program can give, and the columns of the answer; a definition that does not compile is refused as the run refuses it |
 
 `--compute` is **refused** (standard input and JSON lines are *not* among them: they work) beside any flag that shapes rows or groups — `--select`, `--where`, `--group`, `--agg`, `--order-by`, `--join`, `--rename`,
-`--query` — as `compute.unsupported-combination`, with the repair "run the operation in a second stage": an argv pair joined by `|`. Not built because it
+`--query` — as `compute.unsupported-combination`, with the repair "run the operation in a second stage": an argv pair joined by `|`. (A query says the stage itself as `select *, EXPR as NAME`, [`docs/query.md`](query.md) section 20, under the same rule: nothing beside it.) Not built because it
 cannot be done without editing the loops of section 2; **a decision to be revisited only with G-COST in hand.** `--limit/--from/--max-rows/--max-bytes`
 apply (they are the row page, one meaning). Introspection (`table describe`), the skill text and the MCP tool list are generated from the flag and rule
 tables, so the flag and the rules are added there and the generators re-run (`scripts/manifest.py`, `scripts/schemas.py`, `publish_numeric --check`).

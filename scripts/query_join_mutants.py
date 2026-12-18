@@ -205,7 +205,7 @@ MUTANTS = [
     ("write: the copy of the where is the join's", "qtrans.cho", "            copy = buffer.append(heap, copy, buffer.bytes(cr)[where_at..where_end]);", "            copy = buffer.append(heap, copy, buffer.bytes(cr)[jw_at..where_end]);"),
     ("write: the copy of the where is not made", "qtrans.cho", "            copy = buffer.append(heap, copy, buffer.bytes(cr)[where_at..where_end]);", "            copy = buffer.append(heap, copy, buffer.bytes(cr)[where_at..where_at]);"),
     ("write: a join is not flagged", "qtrans.cho", "        info = put_info(info, i_join(), 1);", "        info = put_info(info, i_join(), 0);"),
-    ("write: the sections of a join begin at the wrong one", "table.cho", "qtrans.rest_from(t, 9), qtrans.section(t, 8));", "qtrans.rest_from(t, 10), qtrans.section(t, 8));"),
+    ("write: the sections of a join begin at the wrong one", "qtrans.cho", "    return rest_from(t, 9);\n}", "    return rest_from(t, 10);\n}"),
     ("write: the sections of the join are all there are", "qtrans.cho", "    if seen < k {\n        return all[len(all)..len(all)];\n    }\n    return all[begin..len(all)];", "    return all[begin..len(all)];"),
     # ---- the plan keeps the join
     ("plan: a join of a query is not a join", "inputs.cho", "has_join: inp.has_join || qtrans.info_at(t, qtrans.i_join()) == 1,", "has_join: inp.has_join,"),
