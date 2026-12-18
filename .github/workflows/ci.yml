@@ -184,6 +184,10 @@ jobs:
       - name: a query's union all reads the branches' files as one table
         working-directory: table
         run: sh tests/query_union.sh build/table
+      # several files on several threads (docs/parallel.md section 7): a pattern's and a union all's answers on 2, 4 and 7 threads and three range sizes against one thread's
+      - name: the files of a pattern or a union all are read on threads
+        working-directory: table
+        run: sh tests/files_threads.sh build/table
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs

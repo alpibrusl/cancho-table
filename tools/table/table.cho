@@ -2345,9 +2345,9 @@ fn read_stream_opt[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Hea
 // END read_stream_opt
 
 // BEGIN read_files: made from read_file by scripts/files.cho, do not edit (build/files --check)
-// The read loop for the files of a pattern: `read_file` (above) refilled by `many.fill`, which reads the files one after another as one, with the
-// partitioned read cut out. Called for an operand or a `from` that names a pattern (`read_any`); `file` is the first file.
-fn read_files[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, fs: &fs Fs(""), root: &rt [byte], rel: &rl [byte], full: &fu [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write, fs_read(""), dir_read] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
+// The read loop for the files of a pattern: `read_file` (above) refilled by `many.fill`, which reads the files one after another as one, and
+// partitioned over all of them. Called for an operand or a `from` that names a pattern (`read_any`); `file` is the first file.
+fn read_files[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, file: &!f File, shown: &s [byte], io: &!i Io, fs: &fs Fs(""), root: &rt [byte], rel: &rl [byte], full: &fu [byte], delim: int, mode: int, as_csv: bool, from: int, limit: int, budget: int, top: int, tree: &q query.Query, names_at: int, errs: fail.Errors) -> [heap, args, file_read, io_write, conc, fs_read(""), dir_read] (finish.Counts, buffer.Buffer, buffer.Buffer, buffer.Buffer, vec.Vec[int], fail.Errors) {
     let table = flag_table();
     let cap = cli.nat(args, parsed, table, "max-line-bytes");
     let most = cli.nat(args, parsed, table, "max-rows");
@@ -2659,6 +2659,82 @@ fn read_files[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, ar
                                     } else {
                                         buffer.drop(heap, flead);
                                     }
+                                }
+                                // The rest of the files, by several threads, when that is asked for and
+                                // worth it (par.cho): the files one after another, each after its header
+                                // line, as one stream; it leaves the tally, the output and the groups as
+                                // this loop would have.
+                                if mode != 0 && a[engine.k_abort()] == 0 && threads > 1 && (!ordering || query.reporting(tree) || psortable) && (mode == 2 || row_from == 0) {
+                                    var size = 0;
+                                    match file_size(file) {
+                                        Done::Ok(n) => {
+                                            size = n;
+                                        }
+                                        Done::Failed(reason) => {
+                                            size = 0;
+                                        }
+                                    }
+                                    var at = 0;
+                                    var lines_so_far = 0;
+                                    borrow r as &rr in {
+                                        at = lines.consumed(rr);
+                                        lines_so_far = lines.number(rr);
+                                    }
+                                    var head_len = 0;
+                                    borrow mf as &mr in {
+                                        head_len = many.head(mr);
+                                    }
+                                    let src = par.stream(heap, fs, root, rel, full, at, size, head_len);
+                                    var total = 0;
+                                    var src_ok = false;
+                                    borrow src as &srr in {
+                                        total = par.stream_end(srr);
+                                        src_ok = par.stream_ok(srr);
+                                    }
+                                    if src_ok && total - at >= min_bytes && total - at > 0 {
+                                        var pp = box_slice(heap, scan.p_count(), 0);
+                                        borrow mut pp as &!pw in {
+                                            let u = contents(pw);
+                                            u[scan.p_delim()] = delim;
+                                            u[scan.p_mode()] = mode;
+                                            if query.reporting(tree) || ordering {
+                                                u[scan.p_mode()] = 2;
+                                            }
+                                            if as_csv {
+                                                u[scan.p_csv()] = 1;
+                                                u[scan.p_yield()] = 65536;
+                                            }
+                                            u[scan.p_picked()] = picked;
+                                            u[scan.p_budget()] = budget;
+                                            u[scan.p_limit()] = limit;
+                                            u[scan.p_most()] = most;
+                                            u[scan.p_from()] = row_from;
+                                            u[scan.p_max_groups()] = max_groups;
+                                            u[scan.p_max_distinct()] = max_distinct;
+                                            u[scan.p_max_state()] = max_state;
+                                            u[scan.p_cap()] = cap;
+                                            u[scan.p_base_line()] = lines_so_far;
+                                            u[scan.p_size()] = size;
+                                            borrow mut cells as &!cw in {
+                                                borrow cols as &kr in {
+                                                    borrow sel as &sr in {
+                                                        borrow src as &srr in {
+                                                            let (r2, s2, e2, k2, g2, marks) = par.run_stream(heap, io, file, fs, root, srr, tree, contents(kr), contents(sr), contents(cw), a, u, rows, scratch, escr, kept, groups, at, lines_so_far, threads, chunk, chunk_given);
+                                                            rows = r2;
+                                                            scratch = s2;
+                                                            escr = e2;
+                                                            kept = k2;
+                                                            groups = g2;
+                                                            mf = many.reached(heap, mf, marks);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        unbox_slice(heap, pp);
+                                        going = false;
+                                    }
+                                    par.stream_drop(heap, src);
                                 }
                             } else {
                                 // A data record that spanned lines, whole in `rec`.
@@ -3015,7 +3091,24 @@ fn settle[&h, &g, &p, &s, &rt, &fu, &i, &fs, &q, &x](heap: &!h Heap, args: &g Ar
             let (t4, e4, d4) = jnexplain.settle(heap, args, parsed, jxs, fs, root, opened, stdin, shown, delim, mode, as_csv, from, limit, budget, top, tree0, names_at, errs, payload0);
             return (t4, e4, d4, plain0, false, 0);
         }
-        let (t3, e3, d3) = explain.settle(heap, args, parsed, opened, stdin, as_json, shown, delim, mode, as_csv, from, limit, budget, top, tree0, names_at, errs, payload0);
+        // a pattern or a list: the later files are read on the threads too, from after their header line (par.cho, `run_stream`)
+        var later = 0;
+        if !stdin && !as_json && pqfiles.is_pattern(shown) {
+            let mf = many.open(heap, fs, root, shown, full, cli.nat(args, parsed, flag_table(), "max-line-bytes"));
+            var hd = 0;
+            borrow mf as &mr in {
+                hd = many.head(mr);
+            }
+            many.drop(heap, mf);
+            let src = par.stream(heap, fs, root, shown, full, 0, 0, hd);
+            borrow src as &sr in {
+                if par.stream_ok(sr) {
+                    later = par.stream_end(sr);
+                }
+            }
+            par.stream_drop(heap, src);
+        }
+        let (t3, e3, d3) = explain.settle(heap, args, parsed, opened, stdin, as_json, shown, delim, mode, as_csv, from, limit, budget, top, tree0, names_at, errs, payload0, later);
         return (t3, e3, d3, plain0, false, 0);
     }
     if as_json && cli.has(parsed, flag_table(), "discover") {

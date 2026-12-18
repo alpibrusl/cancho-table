@@ -455,7 +455,7 @@ day,region,total
 
 ### Use several cores
 
-`--threads N` (1 to 64) gives the same bytes as one core, refusals included. Files under 1 MiB are read on one core whatever you ask, so this tiny example only shows the same answer.
+`--threads N` (1 to 64) gives the same bytes as one core, refusals included, for one file and for the files of a pattern or a union all. Data under 1 MiB is read on one core whatever you ask, so this tiny example only shows the same answer.
 
 <!-- gen:t-cores -->
 ```console

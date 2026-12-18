@@ -42,6 +42,7 @@ import toolbox.out;
 import toolbox.path;
 import toolbox.place;
 import jout;
+import pqfiles;
 
 // The slot: a header of 36 integers, then the payload.
 //   0 status (0 the range was read and nothing in it needs the parent, 1 it does, 2 not run)
@@ -253,13 +254,265 @@ fn copy_bytes[&h, &s](heap: &!h Heap, from: &s [byte]) -> [heap] Box[[byte]] {
     return o;
 }
 
+// ---- several files as one (docs/readers.md section 14, docs/parallel.md section 7)
+//
+// The ranges are cut from a stream: the first file from `start` to its end, then each later file of a pattern or a union all
+// from the same offset (its header line, which is the first file's byte for byte, `many.check`) to its end. A range never runs
+// from one file into the next, so each is read in its own file as a range of one file is, and a file's end is the end of its
+// last record. Offsets in the stream are the first file's own; a later file's are moved by where it begins in the stream.
+pub res struct Src {
+    rel0: buffer.Buffer,
+    full0: buffer.Buffer,
+    files: pqfiles.Files,
+    starts: vec.Vec[int],
+    sizes: vec.Vec[int],
+    bases: vec.Vec[int],
+    total: int,
+    ok: bool,
+}
+
+// One file as a stream.
+fn src_one[&h, &y, &z](heap: &!h Heap, rel: &y [byte], full: &z [byte], start: int, size: int) -> [heap] Src {
+    return Src { rel0: buffer.append(heap, buffer.empty(heap, len(rel) + 1), rel), full0: buffer.append(heap, buffer.empty(heap, len(full) + 1), full), files: pqfiles.none(heap), starts: vec.push(heap, vec.empty(heap, 4, 0), start), sizes: vec.push(heap, vec.empty(heap, 4, 0), size), bases: vec.push(heap, vec.empty(heap, 4, 0), start), total: size, ok: true };
+}
+
+pub fn stream[&h, &f, &x, &y, &z](heap: &!h Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], start: int, size: int, head: int) -> [heap, fs_read(""), dir_read, file_read] Src {
+    return src_open(heap, fs, root, rel, full, start, size, head);
+}
+
+// Whether every file of the stream could be opened and holds its header: the threads are not used otherwise.
+pub fn stream_ok[&s](src: &s Src) -> [] bool {
+    return src.ok;
+}
+
+// The stream's end: the first file's size, and what each later one holds after its header.
+pub fn stream_end[&s](src: &s Src) -> [] int {
+    return src.total;
+}
+
+pub fn stream_drop[&h](heap: &!h Heap, src: Src) -> [heap] int {
+    return src_drop(heap, src);
+}
+
+// The stream of `rel` (one file, or the files of a pattern or a list), its first file read from `start` and `size` bytes long, a later one from `head`,
+// the length of the header line (`many.fill`, which skips it).
+// `ok` is false when a later file cannot be opened or is shorter than the header: the threads are then not used, and the
+// sequential read, which goes on, refuses it as it does.
+fn src_open[&h, &f, &x, &y, &z](heap: &!h Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], start: int, size: int, head: int) -> [heap, fs_read(""), dir_read, file_read] Src {
+    var files = pqfiles.none(heap);
+    var starts = vec.push(heap, vec.empty(heap, 4, 0), start);
+    var sizes = vec.push(heap, vec.empty(heap, 4, 0), size);
+    var bases = vec.push(heap, vec.empty(heap, 4, 0), start);
+    var total = size;
+    var ok = true;
+    if pqfiles.is_pattern(rel) {
+        pqfiles.drop(heap, files);
+        files = pqfiles.list(heap, fs, root, rel, full);
+        borrow files as &fl in {
+            if pqfiles.failed(fl) != 0 || pqfiles.count(fl) > 1 && head <= 0 {
+                ok = false;
+            }
+            var k = 1;
+            while k < pqfiles.count(fl) && ok {
+                match place.open_operand(fs, root, pqfiles.rel_at(fl, k), pqfiles.full_at(fl, k)) {
+                    Opened::Failed(reason) => {
+                        ok = false;
+                    }
+                    Opened::Ok(opened) => {
+                        var f = opened;
+                        borrow mut f as &!fw in {
+                            match file_size(fw) {
+                                Done::Ok(n) => {
+                                    if n < head {
+                                        ok = false;
+                                    } else {
+                                        starts = vec.push(heap, starts, head);
+                                        sizes = vec.push(heap, sizes, n);
+                                        bases = vec.push(heap, bases, total);
+                                        total = total + n - head;
+                                    }
+                                }
+                                Done::Failed(reason) => {
+                                    ok = false;
+                                }
+                            }
+                        }
+                        file_close(f);
+                    }
+                }
+                k = k + 1;
+            }
+        }
+    }
+    return Src { rel0: buffer.append(heap, buffer.empty(heap, len(rel) + 1), rel), full0: buffer.append(heap, buffer.empty(heap, len(full) + 1), full), files: files, starts: starts, sizes: sizes, bases: bases, total: total, ok: ok };
+}
+
+// The paths of file `k`: the operand's when it is one file, the pattern's or the list's `k`th otherwise.
+fn file_rel[&s](src: &s Src, k: int) -> [] &s [byte] {
+    if pqfiles.count(src.files) == 0 {
+        return buffer.bytes(src.rel0);
+    }
+    return pqfiles.rel_at(src.files, k);
+}
+
+fn file_full[&s](src: &s Src, k: int) -> [] &s [byte] {
+    if pqfiles.count(src.files) == 0 {
+        return buffer.bytes(src.full0);
+    }
+    return pqfiles.full_at(src.files, k);
+}
+
+fn src_drop[&h](heap: &!h Heap, src: Src) -> [heap] int {
+    let Src { rel0, full0, files, starts, sizes, bases, total, ok } = src;
+    buffer.drop(heap, rel0);
+    buffer.drop(heap, full0);
+    pqfiles.drop(heap, files);
+    vec.drop(heap, starts);
+    vec.drop(heap, sizes);
+    return vec.drop(heap, bases);
+}
+
+fn seg_count[&s](src: &s Src) -> [] int {
+    return vec.size(src.bases);
+}
+
+// The file of stream offset `v`: the last whose records begin at or before it.
+fn seg_of[&s](src: &s Src, v: int) -> [] int {
+    var k = seg_count(src) - 1;
+    while k > 0 && vec.get(src.bases, k) > v {
+        k = k - 1;
+    }
+    return k;
+}
+
+// Where file `k` ends in the stream.
+fn seg_end[&s](src: &s Src, k: int) -> [] int {
+    return vec.get(src.bases, k) + vec.get(src.sizes, k) - vec.get(src.starts, k);
+}
+
+// Stream offset `v` in file `k`, and back.
+fn local[&s](src: &s Src, k: int, v: int) -> [] int {
+    return v - vec.get(src.bases, k) + vec.get(src.starts, k);
+}
+
+fn virt[&s](src: &s Src, k: int, at: int) -> [] int {
+    return at - vec.get(src.starts, k) + vec.get(src.bases, k);
+}
+
+// The end of a range that begins at `prev`, aligned at or after `p` (`align`), and never in a later file than `prev`'s.
+fn edge_of[&h, &f, &g, &x, &s](heap: &!h Heap, file: &!f File, fs: &g Fs(""), root: &x [byte], src: &s Src, prev: int, p: int, size: int) -> [heap, file_read, fs_read(""), dir_read] int {
+    let lim = seg_end(src, seg_of(src, prev));
+    if p >= lim {
+        return lim;
+    }
+    let k = seg_of(src, p);
+    if p == vec.get(src.bases, k) {
+        return p;
+    }
+    let sz = vec.get(src.sizes, k);
+    if k == 0 {
+        return align(heap, file, p, sz);
+    }
+    var edge = lim;
+    match place.open_operand(fs, root, file_rel(src, k), file_full(src, k)) {
+        Opened::Failed(reason) => {
+            edge = lim;
+        }
+        Opened::Ok(opened) => {
+            var f = opened;
+            borrow mut f as &!fw in {
+                edge = virt(src, k, align(heap, fw, local(src, k, p), sz));
+            }
+            file_close(f);
+        }
+    }
+    return edge;
+}
+
+// The last range of a wave, which ends at the end of the stream: at the end of its file.
+fn clip[&s](src: &s Src, prev: int, size: int) -> [] int {
+    let lim = seg_end(src, seg_of(src, prev));
+    if lim < size {
+        return lim;
+    }
+    return size;
+}
+
+// `dispatch.range` (or `scan.scan_range`, `plain`) over stream offsets: read from `cur` in its file, to `until` or that file's end, and answer where
+// the next record begins in the stream. `pp[p_size]` is the file's size while it is read.
+fn srange[&h, &f, &g, &x, &s, &p, &q, &c, &e, &w, &a](heap: &!h Heap, file: &!f File, fs: &g Fs(""), root: &x [byte], src: &s Src, pp: &!p [int], tree: &q query.Query, cols: &c [int], sel: &e [int], cells: &!w [int], a: &!a [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, cur: int, until: int, plain: bool) -> [heap, file_read, fs_read(""), dir_read] (int, int, int, buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups) {
+    let k = seg_of(src, cur);
+    var end = until;
+    if end > seg_end(src, k) {
+        end = seg_end(src, k);
+    }
+    let kept_size = pp[scan.p_size()];
+    pp[scan.p_size()] = vec.get(src.sizes, k);
+    if k == 0 {
+        if plain {
+            let (x, l, st, r2, s2, e2, k2, g2) = scan.scan_range(heap, file, pp, tree, cols, sel, cells, a, rows, scratch, escr, kept, groups, cur, end, 0);
+            pp[scan.p_size()] = kept_size;
+            return (x, l, st, r2, s2, e2, k2, g2);
+        }
+        let (x, l, st, r2, s2, e2, k2, g2) = dispatch.range(heap, file, pp, tree, cols, sel, cells, a, rows, scratch, escr, kept, groups, cur, end, 0);
+        pp[scan.p_size()] = kept_size;
+        return (x, l, st, r2, s2, e2, k2, g2);
+    }
+    var out = (cur, 0, 0, rows, scratch, escr, kept, groups);
+    match place.open_operand(fs, root, file_rel(src, k), file_full(src, k)) {
+        Opened::Failed(reason) => {
+            // (opened when the stream was made: a file that went since ends where it is, as a range ends at a read that failed)
+            let (x0, l0, st0, r0, s0, e0, k0, g0) = out;
+            out = (seg_end(src, k), 0, 0, r0, s0, e0, k0, g0);
+        }
+        Opened::Ok(opened) => {
+            let (x0, l0, st0, r0, s0, e0, k0, g0) = out;
+            var f = opened;
+            borrow mut f as &!fw in {
+                if plain {
+                    let (x, l, st, r2, s2, e2, k2, g2) = scan.scan_range(heap, fw, pp, tree, cols, sel, cells, a, r0, s0, e0, k0, g0, local(src, k, cur), local(src, k, end), 0);
+                    out = (virt(src, k, x), l, st, r2, s2, e2, k2, g2);
+                } else {
+                    let (x, l, st, r2, s2, e2, k2, g2) = dispatch.range(heap, fw, pp, tree, cols, sel, cells, a, r0, s0, e0, k0, g0, local(src, k, cur), local(src, k, end), 0);
+                    out = (virt(src, k, x), l, st, r2, s2, e2, k2, g2);
+                }
+            }
+            file_close(f);
+        }
+    }
+    pp[scan.p_size()] = kept_size;
+    return out;
+}
+
+// Where each later file begins, as the sequential read of the files notes it (`many.fill`): for each file the stream has reached, the
+// lines before it plus one, and the records before it. Not after the read stopped (`halted`): a range that stopped answers the end of its
+// file as where it stopped, and the read, as the sequential one, is still in that file.
+fn note[&h, &s](heap: &!h Heap, marks: vec.Vec[int], src: &s Src, cur: int, lines: int, records: int, halted: bool) -> [heap] vec.Vec[int] {
+    if halted {
+        return marks;
+    }
+    var out = marks;
+    var k = 1;
+    borrow out as &or in {
+        k = vec.size(or) / 2 + 1;
+    }
+    while k < seg_count(src) && vec.get(src.bases, k) <= cur {
+        out = vec.push(heap, out, lines + 1);
+        out = vec.push(heap, out, records);
+        k = k + 1;
+    }
+    return out;
+}
+
 // One level of a wave: make job `k`, start its thread, make the rest, join it, and move its
 // slot up. `plan` holds where the ranges begin (`plan[k]`, and `plan[n]` where the last ends).
-fn fan[&p, &f, &x, &y, &z, &t, &c, &s, &r, &l, &u, &m, &e](parent: &!p Heap, fs: &f Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &t query.Query, cols: &c [int], sel: &s [int], par: &r [int], plan: &l [int], slots: &!u [byte], split: &m [byte], soff: &e [int], k: int, n: int, slot_bytes: int) -> [heap, conc, file_read, fs_read(""), dir_read] int {
+fn fan[&p, &f, &x, &y, &t, &c, &s, &r, &l, &u, &m, &e](parent: &!p Heap, fs: &f Fs(""), root: &x [byte], src: &y Src, tree: &t query.Query, cols: &c [int], sel: &s [int], par: &r [int], plan: &l [int], slots: &!u [byte], split: &m [byte], soff: &e [int], k: int, n: int, slot_bytes: int) -> [heap, conc, file_read, fs_read(""), dir_read] int {
     if k >= n {
         return 0;
     }
-    match place.open_operand(fs, root, rel, full) {
+    // the range's file: the first one is the operand itself, a later one of a pattern or a list is opened by its own path
+    let kf = seg_of(src, plan[k]);
+    match place.open_operand(fs, root, file_rel(src, kf), file_full(src, kf)) {
         Opened::Failed(reason) => {
             return 1;
         }
@@ -268,10 +521,15 @@ fn fan[&p, &f, &x, &y, &z, &t, &c, &s, &r, &l, &u, &m, &e](parent: &!p Heap, fs:
             let own = copy_ints(parent, par);
             var job = Job { heap: forked, file: file, tree: query.duplicate(parent, tree), cols: copy_ints(parent, cols), sel: copy_ints(parent, sel), par: own, out: box_slice(parent, slot_bytes, byte_of(0)), split: copy_bytes(parent, split), soff: copy_ints(parent, soff) };
             borrow mut job as &!kj in {
-                contents(kj.par)[j_start()] = plan[k];
-                contents(kj.par)[j_until()] = plan[k + 1];
+                contents(kj.par)[j_start()] = local(src, kf, plan[k]);
+                var until = plan[k + 1];
+                if until > seg_end(src, kf) {
+                    until = seg_end(src, kf);
+                }
+                contents(kj.par)[j_until()] = local(src, kf, until);
+                contents(kj.par)[scan.p_size()] = vec.get(src.sizes, kf);
                 contents(kj.par)[j_spec()] = 0;
-                if k > 0 {
+                if k > 0 && plan[k] != vec.get(src.bases, kf) {
                     contents(kj.par)[j_spec()] = 1;
                 }
             }
@@ -279,7 +537,7 @@ fn fan[&p, &f, &x, &y, &z, &t, &c, &s, &r, &l, &u, &m, &e](parent: &!p Heap, fs:
             borrow mut job as &!kj in {
                 let body = work;
                 let thread = spawn(kj, body);
-                rest = fan(parent, fs, root, rel, full, tree, cols, sel, par, plan, slots, split, soff, k + 1, n, slot_bytes);
+                rest = fan(parent, fs, root, src, tree, cols, sel, par, plan, slots, split, soff, k + 1, n, slot_bytes);
                 join(thread);
             }
             let Job { heap, file, tree, cols, sel, par, out, split, soff } = job;
@@ -356,7 +614,8 @@ fn align[&h, &f](heap: &!h Heap, file: &!f File, p: int, size: int) -> [heap, fi
 // buffers and the groups its output so far; answered are the same, as the sequential read
 // would have left them. `fs`, `root`, `rel` and `full` are what a thread needs to open the
 // file again.
-pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h Heap, io: &!i Io, file: &!f File, fs: &g Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], a: &!t [int], pp: &!v [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, start: int, lines0: int, size: int, threads: int, most_chunk: int, explicit: bool) -> [heap, io_write, conc, file_read, fs_read(""), dir_read] (buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups) {
+fn run_ranges[&h, &i, &f, &g, &x, &y, &q, &c, &s, &w, &t, &v](heap: &!h Heap, io: &!i Io, file: &!f File, fs: &g Fs(""), root: &x [byte], src: &y Src, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], a: &!t [int], pp: &!v [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, start: int, lines0: int, size: int, threads: int, most_chunk: int, explicit: bool) -> [heap, io_write, conc, file_read, fs_read(""), dir_read] (buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups, vec.Vec[int]) {
+    var marks = vec.empty(heap, 8, 0);
     // A range is at most `most_chunk`, and no more than a thread's share of what is left: every
     // thread has something to read, and the memory is what the ranges are, not what the limit is.
     var chunk = most_chunk;
@@ -469,7 +728,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
             pl[0] = cur;
             var j = 1;
             while j <= n {
-                var edge = align(heap, file, cur + j * chunk, size);
+                var edge = edge_of(heap, file, fs, root, src, pl[j - 1], cur + j * chunk, size);
                 if edge < pl[j - 1] {
                     edge = pl[j - 1];
                 }
@@ -477,7 +736,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                 j = j + 1;
             }
             if cur + n * chunk >= size {
-                pl[n] = size;
+                pl[n] = clip(src, pl[n - 1], size);
             }
         }
         borrow mut slots as &!sw in {
@@ -490,7 +749,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                 borrow plan as &pr in {
                     borrow no_split as &nsr in {
                         borrow no_soff as &nor in {
-                            fan(heap, fs, root, rel, full, tree, cols, sel, contents(wr), contents(pr), contents(sw), contents(nsr), contents(nor), 0, n, slot_bytes);
+                            fan(heap, fs, root, src, tree, cols, sel, contents(wr), contents(pr), contents(sw), contents(nsr), contents(nor), 0, n, slot_bytes);
                         }
                     }
                 }
@@ -500,16 +759,19 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
         var j = 0;
         while j < n && going {
             var until = 0;
+            var began = 0;
             borrow plan as &pr in {
                 until = contents(pr)[j + 1];
+                began = contents(pr)[j];
             }
             if cur < until {
                 var accepted = false;
                 borrow slots as &sr in {
                     let sl = contents(sr);
                     let at = j * slot_bytes;
-                    // Where the range's first record begins: its start, or after the tail of the record it began in.
-                    var first = agg.get_i64(sl, at + 32 + 8 * engine.k_first_at());
+                    // Where the range's first record begins: its start, or after the tail of the record it began in (in the range's file: `kf`).
+                    let kf = seg_of(src, began);
+                    var first = virt(src, kf, agg.get_i64(sl, at + 32 + 8 * engine.k_first_at()));
                     // What this wave says about the size of an answer: the largest, and whether one did not fit, was not clean or was not used (read again by the parent).
                     if agg.get_i64(sl, at) == 0 {
                         if agg.get_i64(sl, at + 24) > wave_peak {
@@ -610,7 +872,8 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                                 a[engine.k_emitted()] = a[engine.k_emitted()] + e;
                             }
                             lines_before = lines_before + l_lines(sl, at);
-                            cur = agg.get_i64(sl, at + 8);
+                            cur = virt(src, kf, agg.get_i64(sl, at + 8));
+                            marks = note(heap, marks, src, cur, lines_before, a[engine.k_records()], a[engine.k_stop()] == 1 || a[engine.k_abort()] != 0);
                         }
                     }
                 }
@@ -635,7 +898,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                     var again = true;
                     while again {
                         pp[scan.p_base_line()] = lines_before;
-                        let (x2, l2, st, r2, s2, e2, k2, g2) = dispatch.range(heap, file, pp, tree, cols, sel, cells, a, rows2, scratch2, escr2, kept2, groups2, cur, until, 0);
+                        let (x2, l2, st, r2, s2, e2, k2, g2) = srange(heap, file, fs, root, src, pp, tree, cols, sel, cells, a, rows2, scratch2, escr2, kept2, groups2, cur, until, false);
                         rows2 = r2;
                         scratch2 = s2;
                         escr2 = e2;
@@ -643,6 +906,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                         groups2 = g2;
                         lines_before = lines_before + l2;
                         cur = x2;
+                        marks = note(heap, marks, src, cur, lines_before, a[engine.k_records()], a[engine.k_stop()] == 1 || a[engine.k_abort()] != 0);
                         again = false;
                         if st == 1 {
                             let (after, ok) = engine.flush(io, rows2, a);
@@ -697,7 +961,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
         // this does not happen; but a loop that cannot be shown to end is one more reason to say so.
         if going && cur == wave_began && cur < size {
             pp[scan.p_base_line()] = lines_before;
-            let (x3, l3, st3, r3, s3, e3, k3, g3) = dispatch.range(heap, file, pp, tree, cols, sel, cells, a, rows2, scratch2, escr2, kept2, groups2, cur, size, 0);
+            let (x3, l3, st3, r3, s3, e3, k3, g3) = srange(heap, file, fs, root, src, pp, tree, cols, sel, cells, a, rows2, scratch2, escr2, kept2, groups2, cur, size, false);
             rows2 = r3;
             scratch2 = s3;
             escr2 = e3;
@@ -705,6 +969,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
             groups2 = g3;
             lines_before = lines_before + l3;
             cur = x3;
+            marks = note(heap, marks, src, cur, lines_before, a[engine.k_records()], a[engine.k_stop()] == 1 || a[engine.k_abort()] != 0);
             if st3 == 1 {
                 let (after, ok) = engine.flush(io, rows2, a);
                 rows2 = after;
@@ -748,7 +1013,7 @@ pub fn run_ranges[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
     unbox_slice(heap, plan);
     unbox_slice(heap, no_split);
     unbox_slice(heap, no_soff);
-    return (rows2, scratch2, escr2, kept2, groups2);
+    return (rows2, scratch2, escr2, kept2, groups2, marks);
 }
 
 fn l_lines[&s](sl: &s [byte], at: int) -> [] int {
@@ -989,10 +1254,13 @@ fn fan2[&p, &t, &r, &l, &u, &v, &x, &m, &z](parent: &!p Heap, tree: &t query.Que
 // Read everything from `start` to the end of the file in the partitioned way, writing the answer's rows into `rows` (and to the output, as they fill). Answers the
 // buffers and the groups as `run` does, and 0, or 1 when the read was declined (nothing was changed: `a`, `rows`, the groups and the output are as they were) and
 // the caller reads as before. `a[k_done]` is 1 when the answer is complete.
-pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h Heap, io: &!i Io, file: &!f File, fs: &g Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], a: &!t [int], pp: &!v [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, start: int, lines0: int, size: int, threads: int, most_chunk: int, want: int, explicit: bool) -> [heap, io_write, conc, file_read, fs_read(""), dir_read] (buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups, int) {
+fn run_groups[&h, &i, &f, &g, &x, &y, &q, &c, &s, &w, &t, &v](heap: &!h Heap, io: &!i Io, file: &!f File, fs: &g Fs(""), root: &x [byte], src: &y Src, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], a: &!t [int], pp: &!v [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, start: int, lines0: int, size: int, threads: int, most_chunk: int, want: int, explicit: bool) -> [heap, io_write, conc, file_read, fs_read(""), dir_read] (buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups, int, vec.Vec[int]) {
+    var marks = vec.empty(heap, 8, 0);
     if threads < 2 {
-        return (rows, scratch, escr, kept, groups, 1);
+        return (rows, scratch, escr, kept, groups, 1, marks);
     }
+    // (the sample of the keys is taken in the first file)
+    let size0 = vec.get(src.sizes, 0);
     let np = threads;
     let fields = query.count_of(tree, 2);
     let bound_groups = pp[scan.p_max_groups()];
@@ -1055,11 +1323,11 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
     var skept = buffer.empty(heap, 64);
     var wi = 0;
     while wi < 16 {
-        let pos = start + (size - start) / 16 * wi;
-        let edge = align(heap, file, pos, size);
+        let pos = start + (size0 - start) / 16 * wi;
+        let edge = align(heap, file, pos, size0);
         var until = edge + 16384;
-        if until > size {
-            until = size;
+        if until > size0 {
+            until = size0;
         }
         if edge < until {
             borrow mut sa as &!saw in {
@@ -1191,7 +1459,7 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
             pl[0] = cur;
             var j = 1;
             while j <= n {
-                var edge = align(heap, file, cur + j * chunk, size);
+                var edge = edge_of(heap, file, fs, root, src, pl[j - 1], cur + j * chunk, size);
                 if edge < pl[j - 1] {
                     edge = pl[j - 1];
                 }
@@ -1199,7 +1467,7 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                 j = j + 1;
             }
             if cur + n * chunk >= size {
-                pl[n] = size;
+                pl[n] = clip(src, pl[n - 1], size);
             }
         }
         borrow mut slots as &!sw in {
@@ -1212,7 +1480,7 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                 borrow plan as &pr in {
                     borrow split as &spr in {
                         borrow soff as &sor in {
-                            fan(heap, fs, root, rel, full, tree, cols, sel, contents(wr), contents(pr), contents(sw), contents(spr), contents(sor), 0, n, slot_bytes);
+                            fan(heap, fs, root, src, tree, cols, sel, contents(wr), contents(pr), contents(sw), contents(spr), contents(sor), 0, n, slot_bytes);
                         }
                     }
                 }
@@ -1226,12 +1494,14 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
             while j < n && declined == 0 {
                 var until = 0;
                 var first = 0;
+                var kf = 0;
                 borrow plan as &pr in {
                     until = contents(pr)[j + 1];
+                    kf = seg_of(src, contents(pr)[j]);
                 }
-                // where the range's first record begins: its start, or after the tail of the record it began in (the speculation of docs/parallel.md, `scan.guess`)
+                // where the range's first record begins: its start, or after the tail of the record it began in (the speculation of docs/parallel.md, `scan.guess`), in the range's file
                 borrow slots as &sr in {
-                    first = agg.get_i64(contents(sr), j * slot_bytes + 32 + 8 * engine.k_first_at());
+                    first = virt(src, kf, agg.get_i64(contents(sr), j * slot_bytes + 32 + 8 * engine.k_first_at()));
                 }
                 borrow mut used as &!uw in {
                     contents(uw)[j] = 0;
@@ -1264,7 +1534,8 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                                 t[engine.k_records()] = before + r;
                                 t[engine.k_ragged()] = t[engine.k_ragged()] + g1;
                                 lines_before = lines_before + l_lines(sl, at);
-                                cur = agg.get_i64(sl, at + 8);
+                                cur = virt(src, kf, agg.get_i64(sl, at + 8));
+                                marks = note(heap, marks, src, cur, lines_before, t[engine.k_records()], t[engine.k_stop()] == 1 || t[engine.k_abort()] != 0);
                             }
                         }
                     }
@@ -1295,7 +1566,7 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                             pp[scan.p_max_groups()] = wide;
                             pp[scan.p_max_distinct()] = wide;
                             pp[scan.p_max_state()] = wide;
-                            let (x2, l2, st, r2, s2, e2, k2, g2) = scan.scan_range(heap, file, pp, tree, cols, sel, cells, contents(tw), rows2, rscr, resc, rkept, rg, cur, until, 0);
+                            let (x2, l2, st, r2, s2, e2, k2, g2) = srange(heap, file, fs, root, src, pp, tree, cols, sel, cells, contents(tw), rows2, rscr, resc, rkept, rg, cur, until, true);
                             rows2 = r2;
                             rscr = s2;
                             resc = e2;
@@ -1330,6 +1601,7 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
                                 if declined == 0 {
                                     lines_before = lines_before + l2;
                                     cur = x2;
+                                    marks = note(heap, marks, src, cur, lines_before, contents(tw)[engine.k_records()], contents(tw)[engine.k_stop()] == 1 || contents(tw)[engine.k_abort()] != 0);
                                     borrow mut used as &!uw in {
                                         contents(uw)[j] = 1;
                                     }
@@ -1641,16 +1913,32 @@ pub fn run_groups[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h 
             a[engine.k_done()] = 1;
         }
         unbox_slice(heap, ta);
-        return (rows2, scratch2, escr2, kept2, gfinal, 0);
+        return (rows2, scratch2, escr2, kept2, gfinal, 0, marks);
     }
     unbox_slice(heap, ta);
-    return (rows2, scratch2, escr2, kept2, gfinal, 1);
+    return (rows2, scratch2, escr2, kept2, gfinal, 1, marks);
 }
 
 // The rest of the file by several threads (the entry of table.cho): a grouping the partitioned way when it can (`run_groups`), the old way otherwise or when that declined.
 // The whole answer as csv rows is written by the merge threads (`want` 0); a page, a top or a sort is the first `want` groups of each, finished by the
 // caller as any (one past the page, so that `more` is known); more than 100,000 of them, or a read that is not a grouping, takes `run`.
 pub fn run[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h Heap, io: &!i Io, file: &!f File, fs: &g Fs(""), root: &x [byte], rel: &y [byte], full: &z [byte], tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], a: &!t [int], pp: &!v [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, start: int, lines0: int, size: int, threads: int, most_chunk: int, explicit: bool) -> [heap, io_write, conc, file_read, fs_read(""), dir_read] (buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups) {
+    let src = src_one(heap, rel, full, start, size);
+    var out = (rows, scratch, escr, kept, groups);
+    borrow src as &sr in {
+        let (r0, s0, e0, k0, g0) = out;
+        let (r1, s1, e1, k1, g1, marks) = run_stream(heap, io, file, fs, root, sr, tree, cols, sel, cells, a, pp, r0, s0, e0, k0, g0, start, lines0, threads, most_chunk, explicit);
+        vec.drop(heap, marks);
+        out = (r1, s1, e1, k1, g1);
+    }
+    src_drop(heap, src);
+    return out;
+}
+
+// The rest of a stream (`stream`: the files of a pattern or a list, one after another) by several threads, as `run` reads the rest of one file. Answered
+// besides is where each later file the read reached begins: its first line, and the records before it (`many.mark`).
+pub fn run_stream[&h, &i, &f, &g, &x, &y, &q, &c, &s, &w, &t, &v](heap: &!h Heap, io: &!i Io, file: &!f File, fs: &g Fs(""), root: &x [byte], src: &y Src, tree: &q query.Query, cols: &c [int], sel: &s [int], cells: &!w [int], a: &!t [int], pp: &!v [int], rows: buffer.Buffer, scratch: buffer.Buffer, escr: buffer.Buffer, kept: buffer.Buffer, groups: agg.Groups, start: int, lines0: int, threads: int, most_chunk: int, explicit: bool) -> [heap, io_write, conc, file_read, fs_read(""), dir_read] (buffer.Buffer, buffer.Buffer, buffer.Buffer, buffer.Buffer, agg.Groups, vec.Vec[int]) {
+    let size = src.total;
     let as_csv = pp[scan.p_csv()] == 1;
     let (top, from) = query.page_of(tree);
     let limit = pp[scan.p_limit()];
@@ -1678,15 +1966,16 @@ pub fn run[&h, &i, &f, &g, &x, &y, &z, &q, &c, &s, &w, &t, &v](heap: &!h Heap, i
     var ke = kept;
     var gr = groups;
     if pp[scan.p_mode()] == 2 && pp[jscan.p_format()] == 0 && !query.reporting(tree) && query.count_of(tree, 4) == 0 && want <= 100000 {
-        let (r1, s1, e1, k1, g1, declined) = run_groups(heap, io, file, fs, root, rel, full, tree, cols, sel, cells, a, pp, r, sc, es, ke, gr, start, lines0, size, threads, most_chunk, want, explicit);
+        let (r1, s1, e1, k1, g1, declined, marks) = run_groups(heap, io, file, fs, root, src, tree, cols, sel, cells, a, pp, r, sc, es, ke, gr, start, lines0, size, threads, most_chunk, want, explicit);
         if declined == 0 {
-            return (r1, s1, e1, k1, g1);
+            return (r1, s1, e1, k1, g1, marks);
         }
+        vec.drop(heap, marks);
         r = r1;
         sc = s1;
         es = e1;
         ke = k1;
         gr = g1;
     }
-    return run_ranges(heap, io, file, fs, root, rel, full, tree, cols, sel, cells, a, pp, r, sc, es, ke, gr, start, lines0, size, threads, most_chunk, explicit);
+    return run_ranges(heap, io, file, fs, root, src, tree, cols, sel, cells, a, pp, r, sc, es, ke, gr, start, lines0, size, threads, most_chunk, explicit);
 }

@@ -242,7 +242,43 @@ with one range and double (1, 2, 4, ...), which bounds what is read beyond the p
 a grouping, or csv without a limit, needs the whole file and starts at N. The answer is the same
 either way (the limit tests run both).
 
-## 7. What is left
+## 7. Several files
+
+The files of a pattern (`'dir/*.csv'`) and of a query's `union all` are read on the threads too, as
+one stream: the first file from where its header ends, then each later file from after its header
+line (the bytes `many.fill` skips) to its end. `par.stream` lists the files, opens each once for its
+size, and numbers the stream so that the first file's offsets are its own and a later file's are
+moved by where it begins. A range is cut as in section 3, except that it never runs from one file
+into the next: a range that would ends at its file's end, and the next begins at the next file's
+first record, which is a record start without a guess. Each thread opens the file its range lies in;
+the parent's own reads (a range read again, section 2) open it too. What the threads answer, where
+the next record begins and where the first one did, is moved back into the stream before it is
+compared.
+
+The sequential read of the files notes, for each later file it reaches, the line and the record its
+first record will be, and an answer that refuses a line names the file and numbers the line in it
+(`docs/readers.md` section 14). The threaded read notes the same marks as the stream reaches each file
+(`par.run_stream`), and none once the read stopped: a range that stopped answers its file's end as where
+it stopped, and the reader is still in that file. `--parallel-min-bytes` is compared with what is left of
+all the files, and `--explain` says so.
+
+A file that cannot be opened when the stream is listed, or is shorter than the header, leaves the read
+sequential: the sequential read is what refuses it. A file that goes away after that ends where it is,
+as a range ends at a read that fails. The key sample of a partitioned grouping (`run_groups`) is taken
+in the first file.
+
+On the Mac (16 cores), three files of 106 MB (2.7 million records each): `select city, qty ... where
+qty::int > 600` as csv took 0.40–0.41 s on one thread as the pattern and as the union all of the three,
+and 0.050–0.054 s on 16, the time of the one file of their records (0.049–0.051 s); grouping the
+pattern by city took 0.51–0.54 s on one thread and 0.072–0.074 s on 16 (five runs each).
+
+`tests/files_threads.sh` holds the answers on 2, 4 and 7 threads, in ranges of 64 bytes, 1000 and
+64 KiB, to the one thread's, byte for byte with the status: rows, groups, distinct counts, a whole sort,
+a page, the type and date reports, three union alls, a refused cell and a ragged record in a later file
+(their file and line), forty files smaller than a range after one that is the header alone, and
+`--explain`.
+
+## 8. What is left
 
 * No work stealing: the ranges of a wave are equal and the wave waits for its slowest. A queue needs
   atomics, which are being designed and are not used here.

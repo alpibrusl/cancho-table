@@ -324,6 +324,31 @@ pub fn fill[&h, &f, &s, &r](heap: &!h Heap, r: lines.Lines, file: &!f File, fs: 
     return (out, Many { files: files, at: k, cur: held, base: b, last: lb, head: head, lstart: ls, rstart: rs });
 }
 
+// The length of the header line every file begins with, which the read skips in a later file; -1 when there is no later file to read.
+pub fn head[&s](m: &s Many) -> [] int {
+    return m.head;
+}
+
+// The reader past the files the threads read (par.cho, `run_stream`): `marks` holds, for each later file they reached, its first line and the records
+// before it, as `fill` notes them.
+pub fn reached[&h](heap: &!h Heap, m: Many, marks: vec.Vec[int]) -> [heap] Many {
+    let Many { files, at, cur, base, last, head, lstart, rstart } = m;
+    var ls = lstart;
+    var rs = rstart;
+    var k = at;
+    borrow marks as &mk in {
+        var j = 0;
+        while j + 1 < vec.size(mk) {
+            ls = vec.push(heap, ls, vec.get(mk, j));
+            rs = vec.push(heap, rs, vec.get(mk, j + 1));
+            k = k + 1;
+            j = j + 2;
+        }
+    }
+    vec.drop(heap, marks);
+    return Many { files: files, at: k, cur: cur, base: base, last: last, head: head, lstart: ls, rstart: rs };
+}
+
 // The file of line `line` (across the files), and its number in that file: the first file's lines are its own, and a later file's are counted from its
 // header, line 1. 0 is no line.
 fn line_in[&s](m: &s Many, line: int) -> [] (int, int) {
