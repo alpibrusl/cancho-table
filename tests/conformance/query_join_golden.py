@@ -98,6 +98,14 @@ def q19_left_out():
     return {"refusal %d" % i for i, row in enumerate(rows) if row[0] in query_cases.HAVING}
 
 
+def q20_left_out():
+    """The refusals the golden holds that docs/query.md section 20 changed: an expression is refused with a new hint (what to write is select *, EXPR as NAME), and two queries of
+    `select *,` are refused at the item after the comma: held by query_cases.py (EX_PINNED and the rows themselves) and tests/query_compute.sh."""
+    rows = query_cases.REFUSALS + query_cases.NOT_PINNED + query_cases.B_PINNED
+    moved = ("select * , a from 'f'", "select *, count(*) from 'f'")
+    return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] == "expression" or row[0] in moved}
+
+
 def digest(binary, p):
     """The md5 of (status, standard output, standard error; the answer read as the tool at the earlier pin wrote it, toolbox_pin.before), the path of the binary (a repair offers the invocation back, argv[0] first) written {BIN}."""
     b = binary.encode()

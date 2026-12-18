@@ -7,6 +7,33 @@ module qtext;
 // what to write instead (`query.unsupported`, kind 2). The words are the ones the reference front end of the tests uses (tests/conformance/query_ref.py): they are compared.
 
 pub fn expected(code: int) -> [] &static [byte] {
+    if code == 32 {
+        return "as NAME after an expression: the name of its column";
+    }
+    if code == 33 {
+        return "round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else";
+    }
+    if code == 34 {
+        return "a number of an expression: digits, a point and digits, no exponent";
+    }
+    if code == 35 {
+        return "::int or ::dec(S) after the column: an expression reads it as an exact number";
+    }
+    if code == 36 {
+        return "a typed column (c::int, c::dec(S)), a number, -, ( or round(";
+    }
+    if code == 37 {
+        return "at most 8 expressions after *";
+    }
+    if code == 38 {
+        return "a comma, then the fractional digits round keeps: 0 to 18";
+    }
+    if code == 71 {
+        return "a typed column (c::int, c::dec(S)), a number, -, ( or round( (a name that is a keyword is written \"like this\")";
+    }
+    if code == 39 {
+        return "at most 4 levels of parentheses in an expression (a round is one)";
+    }
     if code == 121 {
         return "and, then the upper bound of between";
     }
@@ -264,7 +291,7 @@ pub fn hint(code: int) -> [] &static [byte] {
         return "a column with an empty name is written by its position, #N";
     }
     if code == 61 {
-        return "no arithmetic or concatenation: a column is a column";
+        return "an expression is a column of select *, EXPR as NAME, which --compute writes (+ - * of typed columns and numbers, round(a / b, N)), beside no where, group by, having, order by or join: give its csv to a second call for those";
     }
     if code == 62 {
         return "count(*) counts rows and count(distinct col) counts values; count(col) would count the empty cells too, so it is not offered";

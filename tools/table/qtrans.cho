@@ -14,6 +14,10 @@ module qtrans;
 //
 //     9 --join (the path)   10 --on   11 --join-type (a word)   12 --join-prefix (the alias and a dot; empty for a semi or anti join)   13 --join-where   14 a copy of --where (section 1)
 //
+// or, for a statement with expressions (`select *, EXPR as NAME`, docs/query.md section 20), which has no join, two (`compute_text` and `compute_map` hand them over)
+//
+//     9 --compute   10 where each piece of it is in the query: `C,Q;` for each, C its offset in section 9 and Q in the query
+//
 // and `info` the integers (the slots below) and, after them, for a literal that may not fit its column, where it is in the --where text and in the query.
 
 import std.buffer;
@@ -123,6 +127,11 @@ pub fn i_maps() -> [] int {
 }
 
 pub fn i_header() -> [] int {
+    return 26;
+}
+
+// 1 when the statement has expressions (docs/query.md section 20): section 9 is then --compute and section 10 its map, and there is no join
+pub fn i_compute() -> [] int {
     return 25;
 }
 
@@ -663,6 +672,154 @@ fn put_info(info: vec.Vec[int], slot: int, value: int) -> [] vec.Vec[int] {
     return v;
 }
 
+// ---- --compute (docs/query.md section 20)
+
+// The digits of the number token `i` as a number (a scale or the N of a round: at most three digits, read by the parser).
+fn token_nat[&q, &m](q: &q [byte], m: &m [int], i: int) -> [] int {
+    var v = 0;
+    var j = qarena.tok_start(m, i);
+    while j < qarena.tok_end(m, i) {
+        v = v * 10 + int_of(q[j]) - 48;
+        j = j + 1;
+    }
+    return v;
+}
+
+// A name in --compute's quotes: 'name', a quote doubled.
+fn put_quoted[&h, &n](heap: &!h Heap, text0: buffer.Buffer, name: &n [byte]) -> [heap] buffer.Buffer {
+    var text = buffer.push(heap, text0, byte_of('\''));
+    var j = 0;
+    while j < len(name) {
+        text = buffer.push(heap, text, name[j]);
+        if int_of(name[j]) == 39 {
+            text = buffer.push(heap, text, byte_of('\''));
+        }
+        j = j + 1;
+    }
+    return buffer.push(heap, text, byte_of('\''));
+}
+
+// The type at the token `i` (`int`, or `dec ( S )`, read by the parser) written as --compute writes it, `:int` or `:dec(S)`. Answers the text and the token after the type.
+fn put_compute_type[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, q: &q [byte], m: &m [int], i: int) -> [heap] (buffer.Buffer, int) {
+    if qarena.tok_end(m, i) - qarena.tok_start(m, i) == 3 && bytes.to_lower(int_of(q[qarena.tok_start(m, i)])) == 'i' {
+        return (buffer.append(heap, text0, ":int"), i + 1);
+    }
+    var text = buffer.append(heap, text0, ":dec(");
+    text = buffer.push_nat(heap, text, token_nat(q, m, i + 2));
+    return (buffer.push(heap, text, byte_of(')')), i + 4);
+}
+
+// One `C,Q;` of the map.
+fn put_pair[&h](heap: &!h Heap, map0: buffer.Buffer, c: int, at: int) -> [heap] buffer.Buffer {
+    var map = buffer.push_nat(heap, map0, c);
+    map = buffer.push(heap, map, byte_of(','));
+    map = buffer.push_nat(heap, map, at);
+    return buffer.push(heap, map, byte_of(';'));
+}
+
+// The expressions as `NAME=EXPR;...`: a column `'name':int` (or `#N:dec(S)`), a number as written (a + of a sign before an operand left out), `round(T / F, N)` as `(T/F@N)`, any other
+// round as round(X,N). Answers the text and the map: for each piece, its offset in the definitions and its start in the query.
+fn put_compute[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, q: &q [byte], m: &m [int]) -> [heap] (buffer.Buffer, buffer.Buffer) {
+    var text = text0;
+    var map = buffer.empty(heap, 64);
+    var base = 0;
+    borrow text as &tr in {
+        base = buffer.size(tr);
+    }
+    var k = 0;
+    while k < m[qarena.s_citem_count()] {
+        let r = m[qarena.s_citems()] + 8 * k;
+        var here = 0;
+        borrow text as &hr in {
+            here = buffer.size(hr) - base;
+        }
+        if k > 0 {
+            text = buffer.push(heap, text, byte_of(';'));
+            here = here + 1;
+        }
+        let name_tok = m[r + 2];
+        map = put_pair(heap, map, here, qarena.tok_start(m, name_tok));
+        let name = decode_own(heap, q, m, name_tok);
+        borrow name as &nr in {
+            text = put_quoted(heap, text, buffer.bytes(nr));
+        }
+        buffer.drop(heap, name);
+        text = buffer.push(heap, text, byte_of('='));
+        var operand = false;
+        var i = m[r];
+        while i < m[r + 1] {
+            borrow text as &pr in {
+                here = buffer.size(pr) - base;
+            }
+            let kind = qarena.tok_kind(m, i);
+            let a = qarena.tok_start(m, i);
+            let b = qarena.tok_end(m, i);
+            let aux = qarena.tok_aux(m, i);
+            map = put_pair(heap, map, here, a);
+            if kind == qlex.t_num() {
+                var from = a;
+                if !operand && int_of(q[a]) == '+' {
+                    from = a + 1;
+                }
+                text = buffer.append(heap, text, q[from..b]);
+                operand = true;
+                i = i + 1;
+            } else if kind == qlex.t_sym() {
+                if aux == qlex.y_at() {
+                    text = buffer.push(heap, text, byte_of('@'));
+                } else if aux == qlex.y_bare_close() {
+                    // (the round of a division that needs no parentheses)
+                } else if aux == qlex.y_comma() {
+                    text = buffer.push(heap, text, byte_of(','));
+                } else {
+                    text = buffer.append(heap, text, q[a..b]);
+                }
+                operand = aux == qlex.y_close() || aux == qlex.y_bare_close();
+                i = i + 1;
+            } else if kind == qlex.t_id() && aux == 1 {
+                // round(T / F, N): (T/F@N)
+                text = buffer.push(heap, text, byte_of('('));
+                operand = false;
+                i = i + 2;
+            } else if kind == qlex.t_id() && aux == 3 {
+                operand = false;
+                i = i + 2;
+            } else if kind == qlex.t_id() && aux == 2 {
+                text = buffer.append(heap, text, "round(");
+                operand = false;
+                i = i + 2;
+            } else {
+                // a typed column: cast(c as T), or c::T
+                let cast = kind == qlex.t_id() && qparse.is_cast_at(q, m, i);
+                var c = i;
+                var ty = i + 2;
+                if cast {
+                    c = i + 2;
+                    ty = i + 4;
+                }
+                if qarena.tok_kind(m, c) == qlex.t_pos() {
+                    text = buffer.append(heap, text, q[qarena.tok_start(m, c)..qarena.tok_end(m, c)]);
+                } else {
+                    let col = decode_own(heap, q, m, c);
+                    borrow col as &cr in {
+                        text = put_quoted(heap, text, buffer.bytes(cr));
+                    }
+                    buffer.drop(heap, col);
+                }
+                let (t2, after) = put_compute_type(heap, text, q, m, ty);
+                text = t2;
+                i = after;
+                if cast {
+                    i = after + 1;
+                }
+                operand = true;
+            }
+        }
+        k = k + 1;
+    }
+    return (text, map);
+}
+
 // The flags of a statement that parsed, or the error of the one that does not make sense (set in `m`). Answers the text and the info.
 fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Buffer, info0: vec.Vec[int], want_map: bool) -> [heap] (buffer.Buffer, vec.Vec[int]) {
     var text = text0;
@@ -1115,7 +1272,17 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
         info = put_info(info, i_from_given(), 1);
         info = put_info(info, i_from(), m[qarena.s_offset_value()]);
     }
-    if star && n_conds == 0 && n_orders == 0 && !grouped {
+    if m[qarena.s_citem_count()] > 0 {
+        // 9 --compute, 10 its map
+        let (t5, map) = put_compute(heap, text, q, m);
+        text = put_zero(heap, t5);
+        borrow map as &mr in {
+            text = buffer.append(heap, text, buffer.bytes(mr));
+        }
+        buffer.drop(heap, map);
+        text = put_zero(heap, text);
+        info = put_info(info, i_compute(), 1);
+    } else if star && n_conds == 0 && n_orders == 0 && !grouped {
         info = put_info(info, i_rows(), 1);
     }
     if want_map {
@@ -1228,6 +1395,33 @@ pub fn status[&t](t: &t Translated) -> [] int {
 
 pub fn info_at[&t](t: &t Translated, slot: int) -> [] int {
     return vec.get(t.info, slot);
+}
+
+// The sections of a join (9 to 14) as one text, empty for a statement with none (or with expressions: then 9 and 10 are --compute's).
+pub fn join_text[&t](t: &t Translated) -> [] &t [byte] {
+    if info_at(t, i_compute()) == 1 {
+        let all = buffer.bytes(t.text);
+        return all[len(all)..len(all)];
+    }
+    return rest_from(t, 9);
+}
+
+// --compute of a statement with expressions (section 9), empty for one without.
+pub fn compute_text[&t](t: &t Translated) -> [] &t [byte] {
+    if info_at(t, i_compute()) == 1 {
+        return section(t, 9);
+    }
+    let all = buffer.bytes(t.text);
+    return all[len(all)..len(all)];
+}
+
+// The map of --compute (section 10), empty for a statement without expressions.
+pub fn compute_map[&t](t: &t Translated) -> [] &t [byte] {
+    if info_at(t, i_compute()) == 1 {
+        return section(t, 10);
+    }
+    let all = buffer.bytes(t.text);
+    return all[len(all)..len(all)];
 }
 
 // Section `k` of the text (see the top).

@@ -435,7 +435,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
     let table = spec.flag_table();
     let cap = cli.nat(args, parsed, table, "max-line-bytes");
     let most = cli.nat(args, parsed, table, "max-rows");
-    let text = cli.text(args, parsed, table, "compute");
+    let text = query.compute_text(tree);
     var e = errs;
     var names = buffer.empty(heap, 1);
     var hends = vec.empty(heap, 1, 0);
@@ -642,7 +642,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                                 }
                                 unbox_slice(heap, endsb);
                                 if cstatus != 0 {
-                                    e = refuse(heap, e, cstatus, coffset, 0, 0, 0, shown);
+                                    e = refuse(heap, e, cstatus, query.compute_at(tree, coffset), 0, 0, 0, shown);
                                     // 90: refused by the definitions and reported, which `finish.explain` leaves as it is and which keeps a document with no columns from being made
                                     a[engine.k_abort()] = 90;
                                     nd = 0;
@@ -797,7 +797,7 @@ pub fn read[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
                 }
             }
         } else {
-            e = refuse(heap, e, rstatus, 0, rrow, rline, rdef, shown);
+            e = refuse(heap, e, rstatus, query.compute_def_at(tree, rdef, 0), rrow, rline, rdef, shown);
         }
     }
     borrow names as &nr in {

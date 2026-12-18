@@ -59,6 +59,9 @@ pub res struct Query {
     // the text of `--having` (or what a query's `having` translates to): a --where expression over the answer's columns of a grouping, resolved in `frame.prepare` and decided in
     // `finish.finish_groups` (docs/filter.md, Groups). Empty when there is none
     htext: buffer.Buffer,
+    // the definitions of --compute, its flag's or a query's (docs/query.md section 20), and `F` for the flag's or `Q` and the map of where each piece of them is in the query
+    ctext: buffer.Buffer,
+    cmap: buffer.Buffer,
     // `--out` (docs/out.md): 0 the answer is written to standard output as it is made; N + 1 the csv or JSON-lines answer is held in memory, at most N bytes, and written to the file at the end
     hold: int,
     // `--skip-lines N` (docs/reader-options.md): N + 1, or 0 when it was not given; and the index among the arguments of the one holding the value of `--skip-prefix` with 2 * index + 1 when
@@ -82,11 +85,11 @@ pub fn empty[&h](heap: &!h Heap) -> [heap] Query {
     meta = vec.push(heap, meta, 0);
     meta = vec.push(heap, meta, 0);
     meta = vec.push(heap, meta, 0);
-    return Query { names: buffer.empty(heap, 64), nends: vec.empty(heap, 8, 0), nkinds: vec.empty(heap, 8, 0), conds: vec.empty(heap, 8, 0), lits: vec.empty(heap, 8, 0), ltext: buffer.empty(heap, 64), aggs: vec.empty(heap, 4, 0), meta: meta, gkinds: vec.push(heap, vec.push(heap, vec.empty(heap, 4, 0), 0), 0), sort: buffer.empty(heap, 1), flow: vec.empty(heap, 2, 0), rename: buffer.empty(heap, 1), jx: buffer.empty(heap, 1), wtext: buffer.empty(heap, 1), htext: buffer.empty(heap, 1), hold: 0, skip: 0, skipp: -1, syn: 0, nam: -1, dnames: buffer.empty(heap, 1), dtypes: vec.empty(heap, 2, 0) };
+    return Query { names: buffer.empty(heap, 64), nends: vec.empty(heap, 8, 0), nkinds: vec.empty(heap, 8, 0), conds: vec.empty(heap, 8, 0), lits: vec.empty(heap, 8, 0), ltext: buffer.empty(heap, 64), aggs: vec.empty(heap, 4, 0), meta: meta, gkinds: vec.push(heap, vec.push(heap, vec.empty(heap, 4, 0), 0), 0), sort: buffer.empty(heap, 1), flow: vec.empty(heap, 2, 0), rename: buffer.empty(heap, 1), jx: buffer.empty(heap, 1), wtext: buffer.empty(heap, 1), htext: buffer.empty(heap, 1), ctext: buffer.empty(heap, 1), cmap: buffer.empty(heap, 1), hold: 0, skip: 0, skipp: -1, syn: 0, nam: -1, dnames: buffer.empty(heap, 1), dtypes: vec.empty(heap, 2, 0) };
 }
 
 pub fn drop[&h](heap: &!h Heap, q: Query) -> [heap] int {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     buffer.drop(heap, names);
     vec.drop(heap, nends);
     vec.drop(heap, nkinds);
@@ -102,6 +105,8 @@ pub fn drop[&h](heap: &!h Heap, q: Query) -> [heap] int {
     buffer.drop(heap, jx);
     buffer.drop(heap, wtext);
     buffer.drop(heap, htext);
+    buffer.drop(heap, ctext);
+    buffer.drop(heap, cmap);
     buffer.drop(heap, dnames);
     vec.drop(heap, dtypes);
     return 0;
@@ -110,7 +115,7 @@ pub fn drop[&h](heap: &!h Heap, q: Query) -> [heap] int {
 // One more column reference: its bytes and its position (-1 for a name).
 // Answers its index.
 pub fn add_name[&h, &d](heap: &!h Heap, q: Query, given: &d [byte], position: int) -> [heap] (Query, int) {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var at = 0;
     borrow nends as &r in {
         at = vec.size(r);
@@ -120,37 +125,37 @@ pub fn add_name[&h, &d](heap: &!h Heap, q: Query, given: &d [byte], position: in
     borrow n as &r in {
         size = buffer.size(r);
     }
-    return (Query { names: n, nends: vec.push(heap, nends, size), nkinds: vec.push(heap, nkinds, position), conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes }, at);
+    return (Query { names: n, nends: vec.push(heap, nends, size), nkinds: vec.push(heap, nkinds, position), conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes }, at);
 }
 
 // meta[slot] += by (slot: 0 select, 1 conditions, 2 group, 3 aggregates).
 pub fn bump(q: Query, slot: int, by: int) -> [] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var m = meta;
     borrow mut m as &!w in {
         vec.set(w, slot, vec.get(w, slot) + by);
     }
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: m, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: m, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // One more `--order-by` key: the index of its name, and its flags.
 pub fn add_order[&h](heap: &!h Heap, q: Query, name: int, flags: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var m = vec.push(heap, meta, name);
     m = vec.push(heap, m, flags);
-    return bump(Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: m, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes }, 4, 1);
+    return bump(Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: m, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes }, 4, 1);
 }
 
 // One more `--group` column's type (in the order of the group names).
 pub fn add_gkind[&h](heap: &!h Heap, q: Query, kind: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var g = vec.push(heap, gkinds, kind);
     if kind != 0 {
         borrow mut g as &!gw in {
             vec.set(gw, 0, vec.get(gw, 0) + 1);
         }
     }
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: g, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: g, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // The type of group column `j` (0 when the plan gave none), without its unit.
@@ -173,43 +178,43 @@ pub fn gunit_at[&q](q: &q Query, j: int) -> [] int {
 
 // The label `--sort` names, kept in the plan so that it comes from the flag or from a query alike (empty when the plan has none).
 pub fn set_sort[&h, &d](heap: &!h Heap, q: Query, label: &d [byte]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: buffer.append(heap, sort, label), flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: buffer.append(heap, sort, label), flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // The text of `--rename` kept in the plan (it comes from the flag or from a query's `as` alike), and whether the plan has one. Read by `frame.prepare` only.
 pub fn set_rename[&h, &d](heap: &!h Heap, q: Query, text: &d [byte]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: buffer.append(heap, rename, text), jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: buffer.append(heap, rename, text), jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // The join of a query (see `jx` above) kept in the plan, once.
 pub fn with_jx[&h, &d](heap: &!h Heap, q: Query, text: &d [byte]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: buffer.append(heap, jx, text), wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: buffer.append(heap, jx, text), wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // The text of the join of a query, or empty.
 // The text of `--where` kept in the plan, once (it is what `--explain` writes the statement from).
 pub fn with_where_text[&h, &d](heap: &!h Heap, q: Query, text: &d [byte]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: buffer.append(heap, wtext, text), htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: buffer.append(heap, wtext, text), htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // The answer is held, at most `cap` bytes of it (`--out`): the readers copy it into the tally (engine.k_hold).
 pub fn with_hold(q: Query, cap: int) -> [] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: cap + 1, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: cap + 1, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn with_skip(q: Query, lines: int, prefix: int) -> [] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: lines, skipp: prefix, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: lines, skipp: prefix, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn with_syntax(q: Query, syntax: int, markers: int) -> [] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syntax, nam: markers, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syntax, nam: markers, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn syn_of[&q](q: &q Query) -> [] int {
@@ -239,12 +244,89 @@ pub fn where_text[&q](q: &q Query) -> [] &q [byte] {
 
 // The text of `--having` kept in the plan, once.
 pub fn with_having_text[&h, &d](heap: &!h Heap, q: Query, text: &d [byte]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: buffer.append(heap, htext, text), hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: buffer.append(heap, htext, text), ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn having_text[&q](q: &q Query) -> [] &q [byte] {
     return buffer.bytes(q.htext);
+}
+
+// --compute in the plan (docs/query.md section 20): the definitions, and `map` empty for the flag's or the map a query's translation wrote (`C,Q;` pairs: an offset in the
+// definitions and where that piece is in the query).
+pub fn with_compute[&h, &d, &e](heap: &!h Heap, q: Query, text: &d [byte], map: &e [byte]) -> [heap] Query {
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    var m2 = cmap;
+    if len(map) == 0 {
+        m2 = buffer.push(heap, m2, byte_of('F'));
+    } else {
+        m2 = buffer.push(heap, m2, byte_of('Q'));
+        m2 = buffer.append(heap, m2, map);
+    }
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: buffer.append(heap, ctext, text), cmap: m2, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+}
+
+// Whether the plan is --compute's, from the flag or a query.
+pub fn computing[&q](q: &q Query) -> [] bool {
+    return buffer.size(q.cmap) > 0;
+}
+
+pub fn compute_text[&q](q: &q Query) -> [] &q [byte] {
+    return buffer.bytes(q.ctext);
+}
+
+// Whether the definitions are a query's (then a refusal's offset is said in the query: `compute_at`).
+pub fn compute_of_query[&q](q: &q Query) -> [] bool {
+    return buffer.size(q.cmap) > 1;
+}
+
+// The offset of a refusal of --compute: the flag's as it is, a query's as the byte of the query where the piece at `at` of the definitions is (the last piece that begins at or before it).
+pub fn compute_at[&q](q: &q Query, at: int) -> [] int {
+    let m = buffer.bytes(q.cmap);
+    if len(m) < 2 {
+        return at;
+    }
+    var best = 0;
+    var i = 1;
+    while i < len(m) {
+        var c = 0;
+        while int_of(m[i]) != ',' {
+            c = c * 10 + int_of(m[i]) - 48;
+            i = i + 1;
+        }
+        i = i + 1;
+        var w = 0;
+        while int_of(m[i]) != ';' {
+            w = w * 10 + int_of(m[i]) - 48;
+            i = i + 1;
+        }
+        i = i + 1;
+        if c <= at {
+            best = w;
+        }
+    }
+    return best;
+}
+
+// The offset of a refusal of a row by the definition `def` (0 the first): the flag's offset `at` as it is, a query's the name of that definition in the query.
+pub fn compute_def_at[&q](q: &q Query, def: int, at: int) -> [] int {
+    if !compute_of_query(q) {
+        return at;
+    }
+    let t = buffer.bytes(q.ctext);
+    var seen = 0;
+    var quoted = false;
+    var i = 0;
+    while i < len(t) && seen < def {
+        let c = int_of(t[i]);
+        if c == 39 {
+            quoted = !quoted;
+        } else if c == ';' && !quoted {
+            seen = seen + 1;
+        }
+        i = i + 1;
+    }
+    return compute_at(q, i);
 }
 
 pub fn jx_text[&q](q: &q Query) -> [] &q [byte] {
@@ -271,12 +353,12 @@ pub fn report_kind[&q](q: &q Query) -> [] int {
 }
 
 pub fn set_reporting[&h](heap: &!h Heap, q: Query, kind: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var g = gkinds;
     borrow mut g as &!gw in {
         vec.set(gw, 1, kind);
     }
-    return add_order(heap, Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: g, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes }, 0, 0);
+    return add_order(heap, Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: g, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes }, 0, 0);
 }
 
 // How many `--group` columns are typed (the first element of `gkinds`), and one for each aggregate of a date type.
@@ -287,10 +369,10 @@ pub fn typed_groups[&q](q: &q Query) -> [] int {
 // `--top` and `--from` kept with the plan, after the order keys of `meta` (par.run needs them to know how many groups a page wants; they cannot be passed through
 // `read_file` without changing that function's code, which costs the one-thread reads of every plan 3 to 4 percent in cycles on Linux, docs/gap-groups.md).
 pub fn with_page[&h](heap: &!h Heap, q: Query, top: int, from: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var m = vec.push(heap, meta, top);
     m = vec.push(heap, m, from);
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: m, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: m, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // (`--top`, `--from`) as `with_page` left them, or (0, 0).
@@ -334,9 +416,9 @@ pub fn flow_at[&q](q: &q Query, k: int, which: int) -> [] int {
 
 // The program a parsed expression compiled to (`orparse`); an empty one for a conjunction.
 pub fn with_flow[&h, &v](heap: &!h Heap, q: Query, program: &v vec.Vec[int]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     vec.drop(heap, flow);
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: copy_vec(heap, program), rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: copy_vec(heap, program), rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn name_count[&q](q: &q Query) -> [] int {
@@ -466,7 +548,7 @@ pub fn type_conflict[&q, &c](q: &q Query, cols: &c [int]) -> [] (int, int, int) 
 
 // One more literal: its bytes (kept in `ltext`) and its integer value.
 pub fn add_lit[&h, &d](heap: &!h Heap, q: Query, given: &d [byte], value: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var t = ltext;
     var begin = 0;
     borrow t as &r in {
@@ -477,7 +559,7 @@ pub fn add_lit[&h, &d](heap: &!h Heap, q: Query, given: &d [byte], value: int) -
     l = vec.push(heap, l, begin + len(given));
     l = vec.push(heap, l, value);
     l = vec.push(heap, l, 0);
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: l, ltext: t, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: l, ltext: t, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn lit_count[&q](q: &q Query) -> [] int {
@@ -486,7 +568,7 @@ pub fn lit_count[&q](q: &q Query) -> [] int {
 
 // One more condition (the 7 integers above).
 pub fn add_cond[&h](heap: &!h Heap, q: Query, kind: int, as_int: int, op: int, name: int, first: int, many: int, offset: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var c = vec.push(heap, conds, kind);
     c = vec.push(heap, c, as_int);
     c = vec.push(heap, c, op);
@@ -494,12 +576,12 @@ pub fn add_cond[&h](heap: &!h Heap, q: Query, kind: int, as_int: int, op: int, n
     c = vec.push(heap, c, first);
     c = vec.push(heap, c, many);
     c = vec.push(heap, c, offset);
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: c, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: c, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 // One more aggregate: function code, name index (-1 for count), type and mean (see the top).
 pub fn add_agg[&h](heap: &!h Heap, q: Query, function: int, name: int, kind: int, mean: int) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var a = vec.push(heap, aggs, function);
     a = vec.push(heap, a, name);
     a = vec.push(heap, a, kind);
@@ -512,7 +594,7 @@ pub fn add_agg[&h](heap: &!h Heap, q: Query, function: int, name: int, kind: int
             vec.set(gw, 0, vec.get(gw, 0) + 1);
         }
     }
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: a, meta: meta, gkinds: g, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: a, meta: meta, gkinds: g, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dnames, dtypes: dtypes };
 }
 
 pub fn cond_at[&q](q: &q Query, k: int, field: int) -> [] int {
@@ -617,13 +699,13 @@ fn copy_buffer[&h, &b](heap: &!h Heap, from: &b buffer.Buffer) -> [heap] buffer.
 // The plan again, in memory of its own: a worker thread gets one, because the plan is
 // read by all of them and owned by none.
 pub fn duplicate[&h, &q](heap: &!h Heap, plan: &q Query) -> [heap] Query {
-    return Query { names: copy_buffer(heap, plan.names), nends: copy_vec(heap, plan.nends), nkinds: copy_vec(heap, plan.nkinds), conds: copy_vec(heap, plan.conds), lits: copy_vec(heap, plan.lits), ltext: copy_buffer(heap, plan.ltext), aggs: copy_vec(heap, plan.aggs), meta: copy_vec(heap, plan.meta), gkinds: copy_vec(heap, plan.gkinds), sort: copy_buffer(heap, plan.sort), flow: copy_vec(heap, plan.flow), rename: copy_buffer(heap, plan.rename), jx: copy_buffer(heap, plan.jx), wtext: copy_buffer(heap, plan.wtext), htext: copy_buffer(heap, plan.htext), hold: plan.hold, skip: plan.skip, skipp: plan.skipp, syn: plan.syn, nam: plan.nam, dnames: copy_buffer(heap, plan.dnames), dtypes: copy_vec(heap, plan.dtypes) };
+    return Query { names: copy_buffer(heap, plan.names), nends: copy_vec(heap, plan.nends), nkinds: copy_vec(heap, plan.nkinds), conds: copy_vec(heap, plan.conds), lits: copy_vec(heap, plan.lits), ltext: copy_buffer(heap, plan.ltext), aggs: copy_vec(heap, plan.aggs), meta: copy_vec(heap, plan.meta), gkinds: copy_vec(heap, plan.gkinds), sort: copy_buffer(heap, plan.sort), flow: copy_vec(heap, plan.flow), rename: copy_buffer(heap, plan.rename), jx: copy_buffer(heap, plan.jx), wtext: copy_buffer(heap, plan.wtext), htext: copy_buffer(heap, plan.htext), ctext: copy_buffer(heap, plan.ctext), cmap: copy_buffer(heap, plan.cmap), hold: plan.hold, skip: plan.skip, skipp: plan.skipp, syn: plan.syn, nam: plan.nam, dnames: copy_buffer(heap, plan.dnames), dtypes: copy_vec(heap, plan.dtypes) };
 }
 
 // The plan with the types a file says its columns are (docs/parquet.md section 1): `header` the names one after another, `ends` where each ends, `kinds` the type of
 // each as `conds` writes one (0 for a column whose type is text, or not one a mention can have). A mention with no type of its own takes its column's, `default_of`.
 pub fn with_defaults[&h, &n, &e, &k](heap: &!h Heap, q: Query, header: &n [byte], ends: &e vec.Vec[int], kinds: &k vec.Vec[int]) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = q;
     var dn = buffer.append(heap, dnames, header);
     var dt = dtypes;
     var c = 0;
@@ -632,7 +714,7 @@ pub fn with_defaults[&h, &n, &e, &k](heap: &!h Heap, q: Query, header: &n [byte]
         dt = vec.push(heap, dt, vec.get(kinds, c));
         c = c + 1;
     }
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dn, dtypes: dt };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dn, dtypes: dt };
 }
 
 // The type a mention with none of its own takes: its column's, as `with_defaults` was told it, found as `plan.resolve` finds a column (`position` 1 or more is the
@@ -681,7 +763,7 @@ pub fn default_at[&q](q: &q Query, k: int) -> [] int {
 
 // `into` with the file types of `from`, for a plan that is read again from its text (qsql.cho).
 pub fn copy_defaults[&h, &q](heap: &!h Heap, into: Query, from: &q Query) -> [heap] Query {
-    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, hold, skip, skipp, syn, nam, dnames, dtypes } = into;
+    let Query { names, nends, nkinds, conds, lits, ltext, aggs, meta, gkinds, sort, flow, rename, jx, wtext, htext, ctext, cmap, hold, skip, skipp, syn, nam, dnames, dtypes } = into;
     var dn = buffer.append(heap, dnames, buffer.bytes(from.dnames));
     var dt = dtypes;
     var i = 0;
@@ -689,5 +771,5 @@ pub fn copy_defaults[&h, &q](heap: &!h Heap, into: Query, from: &q Query) -> [he
         dt = vec.push(heap, dt, vec.get(from.dtypes, i));
         i = i + 1;
     }
-    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dn, dtypes: dt };
+    return Query { names: names, nends: nends, nkinds: nkinds, conds: conds, lits: lits, ltext: ltext, aggs: aggs, meta: meta, gkinds: gkinds, sort: sort, flow: flow, rename: rename, jx: jx, wtext: wtext, htext: htext, ctext: ctext, cmap: cmap, hold: hold, skip: skip, skipp: skipp, syn: syn, nam: nam, dnames: dn, dtypes: dt };
 }

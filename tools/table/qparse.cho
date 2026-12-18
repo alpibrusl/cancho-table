@@ -558,6 +558,206 @@ fn agg_call[&q, &m](q: &q [byte], m: &!m [int], r: int) -> [] int {
     return 0;
 }
 
+// Whether the token `i` is the word cast before a parenthesis (cast is a keyword: a column of that name is written "cast").
+pub fn is_cast_at[&q, &m](q: &q [byte], m: &m [int], i: int) -> [] bool {
+    return qarena.tok_kind(m, i) == qlex.t_id() && lower_eq(q, qarena.tok_start(m, i), qarena.tok_end(m, i), "cast") && qarena.tok_kind(m, i + 1) == qlex.t_sym() && qarena.tok_aux(m, i + 1) == qlex.y_open();
+}
+
+// ---- the expressions of the select list (docs/query.md section 20): `select *, EXPR as NAME, ...`, which `--compute` writes. An expression is + - * of typed columns, numbers,
+// parentheses and round(X, N); a division is written round(T / F, N), the quotient rounded half to even to N digits (`T / F @ N` of --compute), and is nowhere else.
+
+// Whether the token `d` ahead is a number written with a sign: after an operand its sign is the operator (`a::int -1` is a minus one).
+fn signed_number[&q, &m](q: &q [byte], m: &m [int], d: int) -> [] bool {
+    let i = tk(m, d);
+    if qarena.tok_kind(m, i) != qlex.t_num() {
+        return false;
+    }
+    let c = int_of(q[qarena.tok_start(m, i)]);
+    return c == '+' || c == '-';
+}
+
+// A number of an expression: digits, a point and digits (or a point and digits); no exponent, no point last.
+fn plain_number[&q, &m](q: &q [byte], m: &m [int], i: int) -> [] bool {
+    let a = qarena.tok_start(m, i);
+    let b = qarena.tok_end(m, i);
+    var j = a;
+    while j < b {
+        let c = int_of(q[j]);
+        if c == 'e' || c == 'E' {
+            return false;
+        }
+        j = j + 1;
+    }
+    return int_of(q[b - 1]) != '.';
+}
+
+// A factor: - FACTOR, a number, ( EXPR ), round(EXPR, N), or a typed column (c::int, c::dec(S), cast(c as int)). `depth` is the parentheses around it, round's included: at most 4.
+fn factor[&q, &m](q: &q [byte], m: &!m [int], depth: int, first: bool) -> [] int {
+    if eat_sym(m, qlex.y_minus()) {
+        return factor(q, m, depth, false);
+    }
+    let i = tk(m, 0);
+    let at = start_of(m, 0);
+    let kind = qarena.tok_kind(m, i);
+    if kind == qlex.t_num() {
+        if !plain_number(q, m, i) {
+            return qarena.fail(m, 1, 34, at);
+        }
+        step(m);
+        return 0;
+    }
+    if is_sym(m, 0, qlex.y_open()) {
+        if depth >= 4 {
+            return qarena.fail(m, 1, 39, at);
+        }
+        step(m);
+        let (s, d) = expr(q, m, depth + 1, false);
+        if s != 0 {
+            return 1;
+        }
+        return expect_sym(m, qlex.y_close(), 8);
+    }
+    if is_word(q, m, 0, "round") && is_sym(m, 1, qlex.y_open()) {
+        if depth >= 4 {
+            return qarena.fail(m, 1, 39, at);
+        }
+        step(m);
+        step(m);
+        let (s, d) = expr(q, m, depth + 1, true);
+        if s != 0 {
+            return 1;
+        }
+        let comma = tk(m, 0);
+        if !eat_sym(m, qlex.y_comma()) {
+            return qarena.fail(m, 1, 38, start_of(m, 0));
+        }
+        if natural(q, m, 38, 18) < 0 {
+            return 1;
+        }
+        let close = tk(m, 0);
+        if expect_sym(m, qlex.y_close(), 8) != 0 {
+            return 1;
+        }
+        // the round of a division is `T / F @ N`: its word, its comma and its parenthesis say so to the translation, which writes it in parentheses unless it is the first factor
+        // of its term (after a * it would take the product before it as its T)
+        if d >= 0 {
+            m[qarena.tokens_at() + 4 * i + 3] = 1;
+            m[qarena.tokens_at() + 4 * comma + 3] = qlex.y_at();
+            if first {
+                m[qarena.tokens_at() + 4 * i + 3] = 3;
+                m[qarena.tokens_at() + 4 * close + 3] = qlex.y_bare_close();
+            }
+        } else {
+            m[qarena.tokens_at() + 4 * i + 3] = 2;
+        }
+        return 0;
+    }
+    let cast = is_word(q, m, 0, "cast") && is_sym(m, 1, qlex.y_open());
+    if !cast && (kind == qlex.t_id() || kind == qlex.t_qid() || kind == qlex.t_pos()) {
+        if is_sym(m, 1, qlex.y_open()) {
+            return qarena.fail(m, 1, 36, at);
+        }
+    } else if !cast {
+        return qarena.fail(m, 1, 36, at);
+    }
+    let (c, t) = typed(q, m, 36, 71);
+    if c < 0 {
+        return 1;
+    }
+    if t == 0 || t > 20 {
+        return qarena.fail(m, 1, 35, at);
+    }
+    return 0;
+}
+
+// A term: factors joined by * and, only as the argument of a round (`div`) and only as its last operation, one /. Answers 0 or 1, and where the / is (-1 for none).
+fn term[&q, &m](q: &q [byte], m: &!m [int], depth: int, div: bool) -> [] (int, int) {
+    if factor(q, m, depth, true) != 0 {
+        return (1, 0 - 1);
+    }
+    var slash = 0 - 1;
+    var more = true;
+    while more {
+        if is_sym(m, 0, qlex.y_star()) || is_sym(m, 0, qlex.y_slash()) {
+            let here = start_of(m, 0);
+            if slash >= 0 {
+                return (qarena.fail(m, 1, 33, slash), 0 - 1);
+            }
+            if is_sym(m, 0, qlex.y_slash()) {
+                if !div {
+                    return (qarena.fail(m, 1, 33, here), 0 - 1);
+                }
+                slash = here;
+            }
+            step(m);
+            if factor(q, m, depth, false) != 0 {
+                return (1, 0 - 1);
+            }
+        } else {
+            more = false;
+        }
+    }
+    return (0, slash);
+}
+
+// An expression: terms joined by + and - (a number with a sign after a term is the sign and the number). `div` as for `term`, for the first term only, and the / must then be last.
+fn expr[&q, &m](q: &q [byte], m: &!m [int], depth: int, div: bool) -> [] (int, int) {
+    let (s, slash) = term(q, m, depth, div);
+    if s != 0 {
+        return (1, 0 - 1);
+    }
+    while is_sym(m, 0, qlex.y_plus()) || is_sym(m, 0, qlex.y_minus()) || signed_number(q, m, 0) {
+        if slash >= 0 {
+            return (qarena.fail(m, 1, 33, slash), 0 - 1);
+        }
+        if !signed_number(q, m, 0) {
+            step(m);
+        }
+        let (s2, d2) = term(q, m, depth, false);
+        if s2 != 0 {
+            return (1, 0 - 1);
+        }
+    }
+    return (0, slash);
+}
+
+// The expressions after `select *,`: EXPR as NAME, at most 8 (the definitions --compute has). A record is [the first token, the token after the expression, the name's token, the start].
+fn computed[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
+    m[qarena.s_citems()] = m[qarena.s_rec_base()];
+    var n = 0;
+    var more = true;
+    while more {
+        if n == 8 {
+            return qarena.fail(m, 1, 37, start_of(m, 0));
+        }
+        let r = record(m);
+        n = n + 1;
+        m[r] = tk(m, 0);
+        m[r + 3] = start_of(m, 0);
+        m[qarena.s_in_expr()] = 1;
+        let (s, d) = expr(q, m, 0, false);
+        if s != 0 {
+            return 1;
+        }
+        m[qarena.s_in_expr()] = 0;
+        m[r + 1] = tk(m, 0);
+        if !eat_word(q, m, "as") {
+            return qarena.fail(m, 1, 32, start_of(m, 0));
+        }
+        let i = tk(m, 0);
+        let kind = qarena.tok_kind(m, i);
+        if kind == qlex.t_id() && !keyword(q, m, i) || kind == qlex.t_qid() {
+            step(m);
+            m[r + 2] = i;
+        } else {
+            return qarena.fail(m, 1, 31, qarena.tok_start(m, i));
+        }
+        more = eat_sym(m, qlex.y_comma());
+    }
+    m[qarena.s_citem_count()] = n;
+    return 0;
+}
+
 // The select list: `*`, or items (a column, or an aggregate), the first record at s_items.
 fn items[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
     m[qarena.s_items()] = m[qarena.s_rec_base()];
@@ -567,6 +767,9 @@ fn items[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
         m[r + 1] = 0;
         m[r + 5] = start_of(m, 0 - 1);
         m[qarena.s_item_count()] = 1;
+        if eat_sym(m, qlex.y_comma()) {
+            return computed(q, m);
+        }
         return 0;
     }
     var n = 0;
@@ -585,6 +788,10 @@ fn items[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
                 return 1;
             }
             if t != 0 {
+                if is_sym(m, 0, qlex.y_plus()) || is_sym(m, 0, qlex.y_minus()) || is_sym(m, 0, qlex.y_star()) || is_sym(m, 0, qlex.y_slash()) || signed_number(q, m, 0) {
+                    // an expression in a select list without `*,` (docs/query.md section 20)
+                    return qarena.fail(m, 2, 61, start_of(m, 0));
+                }
                 return qarena.fail(m, 2, 63, at);
             }
             m[r] = 0;
@@ -1446,6 +1653,10 @@ pub fn statement[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
         } else {
             return qarena.fail(m, 1, 6, a);
         }
+        if m[qarena.s_citem_count()] > 0 && m[qarena.s_join()] == 1 {
+            // an expression is a column --compute writes, and --compute reads one file (docs/query.md section 20)
+            return qarena.fail(m, 2, 61, start_of(m, 0));
+        }
         if m[qarena.s_join()] == 1 {
             if join_head(q, m) != 0 {
                 return 1;
@@ -1454,6 +1665,10 @@ pub fn statement[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
             return qarena.fail(m, 2, 67, start_of(m, 0));
         }
         m[qarena.s_clause()] = 2;
+    }
+    if m[qarena.s_citem_count()] > 0 && (is_word(q, m, 0, "where") || is_word(q, m, 0, "group") || is_word(q, m, 0, "having") || is_word(q, m, 0, "order")) {
+        // --compute takes none of the flags that shape rows or groups: a second call over its csv does (docs/query.md section 20)
+        return qarena.fail(m, 2, 61, start_of(m, 0));
     }
     if eat_word(q, m, "where") {
         if conditions(q, m) != 0 {

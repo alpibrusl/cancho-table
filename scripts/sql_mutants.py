@@ -19,7 +19,7 @@ MUTANTS = [
     # names
     ("a keyword is written bare", "qsql.cho", "    return !word_in(qparse.reserved(), name) &&", "    return true || !word_in(qparse.reserved(), name) &&"),
     ("a function name is written bare", "qsql.cho", "&& !word_in(qparse.functions(), name) &&", "&& !word_in(qparse.functions(), name) || true &&"),
-    ("a quote in a name is not doubled", "qsql.cho", "        if int_of(name[k]) == 34 {", "        if int_of(name[k]) == 35 {"),
+    ("a quote in a name is not doubled", "qsql.cho", "    b = buffer.push(heap, b, byte_of(34));\n    var k = 0;\n    while k < len(name) {\n        if int_of(name[k]) == 34 {", "    b = buffer.push(heap, b, byte_of(34));\n    var k = 0;\n    while k < len(name) {\n        if int_of(name[k]) == 35 {"),
     ("a position is written as a name", "qsql.cho", "    if position >= 0 {\n        b = buffer.push(heap, b, byte_of('#'));", "    if position >= 100000 {\n        b = buffer.push(heap, b, byte_of('#'));"),
     # types and values
     ("an integer is cast as a float", "qsql.cho", "    if t == 1 {\n        return buffer.append(heap, b, \"int\");", "    if t == 1 {\n        return buffer.append(heap, b, \"float\");"),

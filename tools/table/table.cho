@@ -2441,13 +2441,13 @@ fn read_any[&h, &g, &p, &f, &s, &i, &q, &fs, &rt, &rl, &fu](heap: &!h Heap, args
     if as_json && pqread.is_it(args, parsed) {
         return pqread.read(heap, args, parsed, file, shown, io, fs, root, rel, full, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
     }
-    if as_json && cli.has(parsed, flag_table(), "compute") {
+    if as_json && query.computing(tree) {
         return computej.read(heap, args, parsed, file, stdin, shown, io, fs, root, rel, full, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
     }
     if as_json {
         return jsonl.read(heap, args, parsed, file, stdin, shown, io, fs, root, rel, full, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
     }
-    if cli.has(parsed, flag_table(), "compute") {
+    if query.computing(tree) {
         return compute.read(heap, args, parsed, file, shown, io, fs, root, rel, full, stdin, delim, mode, as_csv, from, limit, budget, top, tree, names_at, errs);
     }
     // a call with a reader option (`--skip-lines`, `--skip-prefix`, `--na`, `--decimal`, `--thousands`) runs the loops made for them (scripts/readopt.py); the plain loops are what `main` has
@@ -2643,7 +2643,7 @@ fn file_types[&h, &g, &f, &x](heap: &!h Heap, args: &g Args, fs: &f Fs(""), inp:
     return (names, ends, kinds);
 }
 
-fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s10](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, fs: &f Fs(""), io: &!i Io, errs: fail.Errors, inp: inputs.Inputs, select_t: &s1 [byte], where_t: &s2 [byte], group_t: &s3 [byte], agg_t: &s4 [byte], order_t: &s5 [byte], sort_t: &s6 [byte], source_t: &s7 [byte], rename_t: &s8 [byte], jx_t: &s9 [byte], having_t: &s10 [byte]) -> [heap, args, fs_read(""), dir_read, io_read, io_write, err_write, conc, dir_write, file_write, file_read] int {
+fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s10, &s11, &s12](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, fs: &f Fs(""), io: &!i Io, errs: fail.Errors, inp: inputs.Inputs, select_t: &s1 [byte], where_t: &s2 [byte], group_t: &s3 [byte], agg_t: &s4 [byte], order_t: &s5 [byte], sort_t: &s6 [byte], source_t: &s7 [byte], rename_t: &s8 [byte], jx_t: &s9 [byte], having_t: &s10 [byte], compute_t: &s11 [byte], cmap_t: &s12 [byte]) -> [heap, args, fs_read(""), dir_read, io_read, io_write, err_write, conc, dir_write, file_write, file_read] int {
     let table = flag_table();
     var e = errs;
     let form = inp.format_text;
@@ -2657,7 +2657,9 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s
     let has_order = inp.has_order;
     let has_report = inp.has_report;
     let grouped = has_group || has_agg;
-    let computing = cli.has(parsed, table, "compute");
+    // --compute: the flag, or the expressions of a query (docs/query.md section 20), which the translation wrote with no clause beside them
+    let flag_compute = cli.has(parsed, table, "compute");
+    let computing = flag_compute || len(compute_t) > 0;
     var mode = 0;
     if grouped {
         mode = 2;
@@ -2771,7 +2773,7 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s
     if inp.has_rows && (has_select || has_where || grouped || has_order || has_report) {
         e = flags.problem(heap, e, "args.conflict", "--rows is every row and every column, with no condition, selection, grouping or order", "drop --rows, or drop the flags that say more", "--rows --select --where --group --agg --order-by --report");
     }
-    if computing && (has_select || has_where || grouped || has_order || has_report || inp.has_rows || inp.has_join || inp.has_query || inp.has_sort || inp.has_top || inp.has_rename || cli.has(parsed, table, "skip-lines") || cli.has(parsed, table, "skip-prefix") || cli.has(parsed, table, "na") || cli.has(parsed, table, "decimal") || cli.has(parsed, table, "thousands")) {
+    if computing && (has_select || has_where || grouped || has_order || has_report || inp.has_rows || inp.has_join || inp.has_query && flag_compute || inp.has_sort || inp.has_top || inp.has_rename || cli.has(parsed, table, "skip-lines") || cli.has(parsed, table, "skip-prefix") || cli.has(parsed, table, "na") || cli.has(parsed, table, "decimal") || cli.has(parsed, table, "thousands")) {
         e = compute.problem(heap, e, "--compute adds columns to the rows of a file and takes none of the flags that shape rows or groups, JSON lines or a reader option", "compute first and write CSV, then give that to a second call with the flags", "--compute --select --where --group --agg --order-by --report --rows --join --query --sort --top --rename");
     }
     if !has_report && !grouped && (inp.has_sort || inp.has_top && !has_order) {
@@ -2929,6 +2931,11 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s
             e = qrefuse.having_literals(heap, e, inp.query_text, htr, having_t);
         }
         tree = query.with_having_text(heap, tree, having_t);
+    }
+    if flag_compute {
+        tree = query.with_compute(heap, tree, cli.text(args, parsed, table, "compute"), "");
+    } else if len(compute_t) > 0 {
+        tree = query.with_compute(heap, tree, compute_t, cmap_t);
     }
     if len(jx_t) > 0 {
         // a join that the query says: the join code reads its flags from the plan (jxsrc.cho)
@@ -3405,7 +3412,7 @@ fn query_body[&h, &g, &p, &f, &i](heap: &!h Heap, args: &g Args, parsed: &p cli.
     var status = 0;
     borrow tr as &t in {
         let planned = inputs.for_query(inp, t);
-        status = plan_body(heap, args, parsed, fs, io, e, planned, qtrans.section(t, 0), qtrans.section(t, 1), qtrans.section(t, 2), qtrans.section(t, 3), qtrans.section(t, 4), qtrans.section(t, 5), qtrans.section(t, 6), qtrans.section(t, 7), qtrans.rest_from(t, 9), qtrans.section(t, 8));
+        status = plan_body(heap, args, parsed, fs, io, e, planned, qtrans.section(t, 0), qtrans.section(t, 1), qtrans.section(t, 2), qtrans.section(t, 3), qtrans.section(t, 4), qtrans.section(t, 5), qtrans.section(t, 6), qtrans.section(t, 7), qtrans.join_text(t), qtrans.section(t, 8), qtrans.compute_text(t), qtrans.compute_map(t));
     }
     qtrans.drop(heap, tr);
     return status;
@@ -3417,7 +3424,7 @@ fn body[&h, &g, &p, &f, &i](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed
     if inp.has_query {
         return query_body(heap, args, parsed, fs, io, errs, inp);
     }
-    return plan_body(heap, args, parsed, fs, io, errs, inp, inp.select_text, inp.where_text, inp.group_text, inp.agg_text, inp.order_text, inp.sort_text, "", inp.rename_text, "", "");
+    return plan_body(heap, args, parsed, fs, io, errs, inp, inp.select_text, inp.where_text, inp.group_text, inp.agg_text, inp.order_text, inp.sort_text, "", inp.rename_text, "", "", "", "");
 }
 
 // Whether an argument says `--join-type right` (or `--join-type=right`). The parser does not keep a flag whose value it refused, so the arguments are read again, up to `--`; it is asked only when the parse

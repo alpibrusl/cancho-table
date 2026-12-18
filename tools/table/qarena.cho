@@ -236,6 +236,20 @@ pub fn s_having_at() -> [] int {
     return 51;
 }
 
+// 1 while an expression of the select list is read: a syntax error there is the expression's, not an operator out of place
+pub fn s_in_expr() -> [] int {
+    return 52;
+}
+
+// the expressions after `select *,` (docs/query.md section 20): the first record and how many; a record is [the first token, the token after the last, the token of the name, the start]
+pub fn s_citems() -> [] int {
+    return 53;
+}
+
+pub fn s_citem_count() -> [] int {
+    return 54;
+}
+
 pub fn tokens_at() -> [] int {
     return 64;
 }
@@ -252,11 +266,31 @@ pub fn rec_base_for(n: int) -> [] int {
 // The first error is the one kept. Answers 1 (an error is set).
 pub fn fail[&m](m: &!m [int], kind: int, code: int, at: int) -> [] int {
     if m[s_code()] == 0 {
+        if kind == 1 && m[s_in_expr()] == 0 && operator_at(m, at) {
+            // a `+ - /` where no expression is read: refused as the lexer refused it before expressions were read (docs/query.md section 20)
+            m[s_kind()] = 2;
+            m[s_code()] = 61;
+            m[s_offset()] = at;
+            return 1;
+        }
         m[s_kind()] = kind;
         m[s_code()] = code;
         m[s_offset()] = at;
     }
     return 1;
+}
+
+// Whether a token `+`, `-` or `/` begins at byte `at` (the SYM kind 6 and the aux 15, 16, 17 of qlex, which imports this module).
+fn operator_at[&m](m: &m [int], at: int) -> [] bool {
+    var i = 0;
+    while i < m[s_tokens()] {
+        if tok_start(m, i) == at {
+            let x = tok_aux(m, i);
+            return tok_kind(m, i) == 6 && (x == 15 || x == 16 || x == 17);
+        }
+        i = i + 1;
+    }
+    return false;
 }
 
 pub fn failed[&m](m: &m [int]) -> [] bool {

@@ -17,7 +17,7 @@ import mutlib  # noqa: E402
 TESTS = ["test_compute", "test_rules", "test_describe", "test_skill"]
 
 MUTANTS = [
-    ("the stage is not dispatched", "table.cho", 'if cli.has(parsed, flag_table(), "compute") {', 'if false {'),
+    ("the stage is not dispatched", "table.cho", 'if query.computing(tree) {\n        return compute.read(', 'if false {\n        return compute.read('),
     ("the frame is made without the computed names", "compute.cho", "ncols + nd, mode, delim", "ncols, mode, delim"),
     ("a computed cell starts one byte late", "compute.cho", "contents(cw2)[3 * (ncols + d)] = start;", "contents(cw2)[3 * (ncols + d)] = start + 1;"),
     ("a computed cell is empty", "compute.cho", "contents(cw2)[3 * (ncols + d) + 1] = end;", "contents(cw2)[3 * (ncols + d) + 1] = start;"),
@@ -27,7 +27,7 @@ MUTANTS = [
     ("the copy keeps the previous row", "compute.cho", "    borrow mut copy2 as &!cw in {\n        buffer.clear(cw);\n    }\n", ""),
     ("the definition's name is not unescaped", "compute.cho", "names = cexpr.name_of(heap, names, text, contents(pr), d);", "names = buffer.append(heap, names, \"x\");"),
     ("standard input is read as the empty file", "table.cho", "rel, full, stdin, delim,", "rel, full, false, delim,"),
-    ("JSON lines are not given to the stage", "table.cho", 'if as_json && cli.has(parsed, flag_table(), "compute") {', "if false {"),
+    ("JSON lines are not given to the stage", "table.cho", 'if as_json && query.computing(tree) {', "if false {"),
     ("JSON lines: the frame is made without the computed names", "computej.cho", "nfields + nd, mode, delim", "nfields, mode, delim"),
     ("JSON lines: a refused row goes on reading", "computej.cho", "rline = number;\n                                                                    going = false;", "rline = number;"),
     ("JSON lines: a refused definition is not reported as abort", "computej.cho", "            a[engine.k_abort()] = 90;\n            nd = 0;", "            nd = 0;"),

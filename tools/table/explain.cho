@@ -1218,20 +1218,26 @@ pub fn conclude[&h, &g, &p, &s, &j](heap: &!h Heap, args: &g Args, parsed: &p cl
     var stage = buffer.empty(heap, 1);
     var stage_rules = buffer.empty(heap, 1);
     var stage_labels = buffer.empty(heap, 1);
-    if cli.has(parsed, table, "compute") && got {
+    var comp = false;
+    borrow tree0 as &tc in {
+        comp = query.computing(tc);
+    }
+    if comp && got {
         var cstatus = 0;
         var coffset = 0;
-        borrow names as &nr in {
-            borrow ends as &er in {
-                let (s1, o1, b1, b2, b3) = computex.plan(heap, cli.text(args, parsed, table, "compute"), nr, er);
-                cstatus = s1;
-                coffset = o1;
-                buffer.drop(heap, stage);
-                buffer.drop(heap, stage_rules);
-                buffer.drop(heap, stage_labels);
-                stage = b1;
-                stage_rules = b2;
-                stage_labels = b3;
+        borrow tree0 as &tc2 in {
+            borrow names as &nr in {
+                borrow ends as &er in {
+                    let (s1, o1, b1, b2, b3) = computex.plan(heap, query.compute_text(tc2), nr, er);
+                    cstatus = s1;
+                    coffset = query.compute_at(tc2, o1);
+                    buffer.drop(heap, stage);
+                    buffer.drop(heap, stage_rules);
+                    buffer.drop(heap, stage_labels);
+                    stage = b1;
+                    stage_rules = b2;
+                    stage_labels = b3;
+                }
             }
         }
         if cstatus != 0 {

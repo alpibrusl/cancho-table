@@ -22,7 +22,7 @@ PINNED = [
     ('select ,a', 'syntax', 7, 'a column, *, or an aggregate: count(*), sum(x), min(x), max(x), mean(x), count(distinct x)'),
     ('select a,', 'syntax', 9, 'a column, *, or an aggregate: count(*), sum(x), min(x), max(x), mean(x), count(distinct x)'),
     ("select a, from 'f'", 'syntax', 10, 'a column, *, or an aggregate: count(*), sum(x), min(x), max(x), mean(x), count(distinct x) (a name that is a keyword is written "like this")'),
-    ("select * , a from 'f'", 'syntax', 9, 'the end of the query (one statement)'),
+    ("select * , a from 'f'", 'syntax', 11, '::int or ::dec(S) after the column: an expression reads it as an exact number'),
     ("select a as b from 'f'", 'unsupported', 9, 'alias'),
     ("select a b from 'f'", 'syntax', 9, 'the end of the query (one statement)'),
     ("select count(a) from 'f'", 'unsupported', 13, 'count-column'),
@@ -139,7 +139,7 @@ PINNED = [
     ("select count(*), a from 'f' group by a", 'group-mismatch', 17, 'the select list is the group by columns in the same order, then the aggregates', 'count(*), a', 'a'),
     ("select a, count(*), b from 'f' group by a", 'group-mismatch', 7, 'the select list is the group by columns in the same order, then the aggregates', 'a, count(*), b', 'a'),
     ("select * from 'f' group by a", 'group-mismatch', 7, 'the group columns then the aggregates, not *', '*', 'a'),
-    ("select *, count(*) from 'f'", 'syntax', 8, 'the end of the query (one statement)'),
+    ("select *, count(*) from 'f'", 'syntax', 10, 'a typed column (c::int, c::dec(S)), a number, -, ( or round('),
     ("select a, count(*) from 'f'", 'group-mismatch', 7, 'the select list is the group by columns in the same order, then the aggregates', 'a, count(*)', ''),
     ("select a, count(*) from 'f' group by b", 'group-mismatch', 7, 'the select list is the group by columns in the same order, then the aggregates', 'a, count(*)', 'b'),
     ("select a, b, count(*) from 'f' group by b, a", 'group-mismatch', 7, 'the select list is the group by columns in the same order, then the aggregates', 'a, b, count(*)', 'b, a'),
@@ -270,7 +270,36 @@ HV_PINNED = [
     ("select a, count(*) from 'f' group by a order by a having count(*) > 1", 'syntax', 50, 'the end of the query (one statement)'),
     ("select a, count(*) from 'f' where count(*) > 1 group by a", 'syntax', 39, '= != <> < <= > >= contains in'),
 ]
-ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN and r[0] not in HAVING] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED + HV_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
+# section 20: the expressions of select *, EXPR as NAME (two rows of PINNED, `select * , a` and `select *, count(*)`, were refused at the comma and are now refused at the item after it)
+EX_PINNED = [
+    ("select *, a * 2 as t from 'f'", 'syntax', 10, '::int or ::dec(S) after the column: an expression reads it as an exact number'),
+    ("select *, a::int / 2 as t from 'f'", 'syntax', 17, 'round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else'),
+    ("select *, round(a::int / b::int * 2, 1) as t from 'f'", 'syntax', 23, 'round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else'),
+    ("select *, round(a::int / b::int + 1, 1) as t from 'f'", 'syntax', 23, 'round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else'),
+    ("select *, a::int * 2 from 'f'", 'syntax', 21, 'as NAME after an expression: the name of its column'),
+    ("select *, a::float * 2 as t from 'f'", 'syntax', 10, '::int or ::dec(S) after the column: an expression reads it as an exact number'),
+    ("select *, 1e3 as t from 'f'", 'syntax', 10, 'a number of an expression: digits, a point and digits, no exponent'),
+    ("select *, 5. as t from 'f'", 'syntax', 10, 'a number of an expression: digits, a point and digits, no exponent'),
+    ("select *, sum(a::int) as t from 'f'", 'syntax', 10, 'a typed column (c::int, c::dec(S)), a number, -, ( or round('),
+    ("select *, from::int as t from 'f'", 'syntax', 10, 'a typed column (c::int, c::dec(S)), a number, -, ( or round( (a name that is a keyword is written "like this")'),
+    ("select *, round(a::int, 19) as t from 'f'", 'syntax', 24, 'a comma, then the fractional digits round keeps: 0 to 18'),
+    ("select *, round(a::int) as t from 'f'", 'syntax', 22, 'a comma, then the fractional digits round keeps: 0 to 18'),
+    ("select *, (((((a::int))))) as t from 'f'", 'syntax', 14, 'at most 4 levels of parentheses in an expression (a round is one)'),
+    ("select *, a::int + 0 as e0, a::int + 1 as e1, a::int + 2 as e2, a::int + 3 as e3, a::int + 4 as e4, a::int + 5 as e5, a::int + 6 as e6, a::int + 7 as e7, a::int + 8 as e8 from 'f'", 'syntax', 154, 'at most 8 expressions after *'),
+    ("select *, a::int * 2 as t from 'f' where a = 1", 'unsupported', 35, 'expression'),
+    ("select *, a::int * 2 as t from 'f' order by a", 'unsupported', 35, 'expression'),
+    ("select *, a::int - 2 as t from 'f' group by a", 'unsupported', 35, 'expression'),
+    ("select *, a::int - 2 as t from 'f' having a = 1", 'unsupported', 35, 'expression'),
+    ("select *, a.x::int * 2 as t from 'a' as a join 'b' as b on a.k = b.k", 'unsupported', 37, 'expression'),
+    ("select *, a::int + as t from 'f'", 'syntax', 19, 'a typed column (c::int, c::dec(S)), a number, -, ( or round( (a name that is a keyword is written "like this")'),
+    ("select *, a::int * 2 as from from 'f'", 'syntax', 24, 'a name after as (a name that is a keyword is written "like this")'),
+    ("select a, a::int + 1 as t from 'f'", 'unsupported', 17, 'expression'),
+    ("select a, b * 2 from 'f'", 'syntax', 12, 'the end of the query (one statement)'),
+    ("select a from 'f' where a - 1 = 2", 'unsupported', 26, 'expression'),
+    ("select *, a::int * * 2 as t from 'f'", 'syntax', 19, 'a typed column (c::int, c::dec(S)), a number, -, ( or round('),
+    ("select *, round(a::int / 0, 2) + round(a::int / 2, 1) / 3 as t from 'f'", 'syntax', 54, 'round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else'),
+]
+ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN and r[0] not in HAVING] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED + HV_PINNED + EX_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
 
 # (query, the flags it translates to, the source)
 ACCEPTED = [
@@ -308,6 +337,9 @@ ACCEPTED = [
     # docs/query.md section 19: having
     ("select a, count(*) from 'f' group by a having count(*) > 1", ['--group', 'a', '--agg', 'count', '--having', '#2 > 1'], ('file', 'f')),
     ("select a as k, sum(b::int) as s from 'f' group by a having (s > 1 and k like 'x%') or not sum(b::int) between 1 and 2", ['--group', 'a', '--agg', 'sum:b:int', '--rename', '#1=k,#2=s', '--having', "(#2 > 1 and #1 starts_with 'x') or not ((#2 >= 1 and #2 <= 2))"], ('file', 'f')),
+    ("select *, a::int * 2 as t from 'f'", ['--compute', "'t'='a':int*2"], ('file', 'f')),
+    ('select *, round(a::int / b::dec(2), 3) * 2 as "x y", -c::int - -1 + 2.5 as u from \'f\' limit 3 offset 1', ['--compute', "'x y'='a':int/'b':dec(2)@3*2;'u'=-'c':int--1+2.5", '--limit', '3', '--from', '1'], ('file', 'f')),
+    ('select *, 2 * round(cast(a as int) / #2::int, 0) as v, round(a::int * 1.5, 1) as "it\'s" from stdin', ['--compute', "'v'=2*('a':int/#2:int@0);'it''s'=round('a':int*1.5,1)"], ('stdin', None)),
 ]
 
 # The worked examples of docs/query.md section 4: the fixtures they run on, and for each (query, the flags as a shell would write them, the file operand or None,
