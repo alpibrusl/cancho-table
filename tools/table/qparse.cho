@@ -1635,6 +1635,92 @@ fn join_head[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
 }
 
 // The whole statement. Answers 0, or 1 with the error set.
+// ---- union all (docs/query.md section 22)
+
+// Whether the tokens `a` and `b` are the same token: the same kind and the same bytes.
+fn same_token[&q, &m](q: &q [byte], m: &m [int], a: int, b: int) -> [] bool {
+    if qarena.tok_kind(m, a) != qarena.tok_kind(m, b) || qarena.tok_aux(m, a) != qarena.tok_aux(m, b) {
+        return false;
+    }
+    let sa = qarena.tok_start(m, a);
+    let sb = qarena.tok_start(m, b);
+    let n = qarena.tok_end(m, a) - sa;
+    if qarena.tok_end(m, b) - sb != n {
+        return false;
+    }
+    var i = 0;
+    while i < n {
+        if q[sa + i] != q[sb + i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `union all` and the branches after the first, at the `union` token: each branch is the first one token for token but for the path of its from, so the
+// statement is the first one read over every branch's file as one table (the files of a pattern, docs/readers.md section 14). The first branch reads a file,
+// with no join, expression, aggregate, group by or having; an order by, limit or offset follows the last branch and is the whole answer's.
+fn union_all[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
+    let u0 = m[qarena.s_k()];
+    let at = start_of(m, 0);
+    if m[qarena.s_source()] != 1 || m[qarena.s_join()] == 1 || m[qarena.s_citem_count()] > 0 {
+        return qarena.fail(m, 2, 125, at);
+    }
+    var grouped = m[qarena.s_group_count()] > 0 || m[qarena.s_having_at()] > 0;
+    var item = 0;
+    while item < m[qarena.s_item_count()] && m[qarena.s_star()] == 0 {
+        if m[m[qarena.s_items()] + 8 * item] == 1 {
+            grouped = true;
+        }
+        item = item + 1;
+    }
+    if grouped {
+        return qarena.fail(m, 2, 122, at);
+    }
+    let src = m[qarena.s_source_tok()];
+    let r0 = record(m);
+    m[r0] = src;
+    m[qarena.s_unions()] = r0;
+    var n = 1;
+    while is_word(q, m, 0, "union") {
+        if !is_word(q, m, 1, "all") {
+            return qarena.fail(m, 2, 78, start_of(m, 0));
+        }
+        step(m);
+        step(m);
+        let b = m[qarena.s_k()];
+        var d = 0;
+        while d < u0 {
+            let i = tok_at(m, b + d);
+            if d == src {
+                if qarena.tok_kind(m, i) != qlex.t_str() {
+                    if qarena.tok_kind(m, i) == qlex.t_id() && lower_eq(q, qarena.tok_start(m, i), qarena.tok_end(m, i), "stdin") {
+                        return qarena.fail(m, 2, 125, qarena.tok_start(m, i));
+                    }
+                    return qarena.fail(m, 1, 6, qarena.tok_start(m, i));
+                }
+            } else if !same_token(q, m, d, i) {
+                if d == 0 {
+                    return qarena.fail(m, 1, 1, qarena.tok_start(m, i));
+                }
+                return qarena.fail(m, 2, 123, qarena.tok_start(m, i));
+            }
+            d = d + 1;
+        }
+        let r = record(m);
+        m[r] = b + src;
+        m[qarena.s_k()] = b + u0;
+        n = n + 1;
+        let i = tk(m, 0);
+        if !(qarena.tok_kind(m, i) == qlex.t_end() || is_sym(m, 0, qlex.y_semi()) || is_word(q, m, 0, "union") || is_word(q, m, 0, "order") || is_word(q, m, 0, "limit") || is_word(q, m, 0, "offset")) {
+            return qarena.fail(m, 2, 123, qarena.tok_start(m, i));
+        }
+    }
+    m[qarena.s_union()] = n;
+    return 0;
+}
+
 pub fn statement[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
     m[qarena.s_limit()] = 0 - 1;
     m[qarena.s_offset_value()] = 0 - 1;
@@ -1729,6 +1815,11 @@ pub fn statement[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
         m[qarena.s_hcond_count()] = m[qarena.s_cond_count()];
         m[qarena.s_cond_count()] = kept;
     }
+    if is_word(q, m, 0, "union") && is_word(q, m, 1, "all") {
+        if union_all(q, m) != 0 {
+            return 1;
+        }
+    }
     if eat_word(q, m, "order") {
         if !eat_word(q, m, "by") {
             return qarena.fail(m, 1, 21, start_of(m, 0));
@@ -1764,6 +1855,10 @@ pub fn statement[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
     let i = tk(m, 0);
     if qarena.tok_kind(m, i) != qlex.t_end() {
         let a = qarena.tok_start(m, i);
+        if m[qarena.s_union()] == 0 && is_word(q, m, 0, "union") && is_word(q, m, 1, "all") {
+            // an order by, a limit or an offset follows the last branch of a union all
+            return qarena.fail(m, 2, 124, a);
+        }
         if qarena.tok_kind(m, i) == qlex.t_id() && in_list(q, a, qarena.tok_end(m, i), "union intersect except") {
             return qarena.fail(m, 2, 78, a);
         }

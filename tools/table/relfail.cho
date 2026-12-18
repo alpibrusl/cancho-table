@@ -14,6 +14,7 @@ import std.vec;
 import finish;
 import flags;
 import frame;
+import pqfiles;
 import query;
 import relabel;
 import spec;
@@ -193,7 +194,11 @@ pub fn refusal[&h, &q, &g, &p, &l, &e, &s](heap: &!h Heap, errs: fail.Errors, tr
     }
     unbox_slice(heap, picks);
     w = fail.detail_open(heap, w);
-    w = fail.detail_text(heap, w, "path", shown);
+    let named = pqfiles.named(heap, shown);
+    borrow named as &nm in {
+        w = fail.detail_text(heap, w, "path", buffer.bytes(nm));
+    }
+    buffer.drop(heap, named);
     w = fail.detail_int(heap, w, "item", at + 1);
     borrow wanted as &wr in {
         w = fail.detail_text(heap, w, "target", buffer.bytes(wr));

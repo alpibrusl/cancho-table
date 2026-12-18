@@ -12,6 +12,7 @@ import std.vec;
 import having;
 import orparse;
 import plan;
+import pqfiles;
 import query;
 import qparse;
 import spec;
@@ -892,18 +893,26 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
             j = j + 1;
         }
     }
-    // the source
+    // the source; the paths of a union all (docs/query.md section 22) are each ended by a zero byte, and the first one is the first branch's
+    var path_a = 0;
+    var path_b = 0;
     if stdin {
         out = buffer.append(heap, out, " from stdin");
     } else {
         out = buffer.append(heap, out, " from '");
+        borrow out as &o0 in {
+            path_a = buffer.size(o0);
+        }
         var k = 0;
-        while k < len(shown) {
+        while k < len(shown) && int_of(shown[k]) != 0 {
             if int_of(shown[k]) == 39 {
                 out = buffer.push(heap, out, byte_of(39));
             }
             out = buffer.push(heap, out, shown[k]);
             k = k + 1;
+        }
+        borrow out as &o1 in {
+            path_b = buffer.size(o1);
         }
         out = buffer.push(heap, out, byte_of(39));
     }
@@ -944,6 +953,41 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
             }
             return (out, extra, 8);
         }
+    }
+    // the other branches of a union all: the first one with its path changed
+    if !stdin && pqfiles.is_list(shown) {
+        var k = 0;
+        while k < len(shown) && int_of(shown[k]) != 0 {
+            k = k + 1;
+        }
+        k = k + 1;
+        var branch = buffer.empty(heap, 64);
+        var tail = buffer.empty(heap, 64);
+        borrow out as &ob in {
+            let whole = buffer.bytes(ob);
+            branch = buffer.append(heap, branch, whole[0..path_a]);
+            tail = buffer.append(heap, tail, whole[path_b..len(whole)]);
+        }
+        while k < len(shown) {
+            out = buffer.append(heap, out, " union all ");
+            borrow branch as &br in {
+                out = buffer.append(heap, out, buffer.bytes(br));
+            }
+            while k < len(shown) && int_of(shown[k]) != 0 {
+                let c = shown[k];
+                if int_of(c) == 39 {
+                    out = buffer.push(heap, out, c);
+                }
+                out = buffer.push(heap, out, c);
+                k = k + 1;
+            }
+            borrow tail as &tl in {
+                out = buffer.append(heap, out, buffer.bytes(tl));
+            }
+            k = k + 1;
+        }
+        buffer.drop(heap, branch);
+        buffer.drop(heap, tail);
     }
     // group by
     if mode == 2 && ng > 0 {

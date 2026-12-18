@@ -832,4 +832,4 @@ is matched only by a pattern that does, a directory or a link is never matched, 
 **The Python that changed** (the owner's rule of 2026-12-17: patched minimally, not ported): `scripts/mutlib.py`, whose regions now include `read_files`, so that the
 mutants written against `read_file` still find their text once; and `tests/conformance/test_rules.py`, the new rule's entry and the fixture that reaches it.
 
-**Not here:** several operands, `union all` in `--query`, threads across the files, and patterns of JSON lines.
+**Not here:** several operands and threads across the files. A query's `union all` reads a list of files by this same reader ([query.md](query.md) section 22). Patterns of JSON lines are refused.

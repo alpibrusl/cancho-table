@@ -127,7 +127,7 @@ pub fn i_maps() -> [] int {
 }
 
 pub fn i_header() -> [] int {
-    return 26;
+    return 27;
 }
 
 // 1 when the statement has expressions (docs/query.md section 20): section 9 is then --compute and section 10 its map, and there is no join
@@ -138,6 +138,11 @@ pub fn i_compute() -> [] int {
 // 1 when a select item has an `as` name (section 7 is then the `--rename` the query stands for)
 pub fn i_rename() -> [] int {
     return 21;
+}
+
+// how many branches a `union all` has (docs/query.md section 22), 0 for a statement with none: section 6 is then their paths, each ended by the byte 1, a byte 1 of a path written as 1 2
+pub fn i_union() -> [] int {
+    return 26;
 }
 
 // 1 when the statement has a join: the sections 9 to 14 are then the flags of the join (see `rest_from`)
@@ -1135,7 +1140,27 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
     buffer.drop(heap, order_text);
     buffer.drop(heap, sort_text);
     // 6 the source
-    if m[qarena.s_source()] == 1 {
+    if m[qarena.s_union()] > 1 {
+        var u = 0;
+        while u < m[qarena.s_union()] {
+            let tok = m[m[qarena.s_unions()] + 8 * u];
+            let a = qarena.tok_start(m, tok);
+            let b = qarena.tok_end(m, tok);
+            var j = a + 1;
+            while j < b - 1 {
+                text = buffer.push(heap, text, q[j]);
+                if int_of(q[j]) == 1 {
+                    text = buffer.push(heap, text, byte_of(2));
+                }
+                if int_of(q[j]) == 39 {
+                    j = j + 1;
+                }
+                j = j + 1;
+            }
+            text = buffer.push(heap, text, byte_of(1));
+            u = u + 1;
+        }
+    } else if m[qarena.s_source()] == 1 {
         let tok = m[qarena.s_source_tok()];
         let a = qarena.tok_start(m, tok);
         let b = qarena.tok_end(m, tok);
@@ -1267,6 +1292,7 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
         info = put_info(info, i_join(), 1);
     }
     info = put_info(info, i_source(), m[qarena.s_source()]);
+    info = put_info(info, i_union(), m[qarena.s_union()]);
     if m[qarena.s_limit()] >= 0 {
         info = put_info(info, i_limit_given(), 1);
         info = put_info(info, i_limit(), m[qarena.s_limit()]);
@@ -1343,7 +1369,10 @@ pub fn translate[&h, &q](heap: &!h Heap, q: &q [byte], want_map: bool) -> [heap]
         if m[qarena.s_mix()] > 0 {
             // `and` mixed with `or` comes before whatever the rest of the statement says
             if bad == 0 && code == 0 && m[qarena.s_mix_on()] == 0 {
-                tolerant = 1;
+                // (a union all is offered no reading: the repair is written as flags and one file, which would drop the other branches)
+                if m[qarena.s_union()] == 0 {
+                    tolerant = 1;
+                }
             }
             status = 5;
             code = 82;
