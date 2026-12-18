@@ -131,7 +131,8 @@ class Compat(unittest.TestCase):
         try:
             t = c1("test_golden")
             t.classify()
-            deferred = set(t.deferred)
+            # less what a later section reads differently (`is null`, docs/query.md section 21): the judge leaves those to their own tests (C1.expr_q17)
+            deferred = set(t.deferred) - {or_a0.case_id(kind, argv) for kind, argv in t.cases if C1.expr_q17(argv)}
         finally:
             c1.tearDownClass()
         listed = {c[0] for c in json.loads(CHANGES.read_text())["changes"]}

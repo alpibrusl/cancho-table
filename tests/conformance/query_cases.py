@@ -299,7 +299,21 @@ EX_PINNED = [
     ("select *, a::int * * 2 as t from 'f'", 'syntax', 19, 'a typed column (c::int, c::dec(S)), a number, -, ( or round('),
     ("select *, round(a::int / 0, 2) + round(a::int / 2, 1) / 3 as t from 'f'", 'syntax', 54, 'round(a / b, N) for a division, the quotient rounded half to even to N fractional digits: a division is nowhere else'),
 ]
-ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN and r[0] not in HAVING] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED + HV_PINNED + EX_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
+# section 21: `is null` is read (c = ''), so its row stays where it is and is left out of what is pinned; `is` followed by anything else is still refused, as is `= null` (with a new hint)
+IS_NULL = ("select a from 'f' where b is null",)
+NL_PINNED = [
+    ("select a from 'f' where b is true", 'unsupported', 26, 'is-null'),
+    ("select a from 'f' where b is not true", 'unsupported', 26, 'is-null'),
+    ("select a from 'f' where b is", 'unsupported', 26, 'is-null'),
+    ("select a from 'f' where b is not", 'unsupported', 26, 'is-null'),
+    ("select a from 'f' where b is distinct from 'x'", 'unsupported', 26, 'is-null'),
+    ("select a from 'f' where b is null null", 'syntax', 34, 'the end of the query (one statement)'),
+    ("select a from 'f' where b is null or", 'syntax', 36, 'a column'),
+    ("select a from 'f' where b is not null and", 'syntax', 41, 'a column'),
+    ("select a from 'f' where null is null", 'syntax', 24, 'a column (a name that is a keyword is written "like this")'),
+    ("select a from 'f' where b is null = 1", 'syntax', 34, 'the end of the query (one statement)'),
+]
+ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN and r[0] not in HAVING and r[0] not in IS_NULL] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED + HV_PINNED + EX_PINNED + NL_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
 
 # (query, the flags it translates to, the source)
 ACCEPTED = [
@@ -340,6 +354,14 @@ ACCEPTED = [
     ("select *, a::int * 2 as t from 'f'", ['--compute', "'t'='a':int*2"], ('file', 'f')),
     ('select *, round(a::int / b::dec(2), 3) * 2 as "x y", -c::int - -1 + 2.5 as u from \'f\' limit 3 offset 1', ['--compute', "'x y'='a':int/'b':dec(2)@3*2;'u'=-'c':int--1+2.5", '--limit', '3', '--from', '1'], ('file', 'f')),
     ('select *, 2 * round(cast(a as int) / #2::int, 0) as v, round(a::int * 1.5, 1) as "it\'s" from stdin', ['--compute', "'v'=2*('a':int/#2:int@0);'it''s'=round('a':int*1.5,1)"], ('stdin', None)),
+    # section 21: is null is the empty text
+    ("select a from 'f' where b is null", ['--select', 'a', '--where', "b = ''"], ('file', 'f')),
+    ("select a from 'f' where b::int is not null and b::int > 1", ['--select', 'a', '--where', "b != '' and b:int > 1"], ('file', 'f')),
+    ("select a from 'f' where not b is null or c is not null", ['--select', 'a', '--where', "not (b = '') or c != ''"], ('file', 'f')),
+    ("select a, count(*) from 'f' group by a having a is null", ['--group', 'a', '--agg', 'count', '--having', "#1 = ''"], ('file', 'f')),
+    ("select a.x from 'a' as a left join 'b' as b on a.k = b.k where b.k is null", ['--join', 'b', '--on', 'k=k', '--join-type', 'left', '--join-prefix', 'b.', '--select', 'x', '--where', "b.k = ''"], ('file', 'a')),
+    ("select a.x from 'a' as a left join 'b' as b on a.k = b.k and b.y is not null", ['--join', 'b', '--on', 'k=k', '--join-type', 'left', '--join-prefix', 'b.', '--join-where', "y != ''", '--select', 'x'], ('file', 'a')),
+    ("select a from 'f' where #2 is null", ['--select', 'a', '--where', "#2 = ''"], ('file', 'f')),
 ]
 
 # The worked examples of docs/query.md section 4: the fixtures they run on, and for each (query, the flags as a shell would write them, the file operand or None,

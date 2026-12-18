@@ -106,6 +106,13 @@ def q20_left_out():
     return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] == "expression" or row[0] in moved}
 
 
+def q21_left_out():
+    """The refusals the golden holds that docs/query.md section 21 changed: `b is null` is read (b = ''): held by
+    query_cases.py (ACCEPTED, NL_PINNED and the rows themselves) and tests/query_null.sh."""
+    rows = query_cases.REFUSALS + query_cases.NOT_PINNED + query_cases.B_PINNED
+    return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] == "is-null"}
+
+
 def digest(binary, p):
     """The md5 of (status, standard output, standard error; the answer read as the tool at the earlier pin wrote it, toolbox_pin.before), the path of the binary (a repair offers the invocation back, argv[0] first) written {BIN}."""
     b = binary.encode()

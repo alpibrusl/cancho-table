@@ -14,7 +14,7 @@
 | decision | choice | why, in one line |
 |---|---|---|
 | what `--query` is | **a translator from a small SQL subset to the flags the tool already has**; the existing parsers then fill the one `Query`, so there is no second plan to keep equal | the equivalence the design asked for holds by construction for meaning, and the gate checks the writing (quoting and escaping) |
-| the subset | `select` (columns, `*`, `count(*)`, `sum`, `min`, `max`, `mean`, `count(distinct c)`) `from` (`'file'` or `stdin`) `where` (`and` and `or` of comparisons, `contains`, `in`, `between`, `like` (sections 17 and 18), with parentheses: a level is all `and` or all `or`, a mix is `query.mixed-and-or`; [`or-and-columns.md`](or-and-columns.md), slice A1) `group by` `order by` `limit n offset m`. `not COND`, `not (...)`, `c not in (...)`, `c not contains 'x'` ([`or-and-columns.md`](or-and-columns.md), slice A2). `as NAME` after an item of the select list ([`or-and-columns.md`](or-and-columns.md), slice B1: the label that column has in the answer). `select *, EXPR as NAME`, the columns `--compute` adds (section 20). **No other expressions, no null** | exactly what the engine has; every other SQL word is a tagged refusal that says what to write instead |
+| the subset | `select` (columns, `*`, `count(*)`, `sum`, `min`, `max`, `mean`, `count(distinct c)`) `from` (`'file'` or `stdin`) `where` (`and` and `or` of comparisons, `contains`, `in`, `between`, `like` (sections 17 and 18), with parentheses: a level is all `and` or all `or`, a mix is `query.mixed-and-or`; [`or-and-columns.md`](or-and-columns.md), slice A1) `group by` `order by` `limit n offset m`. `not COND`, `not (...)`, `c not in (...)`, `c not contains 'x'` ([`or-and-columns.md`](or-and-columns.md), slice A2). `as NAME` after an item of the select list ([`or-and-columns.md`](or-and-columns.md), slice B1: the label that column has in the answer). `select *, EXPR as NAME`, the columns `--compute` adds (section 20). `c is null` and `c is not null`, the empty cell (section 21). **No other expressions, no null value** | exactly what the engine has; every other SQL word is a tagged refusal that says what to write instead |
 | types | **`cast(x as int)` or `x::int`**, `dec(S)`, `float`, and (slice T3 of [`datetime.md`](datetime.md)) `date`, `datetime`, `timestamp`: `cast(ts as timestamp) >= '2026-01-02T00:00:00Z'` and `ts::timestamp`, `d::date` in a condition, a sort and a `min`, `max` or `count(distinct ...)`, translated to `ts:timestamp` and `d:date`; `sum` and `mean` of them, a cast in the select list and a typed `group by` are refused as for the numbers (the period of a group is the flag `--group ts:timestamp@day`) | one meaning, two spellings agents already type |
 | names | bare ASCII identifiers; **`"double quoted"`** for anything else (spaces, commas, dots, keywords, non-ASCII); **`#3`** a position; values are **`'single quoted'`** or numbers | SQL's own convention; a column called `select` is `"select"` |
 | aliases | **`select a as b`** (slice B1): `--rename '#N=b'`, applied where the labels of the answer are written and nowhere else; `as` is required (`select a b` stays `query.syntax`), `select * as x` is `query.syntax`, and an alias is a bare name that is not a keyword or a "quoted" one | |
@@ -58,7 +58,8 @@ level     = unit { ( "and" | "or" ) unit } ;                 (* all "and" or all
 unit      = cond | "(" level ")" ;                            (* at most 8 levels of parentheses *)
 cond      = typed cmp value | column [ "not" ] "contains" value | typed [ "not" ] "in" "(" value { "," value } ")"
           | typed [ "not" ] "between" value "and" value                 (* section 17: ( x >= a and x <= b ) *)
-          | column [ "not" ] "like" string ;                            (* sections 17, 18: 'text' is =, '%text%' contains, 'text%' starts_with, '%text' ends_with; no other pattern *)
+          | column [ "not" ] "like" string                              (* sections 17, 18: 'text' is =, '%text%' contains, 'text%' starts_with, '%text' ends_with; no other pattern *)
+          | typed "is" [ "not" ] "null" ;                               (* section 21: c = '' and c != '', the type dropped *)
                                                                         (* in a having, an aggregate in place of typed or column, section 19 *)
 cmp       = "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" ;
 keys      = key { "," key } ;
@@ -87,7 +88,7 @@ A query that names such a column writes it `"like"`; reserving them *now* is wha
 | feature | what the hint says |
 |---|---|
 | `like` with any pattern but `'text'`, `'%text%'`, `'text%'` and `'%text'` (sections 17, 18), `ilike` | `like` takes `'text'` (the same as `=`), `'%text%'` (`contains`), `'text%'` (`starts_with`) or `'%text'` (`ends_with`), with no other `%` and no `_`; there is no `ilike` |
-| `is null`, `null`, booleans | there is no null (an empty cell is the empty text: `= ''`) |
+| `null` as a value (`c = null`), `is` before anything but `null` and `not null`, booleans | there is no null value: an empty cell is the empty text, and `c is null` tests it (section 21) |
 | `count(col)` | `count(*)` counts rows, `count(distinct col)` counts values: `count(col)` would count the empty cells too |
 | `col = other_col` | a condition compares a column with a value |
 | an expression anywhere but `select *, EXPR as NAME` (section 20), a function but `round`, `cast` in the select list | a type says how a column is *read* in a condition, a sort or an aggregate; selecting returns its text; an expression is a column `--compute` adds, beside no other clause |
@@ -335,7 +336,7 @@ The grammar's productions are the one thing that cannot be generated from the co
   or `bytes::int > 100` for numbers. Types: int, dec(N), float.
 - Names are bare (letters, digits, underscore) or "double quoted" (spaces, commas, dots, keywords); #3 is the third column.
 - A grouping selects its `group by` columns first, in the same order, then aggregates; it always has at least one aggregate.
-- No expressions, no joins, no like, no null: each is refused with the feature named and what to write instead
+- No expressions, no joins, no like, no null: each is refused with the feature named and what to write instead (sections 17 to 21 later read `like`, `between`, joins, `having`, expressions and `is null`)
   (`query.unsupported`). `query.syntax` gives the byte offset and what was expected.
 {{generated: reserved words, functions, types, limits}}
 {{generated, each tested: examples}}
@@ -652,3 +653,26 @@ $ table --explain --group host --agg count,sum:bytes --sort -sum:bytes --top 2 s
   25 planted bugs (a scratch script, not committed) in the parser, the translation, the offset map, the conflict checks and the statement writer each fail it.
 
   The Python conformance suite was changed minimally, on the maintainer's decision: the reference front end (`query_ref.py`) reads and translates expressions as above, and 26 refusals and 3 translations are pinned in `query_cases.py`.
+
+## 21. `is null` and `is not null` (2026-12-18)
+
+> Built. Everything below is a **choice** unless it says *measured*.
+
+* **`c is null` is `c = ''` and `c is not null` is `c != ''`.** `table` has no null value: an empty cell is the empty text. That is also what the readers make of a null: JSON lines and Parquet read a null (and a missing key) as the empty cell with `--absent empty`, and refuse it without. A left join pads a row with no match with empty cells. So `is null` asks the one question a null answers here, whether the cell is empty.
+* **The type is dropped.** `c::int is null` is `c = ''`, because an empty cell is no integer and a typed comparison with `''` would be refused. So `c::int is not null and c::int > 5` is the guard of [filter.md](filter.md) ("Empty cells"): `c != '' and c:int > 5`, which reads no empty cell as a number.
+* **Where it stands.** It works in a `where`, after `not`, inside parentheses, in an `on` (its conditions on the second table become `--join-where`) and in a `having`. In a `having` it compares the answer's column as it is printed, as every having condition does (section 19). A group column can be empty (a query groups by the text of a column). An aggregate, or an `as` name of one, cannot, and `--having` would refuse `''` there, so the query is refused at the word `null`: `query.syntax`, "an integer, because the column is :int".
+* **A left join's `where b.k is null`** keeps the probe rows that matched nothing, the question SQL asks with it. A probe row whose key is empty is the exception. `table` matches an empty key with an empty key ([joins.md](joins.md) section 5.3), so that row can match, its `b.k` is then empty, and `is null` keeps it. `anti` drops it, so `anti` stays the exact form of "no counterpart".
+* **What stays refused.** `is` before anything but `null` and `not null` (`is true`, `is distinct from`, a bare `is`) is `query.unsupported` with the feature `is-null` at the word `is`, and its hint now says what `is` takes. `c = null` is still `query.unsupported` (feature `null`): in SQL it is never true, and its hint says the empty cell is `= ''`.
+* **The translation** writes `''` for the word `null`. `--explain`'s `sql` writes the flags back as `c = ''`, which runs to the same bytes.
+* **What changed for a query that was valid.** None was: `is null` was `query.unsupported` (feature `is-null`). That refusal now names only what `is` does not take, with a new hint. A query that was refused for something else and has an `is null` whole after it can now get a repair (a corrected query is offered only when the rest of the expression is whole).
+* **The gates.** `tests/query_null.sh` (shell, run by CI), **45 checks**:
+  * 11 queries answer the bytes of the flags they stand for, in csv and json: `is null`, `is not null`, the guard of a typed column, `cast`, `not`, `or` and parentheses, a position, a keyword column, a having on a group column and on its `as` name, and `count(distinct)` beside it.
+  * A left join's `where b.k is null` keeps the rows `anti` keeps, an `on`'s `is not null` is `--join-where`, and a row whose key is empty is kept by `is null` and dropped by `anti`.
+  * JSON lines with `--absent empty`, from a file and from stdin.
+  * 11 refusals at their offsets, one a typed aggregate matched with its type.
+  * Two statements from `--explain`, run back to the same bytes.
+  * With duckdb at hand, which reads an empty cell as NULL, four queries that keep the rows duckdb keeps.
+
+  11 planted bugs (a scratch script, not committed) in the parser, the writer and the hint each fail it.
+
+  The Python conformance suite was changed minimally, on the maintainer's decision: the reference front end (`query_ref.py`) reads `is [not] null` as above, and its pinned row in `query_cases.py` is left out (`IS_NULL`), with 10 new refusals (`NL_PINNED`) and 7 translations pinned.
