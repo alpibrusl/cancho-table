@@ -180,11 +180,13 @@ same "a join" "$want" "$("$table" --join j.csv --on k=key --group tag --agg coun
 "$table" --order-by key --format csv j.csv > js.csv
 same "a sorted join (merge)" "$want" "$("$table" --join js.csv --on k=key --join-sorted --group tag --agg count --having "count > 13300" --format csv fs.csv | tail -n +2)"
 
-# --explain: the expression in the plan, and no statement (a query has no having yet)
+# --explain: the expression in the plan, and in the statement as a query's having (docs/query.md section 19); two columns compared have no statement
 out=$("$table" --group k --agg count --having "count > 1" --explain f.csv)
 has "--explain shows it" "$out" '"sort":null,"having":"count > 1","top":null'
-has "  and says why there is no statement" "$out" '"sql":null'
-has "  in a note" "$out" 'sql.having: no query is shown for this plan'
+has "  and writes it in the statement" "$out" ' group by k having count(*) > 1"'
+out=$("$table" --group k --agg count,sum:v --having "'sum:v' > ('count')" --explain f.csv)
+has "  two columns compared: no statement" "$out" '"sql":null'
+has "  and a note says why" "$out" 'sql.having: no query is shown for this plan'
 out=$("$table" --group k --agg count --explain f.csv)
 has "  null without it" "$out" '"having":null'
 
