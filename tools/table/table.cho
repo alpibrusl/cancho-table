@@ -2643,7 +2643,7 @@ fn file_types[&h, &g, &f, &x](heap: &!h Heap, args: &g Args, fs: &f Fs(""), inp:
     return (names, ends, kinds);
 }
 
-fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, fs: &f Fs(""), io: &!i Io, errs: fail.Errors, inp: inputs.Inputs, select_t: &s1 [byte], where_t: &s2 [byte], group_t: &s3 [byte], agg_t: &s4 [byte], order_t: &s5 [byte], sort_t: &s6 [byte], source_t: &s7 [byte], rename_t: &s8 [byte], jx_t: &s9 [byte]) -> [heap, args, fs_read(""), dir_read, io_read, io_write, err_write, conc, dir_write, file_write, file_read] int {
+fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9, &s10](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed, fs: &f Fs(""), io: &!i Io, errs: fail.Errors, inp: inputs.Inputs, select_t: &s1 [byte], where_t: &s2 [byte], group_t: &s3 [byte], agg_t: &s4 [byte], order_t: &s5 [byte], sort_t: &s6 [byte], source_t: &s7 [byte], rename_t: &s8 [byte], jx_t: &s9 [byte], having_t: &s10 [byte]) -> [heap, args, fs_read(""), dir_read, io_read, io_write, err_write, conc, dir_write, file_write, file_read] int {
     let table = flag_table();
     var e = errs;
     let form = inp.format_text;
@@ -2923,6 +2923,12 @@ fn plan_body[&h, &g, &p, &f, &i, &s1, &s2, &s3, &s4, &s5, &s6, &s7, &s8, &s9](he
             e = hvcheck.check(heap, e, args, parsed, given);
             tree = query.with_having_text(heap, tree, given);
         }
+    } else if len(having_t) > 0 {
+        // the having of a query (docs/query.md section 19): the translation wrote it on the select list's columns, by place; a literal that does not fit its column is refused at the query's
+        borrow tree as &htr in {
+            e = qrefuse.having_literals(heap, e, inp.query_text, htr, having_t);
+        }
+        tree = query.with_having_text(heap, tree, having_t);
     }
     if len(jx_t) > 0 {
         // a join that the query says: the join code reads its flags from the plan (jxsrc.cho)
@@ -3363,6 +3369,10 @@ fn query_body[&h, &g, &p, &f, &i](heap: &!h Heap, args: &g Args, parsed: &p cli.
         clash = buffer.append(heap, clash, " --rename");
         clashed = true;
     }
+    if cli.has(parsed, table, "having") {
+        clash = buffer.append(heap, clash, " --having");
+        clashed = true;
+    }
     if inp.has_limit && limit_given {
         clash = buffer.append(heap, clash, " --limit");
         clashed = true;
@@ -3395,7 +3405,7 @@ fn query_body[&h, &g, &p, &f, &i](heap: &!h Heap, args: &g Args, parsed: &p cli.
     var status = 0;
     borrow tr as &t in {
         let planned = inputs.for_query(inp, t);
-        status = plan_body(heap, args, parsed, fs, io, e, planned, qtrans.section(t, 0), qtrans.section(t, 1), qtrans.section(t, 2), qtrans.section(t, 3), qtrans.section(t, 4), qtrans.section(t, 5), qtrans.section(t, 6), qtrans.section(t, 7), qtrans.rest_from(t, 8));
+        status = plan_body(heap, args, parsed, fs, io, e, planned, qtrans.section(t, 0), qtrans.section(t, 1), qtrans.section(t, 2), qtrans.section(t, 3), qtrans.section(t, 4), qtrans.section(t, 5), qtrans.section(t, 6), qtrans.section(t, 7), qtrans.rest_from(t, 9), qtrans.section(t, 8));
     }
     qtrans.drop(heap, tr);
     return status;
@@ -3407,7 +3417,7 @@ fn body[&h, &g, &p, &f, &i](heap: &!h Heap, args: &g Args, parsed: &p cli.Parsed
     if inp.has_query {
         return query_body(heap, args, parsed, fs, io, errs, inp);
     }
-    return plan_body(heap, args, parsed, fs, io, errs, inp, inp.select_text, inp.where_text, inp.group_text, inp.agg_text, inp.order_text, inp.sort_text, "", inp.rename_text, "");
+    return plan_body(heap, args, parsed, fs, io, errs, inp, inp.select_text, inp.where_text, inp.group_text, inp.agg_text, inp.order_text, inp.sort_text, "", inp.rename_text, "", "");
 }
 
 // Whether an argument says `--join-type right` (or `--join-type=right`). The parser does not keep a flag whose value it refused, so the arguments are read again, up to `--`; it is asked only when the parse

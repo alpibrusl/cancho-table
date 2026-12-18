@@ -8,11 +8,11 @@ module qtrans;
 //
 // The result is `Translated`: `text` holds seven sections, each ended by a zero byte (a query comes from an argument, which holds none), in this order
 //
-//     0 --select   1 --where   2 --group   3 --agg   4 --order-by   5 --sort   6 the source (a path)   7 --rename
+//     0 --select   1 --where   2 --group   3 --agg   4 --order-by   5 --sort   6 the source (a path)   7 --rename   8 --having
 //
 // and, for a statement that has a join, six more (docs/joins.md section 20), which `rest_from` hands over as one text for the plan to keep
 //
-//     8 --join (the path)   9 --on   10 --join-type (a word)   11 --join-prefix (the alias and a dot; empty for a semi or anti join)   12 --join-where   13 a copy of --where (section 1)
+//     9 --join (the path)   10 --on   11 --join-type (a word)   12 --join-prefix (the alias and a dot; empty for a semi or anti join)   13 --join-where   14 a copy of --where (section 1)
 //
 // and `info` the integers (the slots below) and, after them, for a literal that may not fit its column, where it is in the --where text and in the query.
 
@@ -131,9 +131,20 @@ pub fn i_rename() -> [] int {
     return 21;
 }
 
-// 1 when the statement has a join: the sections 8 to 13 are then the flags of the join (see `rest_from`)
+// 1 when the statement has a join: the sections 9 to 14 are then the flags of the join (see `rest_from`)
 pub fn i_join() -> [] int {
     return 22;
+}
+
+// 1 when the statement has a having (section 8 is then the `--having` it stands for)
+pub fn i_having() -> [] int {
+    return 23;
+}
+
+// the literals of a having are mapped at this offset (a refusal of a literal that does not fit the answer's column is found by it); the type a literal of a having is mapped with is this
+// plus the column's place in the answer, as the type of that column is known only to the plan
+pub fn hv_base() -> [] int {
+    return 2000000;
 }
 
 // the literals of the on's conditions are mapped at this offset beyond the where's (a refusal of the join-where flag is found by it)
@@ -488,10 +499,49 @@ fn put_zero[&h](heap: &!h Heap, out: buffer.Buffer) -> [heap] buffer.Buffer {
     return buffer.push(heap, out, byte_of(0));
 }
 
+// The select item a condition of the having at record `r` is about (docs/query.md section 19), or -1 and the code of the refusal: an aggregate is one of the select list (50), and a
+// column an `as` name of one item only (48), else a group by column, untyped (44).
+fn having_item[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &m [int], r: int) -> [heap] (int, int) {
+    let items = m[qarena.s_items()];
+    let n_items = m[qarena.s_item_count()];
+    if m[r + 6] > 0 {
+        let f = m[r + 6] - 1;
+        var k = 0;
+        while k < n_items {
+            let it = items + 8 * k;
+            if m[it] == 1 && m[it + 1] == f && m[it + 3] == m[r + 1] && m[it + 4] == m[r + 7] - 1 {
+                if f == 0 || same_column(heap, q, m, m[it + 2], m[r]) {
+                    return (k, 0);
+                }
+            }
+            k = k + 1;
+        }
+        return (0 - 1, 50);
+    }
+    if m[r + 1] == 0 {
+        let (hits, which) = alias_hits(heap, q, m, items, n_items, m[r]);
+        if hits > 1 {
+            return (0 - 1, 48);
+        }
+        if hits == 1 {
+            return (which, 0);
+        }
+        let groups = m[qarena.s_groups()];
+        var g = 0;
+        while g < m[qarena.s_group_count()] {
+            if same_column(heap, q, m, m[r], m[groups + g]) {
+                return (g, 0);
+            }
+            g = g + 1;
+        }
+    }
+    return (0 - 1, 44);
+}
+
 // The text of a where clause as the flag writes it, from the records `from` to `to` (the conditions, their values after them, and the structure: parentheses, `and`, `or`, `not`): a column by its name in
 // the answer, or by its name in its own table when `own` (the conditions of the on become --join-where, which names the second table's columns as that file does). `where_at` is where the section
 // begins in `text`; when `want_map` each literal is mapped (where it is in the section, plus `base`, where it is in the query, its column, its type). Answers the text, the info and how many literals were mapped.
-fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.Vec[int], q: &q [byte], m: &m [int], from: int, to: int, own: bool, want_map: bool, where_at: int, base: int) -> [heap] (buffer.Buffer, vec.Vec[int], int) {
+fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.Vec[int], q: &q [byte], m: &m [int], from: int, to: int, own: bool, want_map: bool, where_at: int, base: int, hv: bool) -> [heap] (buffer.Buffer, vec.Vec[int], int) {
     var text = text0;
     var info = info0;
     var at = from;
@@ -513,11 +563,19 @@ fn put_conditions[&h, &q, &m](heap: &!h Heap, text0: buffer.Buffer, info0: vec.V
             }
             at = at + 8;
         } else {
-            let t = m[at + 1];
+            var t = m[at + 1];
             let op = m[at + 2];
             let nv = m[at + 3];
-            text = put_where_column(heap, text, q, m, col, own);
-            text = put_type(heap, text, t);
+            if hv {
+                // a having names the answer's column by its place (docs/query.md section 19): no rename or shadowing changes which one
+                let (item, none) = having_item(heap, q, m, at);
+                text = buffer.push(heap, text, byte_of('#'));
+                text = buffer.push_nat(heap, text, item + 1);
+                t = hv_base() + item;
+            } else {
+                text = put_where_column(heap, text, q, m, col, own);
+                text = put_type(heap, text, t);
+            }
             text = buffer.push(heap, text, byte_of(32));
             if op == 7 {
                 text = buffer.append(heap, text, "in (");
@@ -666,6 +724,26 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
             return (text, info);
         }
     }
+    if m[qarena.s_having_at()] > 0 {
+        // a having filters the groups, and says the answer's columns: each an item of the select list (docs/query.md section 19), checked in the order of the text, before the order by
+        if !grouped {
+            qarena.fail(m, 3, 49, m[qarena.s_having_at()] - 1);
+            return (text, info);
+        }
+        var hr = m[qarena.s_hconds()];
+        while hr < m[qarena.s_hconds_end()] {
+            if m[hr] < 0 {
+                hr = hr + 8;
+            } else {
+                let (item, code) = having_item(heap, q, m, hr);
+                if item < 0 {
+                    qarena.fail(m, 3, code, m[hr + 4]);
+                    return (text, info);
+                }
+                hr = hr + 8 + m[hr + 3];
+            }
+        }
+    }
     // 0 --select
     if !grouped && !star {
         var s = 0;
@@ -685,7 +763,7 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
         where_at = buffer.size(wr);
     }
     var maps = 0;
-    let (t2, i2, m2) = put_conditions(heap, text, info, q, m, m[qarena.s_conds()], m[qarena.s_conds_end()], false, want_map, where_at, 0);
+    let (t2, i2, m2) = put_conditions(heap, text, info, q, m, m[qarena.s_conds()], m[qarena.s_conds_end()], false, want_map, where_at, 0, false);
     text = t2;
     info = i2;
     maps = m2;
@@ -936,6 +1014,19 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
         info = put_info(info, i_rename(), 1);
     }
     text = put_zero(heap, text);
+    // 8 --having: its conditions with each column by its place in the answer
+    if m[qarena.s_having_at()] > 0 {
+        var hv_at = 0;
+        borrow text as &hvr in {
+            hv_at = buffer.size(hvr);
+        }
+        let (t4, i4, m4) = put_conditions(heap, text, info, q, m, m[qarena.s_hconds()], m[qarena.s_hconds_end()], false, want_map, hv_at, hv_base(), true);
+        text = t4;
+        info = i4;
+        maps = maps + m4;
+        info = put_info(info, i_having(), 1);
+    }
+    text = put_zero(heap, text);
     if m[qarena.s_join()] == 1 {
         // 8 --join: the path, as a source's is written
         let ptok = m[qarena.s_join_path()];
@@ -998,7 +1089,7 @@ fn emit[&h, &q, &m](heap: &!h Heap, q: &q [byte], m: &!m [int], text0: buffer.Bu
         borrow text as &jr in {
             jw_at = buffer.size(jr);
         }
-        let (t3, i3, m3) = put_conditions(heap, text, info, q, m, m[qarena.s_jconds()], m[qarena.s_jconds_end()], true, want_map, jw_at, jw_base());
+        let (t3, i3, m3) = put_conditions(heap, text, info, q, m, m[qarena.s_jconds()], m[qarena.s_jconds_end()], true, want_map, jw_at, jw_base(), false);
         text = t3;
         info = i3;
         maps = maps + m3;

@@ -11,6 +11,8 @@ import std.json;
 import std.vec;
 import expr;
 import finish;
+import having;
+import query;
 import qarena;
 import qrepair;
 import qtext;
@@ -92,6 +94,17 @@ fn column_name[&h, &q](heap: &!h Heap, q: &q [byte], a: int, b: int) -> [heap] b
 // reads the column as, and the refusal is `query.syntax` at that literal of the QUERY, with the column, the type and the value (docs/query.md section 1). The translation is made again,
 // with the map of where each literal went.
 pub fn literal_refusal[&h, &q](heap: &!h Heap, errs: fail.Errors, q: &q [byte], what: int, at: int) -> [heap] fail.Errors {
+    let none = vec.empty(heap, 1, 0);
+    var e = errs;
+    borrow none as &nr in {
+        e = literal_refusal_in(heap, e, q, what, at, nr);
+    }
+    vec.drop(heap, none);
+    return e;
+}
+
+// The literal refusal, where a literal of a having is mapped with `qtrans.hv_base()` plus its column's place in the answer, and `kinds` is the type of each column of the answer.
+fn literal_refusal_in[&h, &q, &k](heap: &!h Heap, errs: fail.Errors, q: &q [byte], what: int, at: int, kinds: &k vec.Vec[int]) -> [heap] fail.Errors {
     let t = qtrans.translate(heap, q, true);
     var offset = 0;
     var col_a = 0;
@@ -102,9 +115,11 @@ pub fn literal_refusal[&h, &q](heap: &!h Heap, errs: fail.Errors, q: &q [byte], 
     var best = 0 - 1;
     borrow t as &tr in {
         let maps = qtrans.info_at(tr, qtrans.i_maps());
+        // the literal that begins last at or before `at` (the where's are mapped from 0, a having's and an on's at their bases, in any order)
         var k = 0;
         while k < maps {
-            if qtrans.info_at(tr, qtrans.i_header() + 6 * k) <= at {
+            let here = qtrans.info_at(tr, qtrans.i_header() + 6 * k);
+            if here <= at && (best < 0 || here >= qtrans.info_at(tr, qtrans.i_header() + 6 * best)) {
                 best = k;
             }
             k = k + 1;
@@ -116,6 +131,9 @@ pub fn literal_refusal[&h, &q](heap: &!h Heap, errs: fail.Errors, q: &q [byte], 
             col_a = qtrans.info_at(tr, base + 3);
             col_b = qtrans.info_at(tr, base + 4);
             ty = qtrans.info_at(tr, base + 5);
+            if ty >= qtrans.hv_base() && ty - qtrans.hv_base() < vec.size(kinds) {
+                ty = vec.get(kinds, ty - qtrans.hv_base());
+            }
             offset = lit_a;
         }
     }
@@ -136,4 +154,38 @@ pub fn literal_refusal[&h, &q](heap: &!h Heap, errs: fail.Errors, q: &q [byte], 
         w = fail.detail_text(heap, w, "value", q[lit_a..lit_b]);
     }
     return fail.add(heap, errs, w);
+}
+
+// A having the query says reads with the types of the answer's columns, which the plan knows before any file is read (`having.kinds`): a literal that does not fit its column is
+// refused here, at the literal of the QUERY, as one of the where is (`literal_refusal`). Every name of the text is a position (`qtrans`), so the labels are not needed.
+pub fn having_literals[&h, &q, &t, &x](heap: &!h Heap, errs: fail.Errors, q: &q [byte], tree: &t query.Query, text: &x [byte]) -> [heap] fail.Errors {
+    var e = errs;
+    let kinds = having.kinds(heap, tree);
+    var lends = vec.empty(heap, 8, 0);
+    var n = 0;
+    borrow kinds as &kn in {
+        n = vec.size(kn);
+    }
+    var i = 0;
+    while i < n {
+        lends = vec.push(heap, lends, 0);
+        i = i + 1;
+    }
+    let labels = buffer.empty(heap, 1);
+    borrow labels as &lr in {
+        borrow lends as &er in {
+            borrow kinds as &kr in {
+                let (p, cols, status, what, offset) = having.compile(heap, text, lr, er, kr);
+                if status == 3 {
+                    e = literal_refusal_in(heap, e, q, what, offset + qtrans.hv_base(), kr);
+                }
+                query.drop(heap, p);
+                unbox_slice(heap, cols);
+            }
+        }
+    }
+    buffer.drop(heap, labels);
+    vec.drop(heap, lends);
+    vec.drop(heap, kinds);
+    return e;
 }

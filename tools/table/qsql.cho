@@ -9,7 +9,9 @@ module qsql;
 import std.buffer;
 import std.bytes;
 import std.vec;
+import having;
 import orparse;
+import plan;
 import query;
 import qparse;
 import spec;
@@ -161,14 +163,26 @@ fn op_text(op: int) -> [] &static [byte] {
 }
 
 // Condition `k` of `plan` (the plan of the text of `--where` alone), negated or not, in the dialect: `c = 'x'`, `c::int > 5`, `c contains 'x'`, `c in ('a', 'b')`, `c not in (...)`, `c not contains 'x'`, `c like 'x%'` (starts_with) and `c like '%x'` (ends_with).
-fn put_cond[&h, &q](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, k: int, negated: bool) -> [heap] (buffer.Buffer, bool) {
+fn put_cond[&h, &q, &c, &t](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, k: int, negated: bool, cols: &c [int], tree: &t query.Query) -> [heap] (buffer.Buffer, bool) {
     var b = o;
     let kind = query.cond_at(plan, k, 0);
     let t = query.cond_at(plan, k, 1);
+    let hv = len(cols) > 0;
     if kind == 3 {
         return (b, false);
     }
-    b = put_name(heap, b, plan, query.cond_at(plan, k, 3));
+    if hv {
+        // a column of a having's plan is a column of the answer: a group by column, or an aggregate as the select list writes it
+        let j = cols[query.cond_at(plan, k, 3)];
+        let ng = query.count_of(tree, 2);
+        if j < ng {
+            b = put_name(heap, b, tree, query.group_base(tree) + j);
+        } else {
+            b = put_agg(heap, b, tree, j - ng);
+        }
+    } else {
+        b = put_name(heap, b, plan, query.cond_at(plan, k, 3));
+    }
     if kind == 1 && query.cond_at(plan, k, 2) != 0 {
         // `starts_with` and `ends_with` are `like 'x%'` and `like '%x'`, which the dialect reads only when the value has no % or _ of its own
         let lit = query.lit_bytes(plan, query.cond_at(plan, k, 4));
@@ -207,7 +221,9 @@ fn put_cond[&h, &q](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, k: i
         let (b2, ok) = put_value(heap, b, 0, query.lit_bytes(plan, query.cond_at(plan, k, 4)));
         return (b2, ok);
     }
-    b = put_type(heap, b, t);
+    if !hv {
+        b = put_type(heap, b, t);
+    }
     if kind == 2 {
         if negated {
             b = buffer.append(heap, b, " not");
@@ -237,7 +253,7 @@ fn put_cond[&h, &q](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, k: i
 }
 
 // The units of the level `node` (1 and, 2 or), each as `put_unit` writes it, with the connective between them.
-fn put_level[&h, &q, &n](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, tr: &n vec.Vec[int], node: int) -> [heap] (buffer.Buffer, bool) {
+fn put_level[&h, &q, &n, &c, &t](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, tr: &n vec.Vec[int], node: int, cols: &c [int], tree: &t query.Query) -> [heap] (buffer.Buffer, bool) {
     var b = o;
     let kind = vec.get(tr, node);
     let at = vec.get(tr, node + 1);
@@ -251,7 +267,7 @@ fn put_level[&h, &q, &n](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query,
                 b = buffer.append(heap, b, " or ");
             }
         }
-        let (b2, ok) = put_unit(heap, b, plan, tr, orparse.unit_at(tr, at, j), kind);
+        let (b2, ok) = put_unit(heap, b, plan, tr, orparse.unit_at(tr, at, j), kind, cols, tree);
         if !ok {
             return (b2, false);
         }
@@ -263,28 +279,28 @@ fn put_level[&h, &q, &n](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query,
 
 // A unit of a level whose connective is `conn` (0 at the root): a leaf or a `not (...)` as it is, and a group in parentheses without them when the plan does not need them, so that `(a and b) and c` and
 // `a and b and c`, which the plan cannot tell apart, are one statement: the parentheses of a group whose level is the same connective, or a group of one unit, are dropped.
-fn put_unit[&h, &q, &n](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, tr: &n vec.Vec[int], node: int, conn: int) -> [heap] (buffer.Buffer, bool) {
+fn put_unit[&h, &q, &n, &c, &t](heap: &!h Heap, o: buffer.Buffer, plan: &q query.Query, tr: &n vec.Vec[int], node: int, conn: int, cols: &c [int], tree: &t query.Query) -> [heap] (buffer.Buffer, bool) {
     var b = o;
     let kind = vec.get(tr, node);
     if kind == 0 || kind == 5 {
-        return put_cond(heap, b, plan, vec.get(tr, node + 1), kind == 5);
+        return put_cond(heap, b, plan, vec.get(tr, node + 1), kind == 5, cols, tree);
     }
     if kind == 6 {
         b = buffer.append(heap, b, "not (");
-        let (b2, ok) = put_unit(heap, b, plan, tr, vec.get(tr, node + 1), 0);
+        let (b2, ok) = put_unit(heap, b, plan, tr, vec.get(tr, node + 1), 0, cols, tree);
         return (buffer.push(heap, b2, byte_of(')')), ok);
     }
     if kind == 3 {
-        return put_unit(heap, b, plan, tr, vec.get(tr, node + 1), conn);
+        return put_unit(heap, b, plan, tr, vec.get(tr, node + 1), conn, cols, tree);
     }
     if kind == 4 {
         return (b, false);
     }
     if conn == 0 || conn == kind {
-        return put_level(heap, b, plan, tr, node);
+        return put_level(heap, b, plan, tr, node, cols, tree);
     }
     b = buffer.push(heap, b, byte_of('('));
-    let (b2, ok) = put_level(heap, b, plan, tr, node);
+    let (b2, ok) = put_level(heap, b, plan, tr, node, cols, tree);
     return (buffer.push(heap, b2, byte_of(')')), ok);
 }
 
@@ -352,6 +368,75 @@ fn label_of[&h, &q](heap: &!h Heap, tree: &q query.Query, k: int) -> [heap] buff
         return buffer.push_nat(heap, b, query.kind_at(tree, i));
     }
     return buffer.append(heap, b, query.name_at(tree, i));
+}
+
+// The having of a grouping (docs/query.md section 19): the text of `--having` read on the answer's columns, the group by columns and the aggregates' labels (a plan with a rename has no
+// statement), each name the column it resolves to, written as the select list writes it. Answers the clause and whether the dialect can say it: a name that is no one column of the
+// answer, or two columns compared, cannot.
+fn having_clause[&h, &q](heap: &!h Heap, tree: &q query.Query) -> [heap] (buffer.Buffer, bool) {
+    var clause = buffer.append(heap, buffer.empty(heap, 64), " having ");
+    let kinds = having.kinds(heap, tree);
+    var labels = buffer.empty(heap, 64);
+    var lends = vec.empty(heap, 8, 0);
+    let ng = query.count_of(tree, 2);
+    var j = 0;
+    while j < ng {
+        labels = buffer.append(heap, labels, query.name_at(tree, query.group_base(tree) + j));
+        borrow labels as &lr in {
+            lends = vec.push(heap, lends, buffer.size(lr));
+        }
+        j = j + 1;
+    }
+    j = 0;
+    while j < query.agg_count(tree) {
+        let l = label_of(heap, tree, j);
+        borrow l as &lb in {
+            labels = buffer.append(heap, labels, buffer.bytes(lb));
+        }
+        buffer.drop(heap, l);
+        borrow labels as &lr in {
+            lends = vec.push(heap, lends, buffer.size(lr));
+        }
+        j = j + 1;
+    }
+    var ok = false;
+    borrow labels as &lr in {
+        borrow lends as &er in {
+            borrow kinds as &kr in {
+                let base = query.with_defaults(heap, query.empty(heap), buffer.bytes(lr), er, kr);
+                let (p, tr, node, whole) = orparse.read_tree(heap, base, query.having_text(tree));
+                var count = 0;
+                borrow p as &pr in {
+                    count = query.name_count(pr);
+                }
+                var cols = box_slice(heap, count + 1, 0);
+                borrow p as &pr in {
+                    var found = 1;
+                    borrow mut cols as &!cw in {
+                        let r = plan.resolve(heap, lr, er, pr.names, pr.nends, pr.nkinds, contents(cw));
+                        found = r.status;
+                    }
+                    ok = whole && found == 0 && !query.has_between(pr);
+                    if ok {
+                        borrow cols as &cr in {
+                            borrow tr as &tw in {
+                                let (c2, ok2) = put_unit(heap, clause, pr, tw, node, 0, contents(cr), tree);
+                                clause = c2;
+                                ok = ok2;
+                            }
+                        }
+                    }
+                }
+                unbox_slice(heap, cols);
+                query.drop(heap, p);
+                vec.drop(heap, tr);
+            }
+        }
+    }
+    buffer.drop(heap, labels);
+    vec.drop(heap, lends);
+    vec.drop(heap, kinds);
+    return (clause, ok);
 }
 
 // Why a plan has no statement, by a code: the id of the note is `sql.` and the word.
@@ -430,7 +515,7 @@ pub fn reason_text(code: int) -> [] &static [byte] {
         return "--compute adds columns that a query has no word for";
     }
     if code == 12 {
-        return "--having is the having of a query, which this version does not write";
+        return "--having names a column that is not one column of the answer, or compares two columns, which a query's having does not say";
     }
     return "this plan has no spelling in --query";
 }
@@ -458,9 +543,6 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
     }
     if len(query.rename_text(tree)) > 0 || cli.has(parsed, table, "rename") {
         return (out, extra, 5);
-    }
-    if len(query.having_text(tree)) > 0 || cli.has(parsed, table, "having") {
-        return (out, extra, 12);
     }
     let ns = query.count_of(tree, 0);
     let nw = query.count_of(tree, 1);
@@ -528,11 +610,16 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
             between = query.has_between(pr);
             ok = whole && !between;
             if ok {
-                borrow tr as &tw in {
-                    let (c2, ok2) = put_unit(heap, clause, pr, tw, node, 0);
-                    clause = c2;
-                    ok = ok2;
+                // (no columns: the names are the file's)
+                let none = box_slice(heap, 0, 0);
+                borrow none as &nr in {
+                    borrow tr as &tw in {
+                        let (c2, ok2) = put_unit(heap, clause, pr, tw, node, 0, contents(nr), tree);
+                        clause = c2;
+                        ok = ok2;
+                    }
                 }
+                unbox_slice(heap, none);
             }
         }
         borrow clause as &cr in {
@@ -561,6 +648,17 @@ pub fn render[&h, &g, &p, &q, &s, &o](heap: &!h Heap, args: &g Args, parsed: &p 
             }
             out = put_name(heap, out, tree, query.group_base(tree) + j);
             j = j + 1;
+        }
+    }
+    // having
+    if mode == 2 && len(query.having_text(tree)) > 0 {
+        let (clause, ok) = having_clause(heap, tree);
+        borrow clause as &hc in {
+            out = buffer.append(heap, out, buffer.bytes(hc));
+        }
+        buffer.drop(heap, clause);
+        if !ok {
+            return (out, extra, 12);
         }
     }
     // order by

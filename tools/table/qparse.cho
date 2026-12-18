@@ -10,6 +10,8 @@ module qparse;
 //     select item      [0 column | 1 aggregate, function, column token, type, scale or -1, start, end, the token of its `as` name plus one or 0]       functions: 0 count, 1 sum, 2 min, 3 max, 4 distinct, 5 mean
 //     condition        [column token, type, operator, how many values, start, 1 for the value of a `like '%text%'` (written without its first and last byte), 2 of `like 'text%'` (without its last), 3 of `like '%text'` (without its first), 0, 0] then the
 //                      values' tokens   operators: 0 = 1 != 2 < 3 <= 4 > 5 >= 6 contains 7 in 8 not in 9 not contains
+//                      in a having, a condition may begin with an aggregate: then the column token is the aggregate's (the function word's for count(*)), the type its type, and the last two
+//                      slots the function plus one and the scale of a mean plus one (0 for a column, and for no scale)
 //     order key        [0 column | 1 aggregate, function, column token, type, scale or -1, 1 when descending, start, end of an aggregate]
 //     group column     the column's token
 
@@ -711,7 +713,7 @@ fn contains_value[&q, &m](q: &q [byte], m: &!m [int], r: int, t: int, word: int,
 // `x between a and b` (and `x not between a and b`), the cursor being after `between`, for the column of record `r` (column `c`, type `t`) at depth `depth`: written as the parenthesised
 // `x >= a and x <= b` (`not (...)` for `not between`), so that it is one unit in an `and` or an `or` level, its parenthesis a level of the ceiling of 8. Record `r` becomes the structure
 // record before them. Answers 0, or 1 with the error set.
-fn between_values[&q, &m](q: &q [byte], m: &!m [int], r: int, c: int, t: int, word: int, negated: bool, depth: int) -> [] int {
+fn between_values[&q, &m](q: &q [byte], m: &!m [int], r: int, c: int, t: int, word: int, negated: bool, depth: int, function: int, scale: int) -> [] int {
     let at = m[r + 4];
     if depth >= 8 {
         return qarena.fail(m, 1, 29, qarena.tok_start(m, word));
@@ -726,12 +728,16 @@ fn between_values[&q, &m](q: &q [byte], m: &!m [int], r: int, c: int, t: int, wo
         m[r] = 0 - 1;
     }
     m[r + 1] = 0;
+    m[r + 6] = 0;
+    m[r + 7] = 0;
     let low = record(m);
     m[low] = c;
     m[low + 1] = t;
     m[low + 2] = 5;
     m[low + 3] = 1;
     m[low + 4] = at;
+    m[low + 6] = function;
+    m[low + 7] = scale;
     let a = literal(q, m);
     if a < 0 {
         return 1;
@@ -750,6 +756,8 @@ fn between_values[&q, &m](q: &q [byte], m: &!m [int], r: int, c: int, t: int, wo
     m[high + 2] = 3;
     m[high + 3] = 1;
     m[high + 4] = at;
+    m[high + 6] = function;
+    m[high + 7] = scale;
     let b = literal(q, m);
     if b < 0 {
         return 1;
@@ -820,14 +828,45 @@ fn condition[&q, &m](q: &q [byte], m: &!m [int], depth: int) -> [] int {
     if m[qarena.s_cond_count()] >= 64 {
         return qarena.fail(m, 1, 27, at);
     }
-    let (c, t) = typed(q, m, 4, 5);
-    if c < 0 {
-        return 1;
+    var c = 0;
+    var t = 0;
+    var r = 0;
+    // the type contains and like refuse: an aggregate is compared as the answer prints it, whatever type it sums
+    var lt = 0;
+    var function = 0;
+    var scale = 0;
+    if m[qarena.s_in_having()] == 1 && is_call(q, m) {
+        // an aggregate of the select list, in a having (docs/query.md section 19)
+        let word = tk(m, 0);
+        r = record(m);
+        if agg_call(q, m, r) != 0 {
+            return 1;
+        }
+        function = m[r + 1] + 1;
+        scale = m[r + 4] + 1;
+        c = m[r + 2];
+        if m[r + 1] == 0 {
+            c = word;
+        }
+        t = m[r + 3];
+        m[r + 2] = 0;
+        m[r + 3] = 0;
+        m[r + 5] = 0;
+    } else {
+        let (c2, t2) = typed(q, m, 4, 5);
+        if c2 < 0 {
+            return 1;
+        }
+        c = c2;
+        t = t2;
+        lt = t2;
+        r = record(m);
     }
-    let r = record(m);
     m[r] = c;
     m[r + 1] = t;
     m[r + 4] = at;
+    m[r + 6] = function;
+    m[r + 7] = scale;
     let op = comparison(m);
     let here = tk(m, 0);
     if op >= 0 {
@@ -850,7 +889,7 @@ fn condition[&q, &m](q: &q [byte], m: &!m [int], depth: int) -> [] int {
         m[qarena.s_rec_base()] = m[qarena.s_rec_base()] + 1;
     } else if is_word(q, m, 0, "contains") {
         step(m);
-        if contains_value(q, m, r, t, here, 6) != 0 {
+        if contains_value(q, m, r, lt, here, 6) != 0 {
             return 1;
         }
     } else if is_word(q, m, 0, "in") {
@@ -863,14 +902,14 @@ fn condition[&q, &m](q: &q [byte], m: &!m [int], depth: int) -> [] int {
         m[r + 3] = values;
     } else if is_word(q, m, 0, "like") {
         step(m);
-        if like_value(q, m, r, t, here, 0, 6) != 0 {
+        if like_value(q, m, r, lt, here, 0, 6) != 0 {
             return 1;
         }
     } else if is_word(q, m, 0, "ilike") {
         return qarena.fail(m, 2, 73, qarena.tok_start(m, here));
     } else if is_word(q, m, 0, "between") {
         step(m);
-        return between_values(q, m, r, c, t, here, false, depth);
+        return between_values(q, m, r, c, t, here, false, depth, function, scale);
     } else if is_word(q, m, 0, "is") {
         return qarena.fail(m, 2, 75, qarena.tok_start(m, here));
     } else if is_word(q, m, 0, "not") {
@@ -887,19 +926,19 @@ fn condition[&q, &m](q: &q [byte], m: &!m [int], depth: int) -> [] int {
             m[r + 3] = values;
         } else if is_word(q, m, 0, "contains") {
             step(m);
-            if contains_value(q, m, r, t, word, 9) != 0 {
+            if contains_value(q, m, r, lt, word, 9) != 0 {
                 return 1;
             }
         } else if is_word(q, m, 0, "like") {
             step(m);
-            if like_value(q, m, r, t, word, 1, 9) != 0 {
+            if like_value(q, m, r, lt, word, 1, 9) != 0 {
                 return 1;
             }
         } else if is_word(q, m, 0, "ilike") {
             return qarena.fail(m, 2, 73, qarena.tok_start(m, word));
         } else if is_word(q, m, 0, "between") {
             step(m);
-            return between_values(q, m, r, c, t, word, true, depth);
+            return between_values(q, m, r, c, t, word, true, depth, function, scale);
         } else {
             return qarena.fail(m, 1, 30, qarena.tok_start(m, word));
         }
@@ -1432,7 +1471,25 @@ pub fn statement[&q, &m](q: &q [byte], m: &!m [int]) -> [] int {
         m[qarena.s_clause()] = 4;
     }
     if is_word(q, m, 0, "having") {
-        return qarena.fail(m, 2, 77, start_of(m, 0));
+        // HAVING (docs/query.md section 19): conditions as where's, on the answer's columns, an aggregate written as the select list writes it. A mix of `and` and `or` in it is refused
+        // with no repair, as one in an on is (the repair rewrites the where clause)
+        m[qarena.s_having_at()] = start_of(m, 0) + 1;
+        step(m);
+        let kept = m[qarena.s_cond_count()];
+        m[qarena.s_cond_count()] = 0;
+        m[qarena.s_hconds()] = m[qarena.s_rec_base()];
+        m[qarena.s_in_having()] = 1;
+        let before = m[qarena.s_mix()];
+        if level(q, m, 0) != 0 {
+            return 1;
+        }
+        m[qarena.s_in_having()] = 0;
+        if before == 0 && m[qarena.s_mix()] != 0 {
+            m[qarena.s_mix_on()] = 1;
+        }
+        m[qarena.s_hconds_end()] = m[qarena.s_rec_base()];
+        m[qarena.s_hcond_count()] = m[qarena.s_cond_count()];
+        m[qarena.s_cond_count()] = kept;
     }
     if eat_word(q, m, "order") {
         if !eat_word(q, m, "by") {

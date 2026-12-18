@@ -154,6 +154,10 @@ jobs:
       - name: having keeps the groups its expression says
         working-directory: table
         run: sh tests/having.sh build/table "$RUNNER_TEMP/cancho-parquet/build/csv2pq"
+      # having in --query (docs/query.md section 19): each query against the flags it stands for, the refusals at their offsets, --explain's statement run back, and duckdb's groups
+      - name: a query's having is the --having it stands for
+        working-directory: table
+        run: sh tests/query_having.sh build/table
 
       # The date benchmark script (docs/datetime.md G-NEW-SPEED) only has to keep working here: the numbers are the maintainer's machines'.
       - name: The date benchmark script runs
