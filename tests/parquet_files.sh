@@ -133,8 +133,9 @@ held "--max-rows counts the rows of every file, and names the pattern" $?
 grep -q '"rule":"args.too-many-operands"' "$d/said"
 held "a pattern is one operand" $?
 (cd "$d" && "$table" --agg count 'part-*.csv') > "$d/said"
-grep -q '"rule":"io.not-found"' "$d/said"
-held "a CSV operand is a name, never a pattern" $?
+(cd "$d" && "$table" --agg count all.csv) > "$d/want"
+cmp -s "$d/said" "$d/want" && grep -q '"rows":\[\["[1-9]' "$d/said"
+held "a pattern of CSV files is read by the CSV reader, as one file (docs/readers.md section 14)" $?
 (cd "$d" && "$table" --query "select c, count(*) from 'part-*.parquet' group by c order by count(*) desc limit 2" --input-format parquet --format csv) > "$d/got"
 (cd "$d" && "$table" --query "select c, count(*) from 'whole.parquet' group by c order by count(*) desc limit 2" --input-format parquet --format csv) > "$d/want"
 cmp -s "$d/got" "$d/want"

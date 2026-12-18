@@ -110,6 +110,7 @@ $ table --where "bytes:int > 100" --select id orders.csv          # exit status 
 | `parse.csv-ragged-row` | 8 | never | a row has a different number of fields than the header. Hint: make every row as wide as the header, quoting fields that hold the delimiter. Repair: none. |
 | `parse.csv-bad-quote` | 8 | never | a closing quote is followed by something other than the delimiter or the end of the record. Hint: double a quote that is text, or put the delimiter after the closing quote. Repair: none. |
 | `parse.csv-unterminated-quote` | 8 | never | a quoted field is still open at the end of the input. Hint: close the quote, or double the quotes that are text. Repair: none. |
+| `parse.csv-columns-differ` | 8 | never | a file of a pattern of CSV files does not begin with the first file's header line, byte for byte. Hint: read the files whose header differs on their own, or write them with the first file's header. Repair: none. |
 | `select.unknown-column` | 3 | sometimes | a name or position in --select that is not a column of the header. Hint: pick from detail.available. Repair: choose. |
 | `select.ambiguous-column` | 8 | never | a name in --select that is the name of more than one column. Hint: name it by position, as #3 for the third column. Repair: none. |
 | `column.unknown` | 3 | never | a name or position in --where, --group, --agg or --on that is not a column of the header (for --on, detail.input says which file). Hint: pick from detail.available. Repair: none. |
