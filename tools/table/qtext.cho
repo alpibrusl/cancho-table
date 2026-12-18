@@ -157,8 +157,14 @@ pub fn expected(code: int) -> [] &static [byte] {
     if code == 42 {
         return "at least one aggregate, count(*) at least (a grouping always counts something)";
     }
-    if code == 43 {
+    if code == 43 || code == 50 {
         return "an aggregate that is in the select list";
+    }
+    if code == 48 {
+        return "a having name that is the alias of one column of the answer only";
+    }
+    if code == 49 {
+        return "a group by, or an aggregate in the select list: having keeps or drops groups";
     }
     if code == 44 {
         return "a group by column or an aggregate of the select list";
@@ -206,9 +212,6 @@ pub fn feature(code: int) -> [] &static [byte] {
     }
     if code == 75 {
         return "is-null";
-    }
-    if code == 77 {
-        return "having";
     }
     if code == 78 {
         return "union";
@@ -322,9 +325,6 @@ pub fn hint(code: int) -> [] &static [byte] {
     }
     if code == 75 {
         return "there is no null: an empty cell is the empty text, x = ''";
-    }
-    if code == 77 {
-        return "there is no having; filter the groups' rows with where, or order and limit the groups";
     }
     if code == 78 {
         return "one statement";

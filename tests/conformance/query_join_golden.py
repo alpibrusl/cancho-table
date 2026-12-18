@@ -91,6 +91,13 @@ def q17_left_out():
     return {"refusal %d" % i for i, row in enumerate(rows) if row[1] == "unsupported" and row[3] in ("like", "between")}
 
 
+def q19_left_out():
+    """The two refusals of `having` the golden holds, which docs/query.md section 19 made an answer and a refusal of the grammar: held by query_cases.py (ACCEPTED, HV_PINNED) and
+    tests/query_having.sh."""
+    rows = query_cases.REFUSALS + query_cases.NOT_PINNED + query_cases.B_PINNED
+    return {"refusal %d" % i for i, row in enumerate(rows) if row[0] in query_cases.HAVING}
+
+
 def digest(binary, p):
     """The md5 of (status, standard output, standard error; the answer read as the tool at the earlier pin wrote it, toolbox_pin.before), the path of the binary (a repair offers the invocation back, argv[0] first) written {BIN}."""
     b = binary.encode()

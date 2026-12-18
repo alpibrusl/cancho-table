@@ -499,6 +499,7 @@ class Compat(unittest.TestCase):
         got = K.compute(binary(), golden["random"])
         left_out = K.q17_left_out()
         self.assertEqual(len(left_out), 6)
+        left_out = left_out | K.q19_left_out()
         bad = sorted(k for k in want if k not in left_out and want[k] != got.get(k))
         self.assertEqual(bad, [], "answers that are not main's (query_join_main_golden.json)")
         self.assertGreater(len(want), 350)

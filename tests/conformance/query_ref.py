@@ -41,23 +41,26 @@ WHAT_KEYWORD = ' (a name that is a keyword is written "like this")'
 WHAT_ALIAS = "a name after as" + WHAT_KEYWORD
 WHAT_ALIAS_AMBIGUOUS = "an order by name that is the alias of one column of the answer only"
 WHAT_SORT_AMBIGUOUS = "an order by name that no earlier column of the answer has"
+WHAT_HAVING_AMBIGUOUS = "a having name that is the alias of one column of the answer only"
+WHAT_HAVING_GROUPED = "a group by, or an aggregate in the select list: having keeps or drops groups"
 WHAT_CEILING = "fewer conditions or values: the ceiling is 64 conditions and 1024 values"
 WHAT_DEPTH = "fewer nested parentheses: the ceiling is 8"
 MAX_DEPTH = 8
 LIKE_BETWEEN = True       # whether `like` and `between` are read (docs/query.md section 17); before_q17 reads as the grammar did before them, which the compat tests of the earlier slices use
 LIKE_AFFIX = True         # whether `like 'x%'` and `like '%x'` are read, as starts_with and ends_with (section 18); before_q18 reads as section 17 did
+HAVING = True             # whether `having` is read (section 19); before_q17 and before_q18 read as their grammars did, which refused it
 
 
 class before_q17:
     """`with before_q17():` reads as the grammar did before docs/query.md section 17: `like` and `between` are refused as unsupported, with the hints they had."""
 
     def __enter__(self):
-        global LIKE_BETWEEN, LIKE_AFFIX
-        self.was, LIKE_BETWEEN, LIKE_AFFIX = (LIKE_BETWEEN, LIKE_AFFIX), False, False
+        global LIKE_BETWEEN, LIKE_AFFIX, HAVING
+        self.was, LIKE_BETWEEN, LIKE_AFFIX, HAVING = (LIKE_BETWEEN, LIKE_AFFIX, HAVING), False, False, False
 
     def __exit__(self, *exc):
-        global LIKE_BETWEEN, LIKE_AFFIX
-        LIKE_BETWEEN, LIKE_AFFIX = self.was
+        global LIKE_BETWEEN, LIKE_AFFIX, HAVING
+        LIKE_BETWEEN, LIKE_AFFIX, HAVING = self.was
 
 
 def where_words():
@@ -69,12 +72,12 @@ class before_q18:
     """`with before_q18():` reads as the grammar did after section 17 and before section 18: `like 'x%'` and `like '%x'` are refused, with the hint they had."""
 
     def __enter__(self):
-        global LIKE_AFFIX
-        self.was, LIKE_AFFIX = LIKE_AFFIX, False
+        global LIKE_AFFIX, HAVING
+        self.was, LIKE_AFFIX, HAVING = (LIKE_AFFIX, HAVING), False, False
 
     def __exit__(self, *exc):
-        global LIKE_AFFIX
-        LIKE_AFFIX = self.was
+        global LIKE_AFFIX, HAVING
+        LIKE_AFFIX, HAVING = self.was
 MAX_PAIRS = 8
 
 # the join (docs/joins.md sections 2.3 and 20): what is expected, and the features the language leaves out
@@ -239,6 +242,7 @@ class P:
         self.mix_on = False
         self.jconds, self.jwh = [], []
         self.bare_names = ()      # the `as` names of the select list, which an order by may use bare
+        self.in_having = False    # a condition of a having may begin with an aggregate (docs/query.md section 19)
         self.scan_head()
 
     def tok(self, i):
@@ -508,7 +512,10 @@ class P:
 
     def leaf(self, at, depth=0):
         """One condition, appended to self.conds (the leaves) and to self.items (the where clause in order)."""
-        e = self.expr(WHAT_COLUMN)
+        if self.in_having and self.is_call():
+            e = (("agg", self.agg_call()), None)
+        else:
+            e = self.expr(WHAT_COLUMN)
         w = self.word()
         t = self.peek()
         if t[0] == "SYM" and t[1] in ("=", "!=", "<>", "<", "<=", ">", ">="):
@@ -807,8 +814,20 @@ class P:
                 if not self.eat_sym(","):
                     break
             q["group_end"] = self.peek()[2]
-        if self.word() == "having":
+        if self.word() == "having" and not HAVING:
             raise QueryError("unsupported", self.peek()[2], feature="having", hint="there is no having; filter the groups' rows with where, or order and limit the groups")
+        if self.word() == "having":
+            # conditions as where's on the answer's columns; a mix of and and or in it has no repair, as one in an on has none
+            q["having_at"] = self.peek()[2]
+            self.k += 1
+            kept, before = (self.conds, self.wh), self.mix
+            self.conds, self.wh, self.in_having = [], [], True
+            self.level(0)
+            q["having"] = self.wh
+            self.in_having = False
+            if before is None and self.mix is not None:
+                self.mix_on = True
+            self.conds, self.wh = kept
         if self.eat_word("order"):
             self.expect_word("by", "by")
             while True:
@@ -966,6 +985,45 @@ def translate_ignoring_mix(q):
     return _translate(ast)
 
 
+def having_item(c, ast):
+    """the place in the select list of the column a condition of the having is about (docs/query.md section 19)."""
+    items = ast["items"]
+    col, ty = c["col"]
+    if col[0] == "agg":
+        hits = [n for n, it in enumerate(items) if it[0] == "agg" and same_agg(it[1], col[1])]
+        if not hits:
+            raise QueryError("group-mismatch", c["at"], expected="an aggregate that is in the select list")
+        return hits[0]
+    if ty is None and col[0] == "name":
+        hits = [n for n, it in enumerate(items) if alias_of(it) == col[1]]
+        if len(hits) > 1:
+            raise QueryError("group-mismatch", c["at"], expected=WHAT_HAVING_AMBIGUOUS)
+        if hits:
+            return hits[0]
+    if ty is None and col in ast["group"]:
+        return ast["group"].index(col)
+    raise QueryError("group-mismatch", c["at"], expected="a group by column or an aggregate of the select list")
+
+
+def having_text(wh, ast):
+    """--having: the conditions with each column by its place in the answer."""
+    text = ""
+    for c in wh:
+        if c in ("(", ")"):
+            text += c
+        elif c == "not":
+            text += "not "
+        elif isinstance(c, str):
+            text += " %s " % c
+        else:
+            w = "#%d" % (having_item(c, ast) + 1)
+            if c["op"] in ("in", "not in"):
+                text += w + " %s (" % c["op"] + ", ".join(where_value(v) for v in c["vals"]) + ")"
+            else:
+                text += "%s %s %s" % (w, c["op"], where_value(c["vals"][0]))
+    return text
+
+
 def where_text(wh, own=False):
     """The text of a where clause (the leaves and the structure `unit` kept), a column by its name in the joined row, or by the name its own file gives it (`own`: --join-where)."""
     text = ""
@@ -1027,6 +1085,10 @@ def _translate(ast):
     else:
         if not star:
             argv += ["--select", ",".join(list_name(c[1]) for c in cols)]
+    if "having" in ast:
+        if not grouped:
+            raise QueryError("group-mismatch", ast["having_at"], expected=WHAT_HAVING_GROUPED)
+        hv = having_text(ast["having"], ast)
     if ast["conds"]:
         argv += ["--where", where_text(ast["where"])]
     if ast["order"]:
@@ -1076,6 +1138,8 @@ def _translate(ast):
     aliased = [(n, alias_of(it)) for n, it in enumerate(items) if alias_of(it) is not None]
     if aliased:
         argv += ["--rename", ",".join("#%d=%s" % (n + 1, rename_new(a)) for n, a in aliased)]
+    if "having" in ast:
+        argv += ["--having", hv]
     if ast["limit"] is not None:
         argv += ["--limit", str(ast["limit"])]
     if ast["offset"] is not None:

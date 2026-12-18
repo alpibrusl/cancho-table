@@ -455,6 +455,7 @@
     "holds_date",
     "holds_dec",
     "holds_value",
+    "hv_base",
     "i_agg",
     "i_code",
     "i_from",
@@ -462,6 +463,7 @@
     "i_group",
     "i_group_at",
     "i_group_end",
+    "i_having",
     "i_header",
     "i_items_at",
     "i_items_end",
@@ -936,7 +938,12 @@
     "s_group_count",
     "s_group_end",
     "s_groups",
+    "s_having_at",
+    "s_hcond_count",
+    "s_hconds",
+    "s_hconds_end",
     "s_in_conds",
+    "s_in_having",
     "s_in_on",
     "s_item_count",
     "s_items",
@@ -1200,5 +1207,5 @@
     "y_semi",
     "y_star"
   ],
-  "functions": 2065
+  "functions": 2076
 }

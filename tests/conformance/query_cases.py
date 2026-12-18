@@ -254,7 +254,23 @@ AF_PINNED = [
     ("select a from 'f' where b like 'x%y'", 'unsupported', 26, 'like'),
     ("select a from 'f' where b not like '_x%'", 'unsupported', 30, 'like'),
 ]
-ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
+# docs/query.md section 19 read `having`: its two refusals stay where they are, are left out of what is pinned, and are an answer (ACCEPTED) and a refusal of the grammar (HV_PINNED) now.
+HAVING = ("select a, count(*) from 'f' group by a having count(*) > 1", "select a from 'f' where b = 1 having")
+# The places a having can fail (section 19); the offsets were read by hand.
+HV_PINNED = [
+    ("select a from 'f' where b = 1 having", 'syntax', 36, 'a column'),
+    ("select a from 'f' having b = 1", 'group-mismatch', 18, 'a group by, or an aggregate in the select list: having keeps or drops groups', 'a', ''),
+    ("select a, count(*) from 'f' group by a having sum(b) > 1", 'group-mismatch', 46, 'an aggregate that is in the select list', 'a, count(*)', 'a'),
+    ("select a, sum(b) from 'f' group by a having sum(b::int) > 1", 'group-mismatch', 44, 'an aggregate that is in the select list', 'a, sum(b)', 'a'),
+    ("select a, count(*) from 'f' group by a having b = 1", 'group-mismatch', 46, 'a group by column or an aggregate of the select list', 'a, count(*)', 'a'),
+    ("select a, count(*) from 'f' group by a having a::int = 1", 'group-mismatch', 46, 'a group by column or an aggregate of the select list', 'a, count(*)', 'a'),
+    ("select a as x, count(*) as x from 'f' group by a having x > 1", 'group-mismatch', 56, 'a having name that is the alias of one column of the answer only', 'a as x, count(*) as x', 'a'),
+    ("select a, count(*) from 'f' group by a having count(*) > 1 and a = 1 or a = 2", 'mixed', 69, None),
+    ("select a, count(*) from 'f' group by a having count(*) > b", 'unsupported', 57, 'column-comparison'),
+    ("select a, count(*) from 'f' group by a order by a having count(*) > 1", 'syntax', 50, 'the end of the query (one statement)'),
+    ("select a, count(*) from 'f' where count(*) > 1 group by a", 'syntax', 39, '= != <> < <= > >= contains in'),
+]
+ALL_REFUSALS = [r for r in REFUSALS + NOT_PINNED if r[0] not in LIKE_BETWEEN and r[0] not in HAVING] + B_PINNED + [r for r in LB_PINNED if r[0] not in AFFIX] + AF_PINNED + HV_PINNED          # what test_query.py pins; the fuzz tests of the other modules seed from REFUSALS, whose size sets the mix they draw
 
 # (query, the flags it translates to, the source)
 ACCEPTED = [
@@ -289,6 +305,9 @@ ACCEPTED = [
     ("select a from 'f' where b like '%'", ['--select', 'a', '--where', "b starts_with ''"], ('file', 'f')),
     ("select a from 'f' where b not like '%x'", ['--select', 'a', '--where', "b not ends_with 'x'"], ('file', 'f')),
     ("select a from 'f' where b like 'it''%' or b not like 'x%'", ['--select', 'a', '--where', "b starts_with 'it''' or b not starts_with 'x'"], ('file', 'f')),
+    # docs/query.md section 19: having
+    ("select a, count(*) from 'f' group by a having count(*) > 1", ['--group', 'a', '--agg', 'count', '--having', '#2 > 1'], ('file', 'f')),
+    ("select a as k, sum(b::int) as s from 'f' group by a having (s > 1 and k like 'x%') or not sum(b::int) between 1 and 2", ['--group', 'a', '--agg', 'sum:b:int', '--rename', '#1=k,#2=s', '--having', "(#2 > 1 and #1 starts_with 'x') or not ((#2 >= 1 and #2 <= 2))"], ('file', 'f')),
 ]
 
 # The worked examples of docs/query.md section 4: the fixtures they run on, and for each (query, the flags as a shell would write them, the file operand or None,

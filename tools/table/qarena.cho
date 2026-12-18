@@ -214,6 +214,28 @@ pub fn s_join_path() -> [] int {
     return 46;
 }
 
+// `having` (docs/query.md section 19): its conditions' first record and where they end, how many, 1 while they are read (a condition may then begin with an aggregate),
+// and where the word is, plus one (0: no having)
+pub fn s_hconds() -> [] int {
+    return 47;
+}
+
+pub fn s_hconds_end() -> [] int {
+    return 48;
+}
+
+pub fn s_hcond_count() -> [] int {
+    return 49;
+}
+
+pub fn s_in_having() -> [] int {
+    return 50;
+}
+
+pub fn s_having_at() -> [] int {
+    return 51;
+}
+
 pub fn tokens_at() -> [] int {
     return 64;
 }

@@ -251,7 +251,8 @@ on any number. `--having` needs `--group` or `--agg` (`args.required-flag`); its
 opened (`where.syntax` and `where.mixed-and-or`, with the repair of both readings, each with `detail.flag` `--having`), and
 its names once the header is read and before any row (`column.unknown` and `column.ambiguous`, with `detail.flag`,
 `detail.column`, `detail.offset` and `detail.available`, the answer's labels). `--explain` writes it in the plan
-(`plan.having`), and has no statement for it yet (`sql` null, the note `sql.having`): a query has no `having`.
+(`plan.having`) and in its statement as a query's `having` ([query.md](query.md) section 19); an expression the dialect
+cannot say, two columns compared or a name that is no one column of the answer, has none (`sql` null, the note `sql.having`).
 
 **Order is defined and byte-stable.** `std.map` iterates in insertion order, which is
 the order of first appearance in the file; that order is **not** the output order, so

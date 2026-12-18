@@ -33,7 +33,7 @@ MUTANTS = [
     ("a negated in loses its not", "qsql.cho", "    if kind == 2 {\n        if negated {\n            b = buffer.append(heap, b, \" not\");", "    if kind == 2 {\n        if false {\n            b = buffer.append(heap, b, \" not\");"),
     ("the values of an in are joined without a space", "qsql.cho", "            if v > 0 {\n                b = buffer.append(heap, b, \", \");", "            if v > 0 {\n                b = buffer.append(heap, b, \",\");"),
     ("a not of a group loses its parenthesis", "qsql.cho", "        b = buffer.append(heap, b, \"not (\");", "        b = buffer.append(heap, b, \"not  \");"),
-    ("a group of another connective loses its parentheses", "qsql.cho", "    if conn == 0 || conn == kind {\n        return put_level(heap, b, plan, tr, node);", "    if true {\n        return put_level(heap, b, plan, tr, node);"),
+    ("a group of another connective loses its parentheses", "qsql.cho", "    if conn == 0 || conn == kind {\n        return put_level(heap, b, plan, tr, node, cols, tree);", "    if true {\n        return put_level(heap, b, plan, tr, node, cols, tree);"),
     ("a group of the same connective keeps its parentheses", "qsql.cho", "    if conn == 0 || conn == kind {", "    if conn == 0 {"),
     # aggregates
     ("a typed aggregate loses its type", "qsql.cho", "    } else if t != 1 {\n        b = put_type(heap, b, t);", "    } else if false {\n        b = put_type(heap, b, t);"),
