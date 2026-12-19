@@ -457,17 +457,17 @@ class Threads(Base):
         # --from pages the columns of a report and the groups of a grouping, after the rows: the read is split
         (["--report", "types", "--from", "1", "--threads", "4", "--parallel-min-bytes", "0"], 4, ""),
         (["--order-by", "a:int", "--from", "1", "--threads", "4", "--parallel-min-bytes", "0"], 1, "--order-by"),
-        # one thread (asked for, or the default) has nothing to explain, whatever the plan is
+        # one thread asked for has nothing to explain, whatever the plan is; the default is 8 threads, and says why it reads on one
         (["--threads", "1"], 1, ""),
-        (["--order-by", "a:int"], 1, ""),
-        (["--select", "a", "--from", "1"], 1, ""),
+        (["--order-by", "a:int"], 1, "--order-by"),
+        (["--select", "a", "--from", "1"], 1, "--from"),
     ]
 
     def test_the_decision_and_its_reason(self):
         for flags, effective, word in self.CASES:
             with self.subTest(flags=flags):
                 t = explain_of(self.x(*flags))["work"]["threads"]
-                self.assertEqual(t["requested"], int(flags[flags.index("--threads") + 1]) if "--threads" in flags else 1)
+                self.assertEqual(t["requested"], int(flags[flags.index("--threads") + 1]) if "--threads" in flags else 8)
                 self.assertEqual(t["effective"], effective, t)
                 if word:
                     self.assertIn(word, t["reason"])

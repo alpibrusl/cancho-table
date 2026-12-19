@@ -61,12 +61,13 @@ class Memory(unittest.TestCase):
         self.assertLess(large, 24 << 20)
 
     def test_select_is_flat_too(self):
+        # (the one-thread read, asked for: the default is 8 threads, whose memory is O(threads x range), test_threads_are_bounded_by_the_ranges_not_the_file)
         # csv streams every row; json holds the page (1000 rows) and nothing else.
         make(self.s.dir / "small.csv", 60_000)
         make(self.s.dir / "large.csv", 960_000)
         for flags in (["--select", "status,note", "--format", "csv"], ["--select", "id,path,bytes"], ["--select", "note", "--limit", "1000", "--from", "900000"]):
-            rc1, small = peak_rss("--root", self.s.dir, *flags, "small.csv")
-            rc2, large = peak_rss("--root", self.s.dir, *flags, "large.csv")
+            rc1, small = peak_rss("--root", self.s.dir, "--threads", 1, *flags, "small.csv")
+            rc2, large = peak_rss("--root", self.s.dir, "--threads", 1, *flags, "large.csv")
             self.assertEqual((rc1, rc2), (0, 0), flags)
             print("\npeak RSS %s: %d KB on 2 MB, %d KB on 37 MB" % (" ".join(flags), small // 1024, large // 1024), file=sys.stderr)
             self.assertLess(large - small, 1 << 20, flags)
@@ -90,8 +91,8 @@ class Memory(unittest.TestCase):
                       ["--order-by", "-bytes:dec(0),status:float", "--select", "id", "--top", "10", "--format", "csv"],
                       ["--group", "status", "--agg", "count,sum:bytes,min:bytes,max:bytes"],
                       ["--group", "status", "--agg", "count,distinct:status", "--sort", "-count"]):
-            rc1, small = peak_rss("--root", self.s.dir, *flags, "small.csv")
-            rc2, large = peak_rss("--root", self.s.dir, *flags, "large.csv")
+            rc1, small = peak_rss("--root", self.s.dir, "--threads", 1, *flags, "small.csv")
+            rc2, large = peak_rss("--root", self.s.dir, "--threads", 1, *flags, "large.csv")
             self.assertEqual((rc1, rc2), (0, 0), flags)
             print("\npeak RSS %s: %d KB on 2 MB, %d KB on 37 MB" % (" ".join(flags), small // 1024, large // 1024), file=sys.stderr)
             self.assertLess(large - small, 1 << 20, flags)
@@ -151,16 +152,16 @@ class Memory(unittest.TestCase):
         make(self.s.dir / "large.csv", 960_000)
         make(self.s.dir / "small.csv", 60_000)
         # within the bound the rows are held: about what they weigh, and never more than --max-state-bytes plus the sort's scratch
-        rc, peak = peak_rss("--root", self.s.dir, "--order-by", "-bytes:int", "--format", "csv", "small.csv")
+        rc, peak = peak_rss("--root", self.s.dir, "--threads", 1, "--order-by", "-bytes:int", "--format", "csv", "small.csv")
         self.assertEqual(rc, 0)
         self.assertLess(peak, 24 << 20)
         # at the bound: the refusal comes when the bytes held pass it, so the memory is about the bound, not the file
         bound = 8 << 20
-        rc, peak = peak_rss("--root", self.s.dir, "--order-by", "-bytes:int", "--format", "csv", "--max-state-bytes", bound, "large.csv")
+        rc, peak = peak_rss("--root", self.s.dir, "--threads", 1, "--order-by", "-bytes:int", "--format", "csv", "--max-state-bytes", bound, "large.csv")
         self.assertEqual(rc, 8)
         print("\npeak RSS of a sort refused at 8 MiB of state: %d KB" % (peak // 1024), file=sys.stderr)
         self.assertLess(peak, bound * 4)   # the buffers double as they grow: old and new are live together, about 3x
-        rc, peak = peak_rss("--root", self.s.dir, "--order-by", "-bytes:int", "--format", "csv", "--max-sort-rows", 100000, "large.csv")
+        rc, peak = peak_rss("--root", self.s.dir, "--threads", 1, "--order-by", "-bytes:int", "--format", "csv", "--max-sort-rows", 100000, "large.csv")
         self.assertEqual(rc, 8)
         self.assertLess(peak, 64 << 20)
 
@@ -168,11 +169,11 @@ class Memory(unittest.TestCase):
         # Every id is a group: the default 100,000 groups stop it, and memory is
         # what 100,000 short keys take, not what a million rows would.
         make(self.s.dir / "ids.csv", 960_000)
-        rc, peak = peak_rss("--root", self.s.dir, "--group", "id", "ids.csv")
+        rc, peak = peak_rss("--root", self.s.dir, "--threads", 1, "--group", "id", "ids.csv")
         self.assertEqual(rc, 8)
         print("\npeak RSS at --max-groups 100000: %d KB" % (peak // 1024), file=sys.stderr)
         self.assertLess(peak, 48 << 20)
-        rc, peak = peak_rss("--root", self.s.dir, "--group", "id", "--agg", "distinct:path", "--max-groups", "1000000", "--max-state-bytes", "4000000", "ids.csv")
+        rc, peak = peak_rss("--root", self.s.dir, "--threads", 1, "--group", "id", "--agg", "distinct:path", "--max-groups", "1000000", "--max-state-bytes", "4000000", "ids.csv")
         self.assertEqual(rc, 8)
         self.assertLess(peak, 48 << 20)
 

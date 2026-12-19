@@ -4,7 +4,8 @@
 byte**: the same standard output, the same standard error, the same exit status, for every plan
 (rows as csv and as json, filters, groups, aggregates, sort, top, pages) and for every refusal
 (the same row, line and column, the first in *file order*, not the first a thread met). The
-sequential read (`--threads 1`, the default) is not touched by any of it and is the oracle.
+sequential read (`--threads 1`) is not touched by any of it and is the oracle. The default is 8
+threads (section 9).
 
 This is built on today's threads: `spawn`/`join` are real pthreads, there are no atomics, no
 channels and no shared mutable state, and a thread can be handed one pointer-width leaf (an
@@ -292,3 +293,26 @@ a page, the type and date reports, three union alls, a refused cell and a ragged
 * The test of the slot overflow and of a re-read's block of csv checks the answer, and memory only loosely.
 * `--threads` takes a number. An `auto` (the number of cores) was not added: the language cannot ask
   how many there are, and a guess that is too high costs memory.
+
+## 9. The default: 8 threads
+
+`--threads` defaults to 8 (it was 1). `table` is used by agents, which call it without tuning flags, and one thread left most of the machine
+idle on every read above a few MB. The language cannot ask how many cores the machine has, and a count read from the system
+(`/sys/devices/system/cpu/online`) would be the host's inside a container, not its quota; so the default is a fixed number, the same on every
+machine, and `--threads N` still says otherwise.
+
+Why 8: on the Mac (16 cores), three files of 106 MB, best of 5:
+
+| threads | filter | group-by | peak memory, filter / group-by |
+|---:|---:|---:|---:|
+| 1 | 0.37 s | 0.49 s | 4.4 / 4.5 MB |
+| 4 | 0.11 s | 0.17 s | 23 / 38 MB |
+| 8 | 0.068 s | 0.13 s | 40 / 71 MB |
+| 16 | 0.052 s | 0.071 s | 75 / 137 MB |
+
+8 is past most of the gain and holds 40 to 71 MB. Below `--parallel-min-bytes` (1 MiB after the header) the read is the sequential one
+whatever the count, so small files cost nothing more. Memory is what `tests/conformance/test_memory.py` bounds: threads times
+the range, not the file; a refused grouping holds more on threads than on one (each thread holds its range's groups until the parent
+refuses), 271 MB on the 960,000-key file of `test_a_grouping_is_bounded_by_its_limits` against 48 MB on one thread. `--threads 1` is the
+least memory and is what the tests of the sequential bounds ask for.
+
