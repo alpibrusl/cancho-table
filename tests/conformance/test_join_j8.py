@@ -775,7 +775,9 @@ class Explain(unittest.TestCase):
         self.assertEqual((p["count"], p["range_bytes"], p["ranges"]), (4, -(-self.data // 4), 4))
 
     def test_absent_at_one_thread_below_the_minimum_and_for_other_builds(self):
-        for flags in (["--threads", "1", "--parallel-min-bytes", "0"], ["--threads", "4"], ["--threads", "4", "--parallel-min-bytes", str(self.data + 1)], ["--parallel-min-bytes", "0"]):
+        # (the default is 8 threads: with --parallel-min-bytes 0 alone the build is partitioned in 8)
+        self.assertEqual(self.explain("--parallel-min-bytes", "0")["join"]["work"]["partitions"]["count"], 8)
+        for flags in (["--threads", "1", "--parallel-min-bytes", "0"], ["--threads", "4"], ["--threads", "4", "--parallel-min-bytes", str(self.data + 1)]):
             x = self.explain(*flags)
             self.assertNotIn("partitions", x["join"]["work"], flags)
             if "4" not in flags:

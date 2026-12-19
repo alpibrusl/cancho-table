@@ -44,7 +44,7 @@ class Memory(unittest.TestCase):
         cls.s.cleanup()
 
     def flat(self, flags, ceiling=8 << 20, via_stdin=False):
-        root = ["--root", self.s.dir]
+        root = ["--root", self.s.dir, "--threads", "1"]   # the one-thread read (the default is 8 threads, O(threads x range))
         if via_stdin:
             rc1, small = peak(*J, *flags, "-", stdin_path=self.s.dir / "small.jsonl")
             rc2, large = peak(*J, *flags, "-", stdin_path=self.s.dir / "large.jsonl")

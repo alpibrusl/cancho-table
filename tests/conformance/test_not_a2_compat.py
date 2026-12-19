@@ -56,7 +56,13 @@ class Compat(unittest.TestCase):
         cls.cases = {}
         for kind, argv in K.cases():
             cls.cases[or_a0.case_id(kind, argv)] = (kind, argv)
-        cls.now = {row[0]: row for row in or_a0.run_cases(list(cls.cases.values()), cls.dir, run)}
+        def run1(*args, **kw):
+            # an explain document is the golden's at one thread: the default became 8, and its work.threads says so (a refusal does not name the threads)
+            r = run(*args, **kw)
+            if "--explain" in args and b'"requested":8,' in r.stdout:
+                r = run(*args, "--threads", "1", **kw)
+            return r
+        cls.now = {row[0]: row for row in or_a0.run_cases(list(cls.cases.values()), cls.dir, run1)}
 
     @classmethod
     def tearDownClass(cls):

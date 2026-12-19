@@ -826,7 +826,7 @@ class Stdin(unittest.TestCase):
             self.assertEqual(x["work"]["threads"], {"requested": 4, "effective": 1, "reason": "the join is read on one core"})
             self.assertEqual(x["join"]["work"]["threads"], {"requested": 4, "effective": 1, "reason": "the join is read on one core"})
             self.assertTrue(any("--threads has no effect on a join" in n for n in x["notes"]))
-            y = run("--root", s.dir, "--join", "b.csv", "--on", "k=id", "--explain", "p.csv").data()["explain"]
+            y = run("--root", s.dir, "--join", "b.csv", "--on", "k=id", "--threads", "1", "--explain", "p.csv").data()["explain"]   # (one thread asked for: the default is 8)
             self.assertFalse(any("--threads" in n for n in y["notes"]))
         finally:
             s.cleanup()
